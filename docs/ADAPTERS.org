@@ -62,34 +62,7 @@ Spec 03 and 04 say that software-specific identifiers (OSC path, QLab cue number
 - Upstream proposal: a TD param (e.g. =0x06 TARGET=, UTF-8) carrying the protocol item, so consoles can send it directly. When present, it overrides the map.
 
 * USB DMX widgets
-Each widget type is split into a frame codec (DMX/RDM <-> bytes, no I/O, unit-tested) and an I/O endpoint that owns the port. Protocol details can be ported from QLC+'s =plugins/dmxusb= (Apache-2.0: keep its notices on ported files).
-
-** Widget types
-| Type               | Hardware                                                                    | Who generates DMX timing                                                                               | Ports                                      | RDM | Default max rate |
-|--------------------+-----------------------------------------------------------------------------+--------------------------------------------------------------------------------------------------------+--------------------------------------------+-----+------------------|
-|                    | <40>                                                                        | <40>                                                                                                   |                                            |     |                  |
-| Enttec Open DMX    | FTDI USB-serial + RS-485 driver, no microcontroller; most low-cost adapters | the server: break 110 µs, mark-after-break 16 µs, then start code 0 and the channels, at 250 kbaud 8N2 | 1 out                                      | no  | 30 Hz            |
-| Enttec DMX USB Pro | microcontroller                                                             | the widget; the server sends framed messages (=0x7E=, label, 2-byte length LSB first, data, =0xE7=)    | 1 in/out                                   | yes | 44 Hz            |
-| Enttec Pro Mk2     | microcontroller                                                             | the widget (Pro framing)                                                                               | 2 out, 1 in, MIDI                          | yes | 44 Hz            |
-| DMXKing ultraDMX   | microcontroller, Pro framing                                                | the widget (Pro framing)                                                                               | from the device: port count and directions | yes | 44 Hz            |
-Later, when hardware is available to test: DMX4ALL, Eurolite, Nano DMX, Vince.
-- Open DMX timing runs in its I/O endpoint, not in the shaper: the shaper hands it the latest universe and the endpoint keeps its own frame clock. On macOS it needs libftdi access to the FTDI chip; elsewhere a serial port with break control is enough.
-
-** Detection
-Per USB device, first match wins:
-1. Configured type for the device's serial number (config API) — always wins.
-2. USB product name, case-insensitive:
-   - contains =PRO MK2= -> Pro Mk2;
-   - contains =DMX USB PRO= or =ULTRADMX= -> probe for DMXKing (below); DMXKing -> ultraDMX, otherwise -> Enttec Pro.
-3. Vendor + product ID pair: DMXKing ultraDMX MAX (=1FC9:0094=) -> probe for DMXKing.
-4. Any other FTDI device (=0403:6001=, =0403:6010=, =0403:6011=) -> Open DMX.
-Devices with other vendors are ignored. Matching uses vendor + product pairs.
-
-DMXKing probe, using Pro framing with empty requests:
-- label =0x4D= -> ESTA manufacturer ID (2 bytes, LSB first) + manufacturer name; DMXKing is =0x6A6B=;
-- label =0x4E= -> device ID (2 bytes, LSB first) + device name;
-- only for DMXKing: label =0x63= -> port count, label =0x71= -> port directions.
-- No reply (a genuine Enttec Pro does not answer these labels) or a wrong ESTA ID -> Enttec Pro. Bytes are read as unsigned.
+Detection, widget protocols, the hardware abstraction layer and the DMX512 output adapter: [[file:USB_DMX.org][USB_DMX.org]].
 
 * Building blocks for non-DMX adapters
 Introduced with their first user, extracted when a second adapter needs them:
@@ -152,13 +125,6 @@ Each adapter that can find devices keeps its own device table, refreshed in the 
 * Open points
 - [ ] =TargetMap= config schema per protocol (OSC and MIDI first).
 - [ ] Defaults above come from secondary sources (vendor docs, forums); check against the E1.31 and Art-Net 4 texts when available.
-- [ ] CH340-based adapters (=1a86:7523=): not detected automatically, since the same chip sits in Arduinos and generic USB-serial cables. Candidate: allowed as Open DMX only when configured explicitly, Linux only, unsupported. Known so far (forums and kernel sources, no hardware tested):
-  - 250 kbaud is exact in hardware (12 MHz / 48) and the Linux driver accepts it; Apple's macOS driver computes such rates inaccurately, and the Windows driver may stop at 128 kbaud;
-  - some clones ("HL340") have no break; Linux then simulates a fixed ~196 ms break, which caps output at ~5 Hz and rules them out;
-  - break by baud-rate switch works only with a flush around each switch and adds USB round trips per frame;
-  - CH340 usually has no USB serial number, so the configured type must be keyed by port path (e.g. =/dev/serial/by-path/...=) instead.
-  Before support: measure one adapter with a DMX analyser (native break present, frame-rate stability at 30 Hz).
-- [ ] Choose the Open DMX endpoint's timer on each OS (busy-wait vs. high-resolution sleep), measured against a DMX analyser.
 - [ ] Embed an RDMnet Broker for networks that have none? (The library has one, without LLRP target / RDM responder.)
 - [ ] Use OSCQuery =LISTEN= for OSC feedback where a device supports it, instead of manual mapping.
 - [ ] Verify against the specs: sACN discovery universe and interval, MIDI Identity Request bytes, OSC DNS-SD service names.

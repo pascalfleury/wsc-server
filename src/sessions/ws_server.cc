@@ -356,7 +356,7 @@ void WsServer::Deliver(SessionHost& host, const char* data, int size) {
       {reinterpret_cast<const uint8_t*>(data), static_cast<size_t>(size)});
   if (!frame.ok()) {
     // shortcut: dropped and logged; DATAPATH.org wants STATE_ERROR for events
-    // and a metric, which arrive with the metrics (Phase 6).
+    // and a metric, which arrive with the metrics (Phase 7).
     LOG_EVERY_N_SEC(WARNING, 5) << "session: " << frame.status();
     return;
   }

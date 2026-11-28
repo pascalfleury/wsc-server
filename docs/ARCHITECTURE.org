@@ -42,6 +42,7 @@ See [[file:FUNCTIONAL.org][FUNCTIONAL.org]] for what it does, this file for how 
 | Feedback          | =src/feedback/=    | Feedback routes, return routing to sessions                                                                       | [[file:DATAPATH.org][DATAPATH.org]] |
 | Sessions          | =src/sessions/=    | WSC transports (WebSocket, WebRTC), session lifecycle                                                             | [[file:CODEC.org][CODEC.org]]    |
 | Output adapters   | =src/outputs/=     | Forward sinks: Art-Net, sACN, MIDI, OSC; RDM module (both ways)                                                   | [[file:ADAPTERS.org][ADAPTERS.org]] |
+| USB DMX           | =src/usb_dmx/=     | USB DMX interfaces: hot-plug scan, widget detection, device table, port drivers; the only package with USB/serial hardware code | [[file:USB_DMX.org][USB_DMX.org]] |
 | Input translators | =src/translators/= | Other protocol -> WSC frames (sACN in, MIDI/OSC feedback)                                                         | [[file:ADAPTERS.org][ADAPTERS.org]] |
 | Core              | =src/core/=        | App lifecycle (=Run(StopToken)=), identity, config store, enums                                                     | [[file:PLATFORM.org][PLATFORM.org]] |
 | Config API        | =src/api/=         | REST/JSON configuration and status                                                                                | [[file:PLATFORM.org][PLATFORM.org]] |
@@ -148,7 +149,8 @@ src/
 ├── feedback/           feedback_router, feedback_routes
 ├── sessions/           session.h, websocket, webrtc
 ├── translators/        input_translator.h, sacn_to_wsc, midi_to_wsc, osc_to_wsc, rdm_to_wsc
-├── outputs/            output_adapter.h, registry, artnet/, sacn/, midi/, osc/, rdm/
+├── outputs/            output_adapter.h, registry, artnet/, sacn/, dmx512/, midi/, osc/, rdm/
+├── usb_dmx/            USB DMX hardware layer: catalog, codecs, hal/<os>/, device monitor, port drivers
 ├── discovery/          mdns_announcer + avahi/, bonjour/, windns/, fallback/
 ├── api/                http server + handlers
 └── platform/           paths, net_interfaces, socket_opts, service_{systemd,win,launchd}

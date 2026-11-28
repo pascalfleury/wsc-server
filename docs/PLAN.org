@@ -13,7 +13,7 @@ Each phase ends with something runnable/testable. Requirement IDs refer to [[fil
 * DONE Phase 1 — Skeleton & CI (F-80, N-04)
 CLOSED: [2026-11-20 Fri 23:16]
 CI is green on Linux, Windows and macOS.
-- [X] CMake + vcpkg manifest (abseil, asio, cppitertools, gtest; nlohmann-json is added with its first user in phase 6)
+- [X] CMake + vcpkg manifest (abseil, asio, cppitertools, gtest; nlohmann-json is added with its first user, the WebRTC signalling in phase 3)
 - [X] =-fno-exceptions= / MSVC equivalents on project targets; warnings as errors
 - [X] =clang-format= / =clang-tidy= checks, sanitizers and =llvm-cov= thresholds in CI (N-06); TSan job is added with the first concurrency tests (phase 3)
 - [ ] Pin minimum compilers; list the C++23 features all three support
@@ -37,7 +37,7 @@ CLOSED: [2026-11-28 Sat 01:07]
 - [X] Universe buffers for partial =STREAM_CHANNELS= (F-27), one per source; merging several sources is the phase 4 arbiter
 - [X] sACN output adapter, with CID derived from the server ID (=Uuid= name-based v5, D-28); registered in =App= together with the sessions
 - [X] Tool: =wsc-send= CLI to drive tests (=tools/wsc_send/=): sends one =STREAM_CHANNELS= (sACN, unicast or multicast) or =KEEPALIVE= and exits 0 when the server answers =SUCCESS=
-- [X] Adapter results back to the session (F-15, F-16): =Message= carries a reply handle to its session; the adapter posts the result of applying the packet, and the session answers =STATE_ANSWER= or =STATE_ERROR= with the packet id. =ACK= means the adapter accepted the packet; UDP send failures stay logged until the metrics (phase 6)
+- [X] Adapter results back to the session (F-15, F-16): =Message= carries a reply handle to its session; the adapter posts the result of applying the packet, and the session answers =STATE_ANSWER= or =STATE_ERROR= with the packet id. =ACK= means the adapter accepted the packet; UDP send failures stay logged until the metrics (phase 7)
 - Milestone: upstream JS client (WebRTC) and =wsc-send= (WebSocket) -> server -> sACN visible in a sACN viewer
 
 * TODO Phase 4 — E1.31 input (F-30..F-33)
@@ -46,50 +46,70 @@ CLOSED: [2026-11-28 Sat 01:07]
 - [ ] Arbiter: priority + HTP/LTP merge, source loss, loss actions (F-26..F-29); first real case is session + sACN input on one universe
 - Milestone: legacy console (sACN) -> server -> sACN/Art-Net out
 
-* TODO Phase 5 — Art-Net output (F-50)
+* TODO Phase 5 — USB DMX interfaces (F-50)
+Design: [[file:USB_DMX.org][USB_DMX.org]]. Each step ends green before the next one starts.
+- [ ] Log decisions D-33..D-36 (USB_DMX.org, decisions); add =src/usb_dmx/hal/<os>/= to CODING.org's OS-code rule
+- [ ] Extract =DmxStreams<Key>= (=UniverseBuffer= + =StreamSlot= + =Tick=) from =SacnStreams= into =src/shaping/=; sACN tests pass unchanged
+- [ ] =src/usb_dmx/= value types and policy: =usb_ids.h=, =UsbDeviceInfo= / =DeviceKey= / =AssignKeys()=, =WidgetKind= / =WidgetTraits=, =Classify()= with the rule table, =Diff()=; table-driven tests
+- [ ] Codecs: Enttec Pro framing (=EncodeMessage=, =EncodeDmx=, =ProReader= + fuzz target), DMXKing probe replies, serial-number BCD, Open DMX frame; byte-exact tests
+- [ ] HAL interfaces (=SerialPort=, =SerialPortOpener=, =DeviceScanner=) and fakes in =testing/=; targets =wsc_usb_dmx_api= and =wsc_usb_dmx=
+- [ ] Linux backend: sysfs scanner (tested on a fake tree), termios2 serial port; udev rule in =packaging/udev/=
+- [ ] =DeviceMonitor=: 1 s scan, diff, classify, probe, =DeviceTable= with versions, INFO logs on plug / unplug, WARNING for devices without a unique serial number, =IdentityWarning=s in the table; opens only devices with a configured universe
+- [ ] =PortDriver=: thread + mailbox; Pro writer (on new frame), Open DMX writer (break, MAB, frame clock, wire-time wait); reopen and resend on replug
+- [ ] =tools/usb_dmx_list=: prints the device table, =--probe= runs the probes
+- [ ] =Dmx512Adapter= (=src/outputs/dmx512/=) on ifaces USB and SERIAL, registered in =App=; =--usb_dmx= flag mapping serial number (or USB socket) to kind and universes; =wsc-send --protocol=dmx512 --iface=usb|serial=
+- [ ] macOS backend: IOKit scanner, =IOSSIOSPEED= serial port; Open DMX break measured, libftdi1 fallback only if needed
+- [ ] Windows backend: SetupAPI scanner (=BusReportedDeviceDesc= for the product string), Win32 COM port, =timeBeginPeriod(1)= while Open DMX runs
+- [ ] Hardware check with a DMX analyser on each OS: Open DMX timing, Pro, Pro Mk2 port 2, ultraDMX; unplug and replug during output
+- [ ] Raise upstream: no TD address can tell two identical USB widgets apart (WSC_UPSTREAM.org)
+- Milestone: plug in an Enttec Pro and an Open DMX dongle; =usb_dmx_list= shows both; =wsc-send= drives fixtures through each, and output resumes after a replug
+- After this phase: vendor-class devices (uDMX, Peperoni) over libusb; Vince, DMX4ALL, Eurolite, Nano DMX codecs once hardware is at hand; DMX input; RDM (phase 10); listing in the config API (phase 7) and in =DISCOVER= (phase 10b)
+
+* TODO Phase 6 — Art-Net output (F-50)
 - [ ] ArtDmx, ArtSync, ArtPoll/ArtPollReply
 
-* TODO Phase 6 — Config & operations (F-70..F-72, F-81..F-83)
+* TODO Phase 7 — Config & operations (F-70..F-72, F-81..F-83)
 - [ ] ConfigStore + persistence
 - [ ] REST API (cpp-httplib)
+- [ ] USB DMX assignments in the ConfigStore (kind and universes per serial number or socket, set by the operator), and the device table's =IdentityWarning=s in the status info (USB_DMX.org)
 - [ ] Metrics
 - [ ] Service wrappers: systemd, Windows SCM, launchd; install/uninstall
 
-* TODO Phase 7 — Discovery (F-60, F-61)
+* TODO Phase 8 — Discovery (F-60, F-61)
 - [ ] MdnsAnnouncer with Avahi, dns_sd, Windows DNS-SD
 - [ ] mjansson/mdns fallback
 - [ ] MdnsBrowser (needed by downstream discovery)
 
-* TODO Phase 8 — OSC & MIDI out (F-50)
+* TODO Phase 9 — OSC & MIDI out (F-50)
 - [ ] =TargetMap= (D-24), OSC adapter with dot-notation fallback
 - [ ] MIDI adapter (RtMidi C API): notes, CC, MSC, MTC
 
-* TODO Phase 9 — Feedback (F-40..F-45)
+* TODO Phase 10 — Feedback (F-40..F-45)
 - [ ] FeedbackRouter, FeedbackRoutes (config), session return shaper
 - [ ] MidiToWsc, OscToWsc
 - [ ] RDM module: =RDM_*= query types (=EXT=), ArtRdm/ArtTod, retries, ACK_TIMER, ACK_OVERFLOW, cached discovery
-- [ ] USB DMX RDM interface (first device TBD)
+- [ ] USB DMX RDM: Enttec Pro / Mk2 / DMXKing RDM labels on the phase 5 port drivers (USB_DMX.org)
 - [ ] RDMnet Controller via ETCLabs/RDMnet (Broker discovery, unsolicited responses as feedback)
 - [ ] RDM UID: prototype range for development, ESTA manufacturer ID before release
 
-* TODO Phase 9b — Downstream discovery (F-53..F-55)
+* TODO Phase 10b — Downstream discovery (F-53..F-55)
 - [ ] =DISCOVER= query type (=EXT=), device-table JSON envelope, change feedback
 - [ ] Art-Net =ArtPoll= / =ArtPollReply=
 - [ ] sACN universe discovery listener
 - [ ] OSC: DNS-SD browse, OSCQuery namespace fetch
 - [ ] MIDI: port enumeration, Identity Request
 - [ ] RDM: hook the RDM module's tables into =DISCOVER=
-- [ ] Config API =/devices=
+- [ ] Config API =/devices=, including the USB DMX device table
 
-* TODO Phase 10 — Interop
+* TODO Phase 11 — Interop
 - [ ] Interop test suite against the upstream JS client and gateway
 
-* TODO Phase 11 — Remaining protocols (F-51)
+* TODO Phase 12 — Remaining protocols (F-51)
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)
 - [ ] With the second transactional adapter: extract the transaction policy from the RDM module; with the second connection-based adapter: shared connection handling
 - [ ] Exclusive arbitration and safety rule exercised by a machine protocol (Modbus first?)
 
-* TODO Phase 12 — Hardening
+* TODO Phase 13 — Hardening
 - [ ] Load test: many universes at 44 Hz (N-03)
 - [ ] API authentication (F-72)
 - [ ] Packaging per OS

@@ -1,0 +1,426 @@
+#+TITLE: WSC-server — USB DMX interfaces
+#+STARTUP: overview shrink
+
+How the server finds USB DMX interfaces when they are plugged in, decides what they are, lists them, and sends DMX frames through them. Build order: [[file:PLAN.org][PLAN.org]], phase 5. Requirements: F-50 (DMX512 output), F-43 (RDM over USB, phase 10), F-53..F-55 (downstream discovery, phase 10b).
+
+Detection rules and wire protocols are taken from QLC+'s =plugins/dmxusb=, =plugins/udmx= and =plugins/peperoni= (Apache-2.0, read at commit =3d20195=). We reimplement them; a file that ports QLC+ code keeps its copyright notice.
+
+* Goals and limits
+- Plug in an interface, and within a second the server knows it is there, what it is, and whether it can use it. Unplug it, and its ports go offline without disturbing other outputs; plug it back in, and output resumes.
+- Every USB DMX port appears in one device table, which the config API (phase 7) and =STATE_QUERY(DISCOVER)= (phase 10b) expose later. Until then it is logged, and =tools/usb_dmx_list= prints it.
+- A WSC =STREAM_CHANNELS= with TD protocol =DMX512= reaches the right port and goes out at the widget's rate.
+- Which universe a port plays is the server node's configuration. Any port that can carry DMX can be assigned one; a port without one is listed and never written.
+- Hardware code lives in =src/usb_dmx/= only. The rest of the server sees a hardware-neutral port interface (=src/usb_dmx/dmx_ports.h=) and the device table, nothing else.
+- Standard C++ and the OS's own APIs. No new third-party dependency for serial-class devices. libusb (vcpkg, LGPL-2.1) only for vendor-class devices (uDMX, Peperoni), which come after phase 5.
+- Not in phase 5: DMX input (Pro RX), RDM (phase 10), MIDI on the Pro Mk2, the config API (phase 7).
+
+* Widget types
+| Type               | Hardware                                                                    | Who generates DMX timing                                                                               | Ports                                      | RDM | Default max rate |
+|--------------------+-----------------------------------------------------------------------------+--------------------------------------------------------------------------------------------------------+--------------------------------------------+-----+------------------|
+|                    | <40>                                                                        | <40>                                                                                                   |                                            |     |                  |
+| Enttec Open DMX    | FTDI USB-serial + RS-485 driver, no microcontroller; most low-cost adapters | the server: break 110 µs, mark-after-break 16 µs, then start code 0 and the channels, at 250 kbaud 8N2 | 1 out                                      | no  | 30 Hz            |
+| Enttec DMX USB Pro | microcontroller                                                             | the widget; the server sends framed messages (=0x7E=, label, 2-byte length LSB first, data, =0xE7=)    | 1 in/out                                   | yes | 44 Hz            |
+| Enttec Pro Mk2     | microcontroller                                                             | the widget (Pro framing)                                                                               | 2 out, 1 in, MIDI                          | yes | 44 Hz            |
+| DMXKing ultraDMX   | microcontroller, Pro framing                                                | the widget (Pro framing)                                                                               | from the device: port count and directions | yes | 44 Hz            |
+Later, when hardware is available to test: DMX4ALL, Eurolite, Nano DMX, Vince.
+- Open DMX timing runs in its I/O endpoint, not in the shaper: the shaper hands it the latest universe and the endpoint keeps its own frame clock.
+
+* The two kinds of devices
+| Class        | Devices                                                            | Seen by the OS as                                                                      | We talk to it through                                             |
+|--------------+--------------------------------------------------------------------+----------------------------------------------------------------------------------------+-------------------------------------------------------------------|
+|              | <40>                                                               | <40>                                                                                   |                                                                   |
+| serial-class | Enttec Open DMX, Enttec Pro / Pro Mk2, DMXKing ultraDMX, DMXIS, Vince, DMX4ALL, Eurolite USB-DMX512 Pro, Nano DMX | a serial port: FTDI VCP (=ttyUSB*=, =cu.usbserial-*=, =COMn=) or CDC-ACM (=ttyACM*=, =cu.usbmodem*=) | the OS serial driver: our =SerialPort= backend per OS         |
+| vendor-class | uDMX, Peperoni Rodin / X-Switch / USBDMX21                         | a raw USB device (no driver; on Windows it needs WinUSB, e.g. installed with Zadig)    | libusb control and bulk transfers (after phase 5)                 |
+
+Why the OS serial driver and not libftdi or FTDI's D2XX: the FTDI VCP and CDC-ACM drivers ship with all three OSes, so a user never has to replace a driver. libftdi needs the kernel driver detached on Linux and WinUSB on Windows; D2XX is closed source. Why not asio's =serial_port=: it accepts only the standard baud rates on POSIX, and DMX needs 250 000. Why not libserialport: vcpkg has no port. The backend we need is small (open, 250 kbaud 8N2, break on/off, RTS, write, read with a timeout, purge), and the OS calls are well known.
+
+Fallback on macOS: if measurement shows that Apple's FTDI driver gives Open DMX no usable break, macOS gets a libftdi1 backend for Open DMX only (vcpkg =libftdi1= 1.5, LGPL-2.1), behind the same =SerialPort= interface.
+
+* Package layout
+Two CMake targets, so the compiler enforces the boundary:
+- =wsc_usb_dmx_api= (INTERFACE): =dmx_ports.h=, =device_table.h=, =usb_ids.h=. No OS or libusb types. Output adapters, the API and the app may depend on it.
+- =wsc_usb_dmx= (STATIC): everything else, with the OS libraries PRIVATE. Only =src/core/app.cc= and =tools/usb_dmx_list= link it.
+- Both link only Abseil, =wsc_asio= and =wsc_core= (for the clock), so the package can later move out into a stand-alone library unchanged.
+
+#+begin_example
+src/usb_dmx/
+├── usb_ids.h               VID/PID constants (USB_DMX-specific hardware constants)
+├── device_info.h           UsbDeviceInfo, DeviceKey                       value types
+├── widget.h                WidgetKind, WidgetTraits table                  value types
+├── catalog.{h,cc}          Classify(): the detection rules as a table      policy, pure
+├── codec/
+│   ├── enttec_pro.{h,cc}   Pro framing, labels, ProReader, DMXKing probe   parser/encoder
+│   ├── open_dmx.{h,cc}     frame layout, break/MAB timing                  encoder
+│   ├── vince.{h,cc}        Vince framing                                   encoder (later)
+│   └── dmx4all.{h,cc}      DMX4ALL fast-transmission diff                  encoder (later)
+├── hal/
+│   ├── serial_port.h       «interface» SerialPort, SerialPortOpener
+│   ├── device_scanner.h    «interface» DeviceScanner
+│   ├── backend.h           MakeDeviceScanner(), MakeSerialPortOpener()
+│   ├── linux/              sysfs_scanner.cc, termios2_serial_port.cc
+│   ├── macos/              iokit_scanner.cc, posix_serial_port.cc (IOSSIOSPEED)
+│   └── windows/            setupapi_scanner.cc, win32_serial_port.cc
+├── probe.{h,cc}            runs the DMXKing / Enttec probes over a SerialPort
+├── scan_diff.{h,cc}        Diff(previous, current) -> added / removed      pure
+├── device_monitor.{h,cc}   polls the scanner, classifies, probes, owns the DeviceTable   coordinator
+├── port_driver.{h,cc}      one open device: its thread, frame mailbox, writer   I/O endpoint
+├── dmx_ports.h             «interface» DmxPort, DmxPortDirectory (the public seam)
+├── device_table.h          DeviceTable snapshot (the public listing)
+└── usb_dmx_service.{h,cc}  wires monitor + drivers; implements DmxPortDirectory   coordinator
+src/outputs/dmx512/
+└── dmx512_adapter.{h,cc}   OutputAdapter for protocol DMX512 on ifaces USB and SERIAL
+testing/
+├── fake_serial_port.h      records writes/breaks with timestamps, scripted reads
+└── fake_device_scanner.h   scripted scan results
+tools/usb_dmx_list/         prints the device table (optionally probes), for hardware bring-up
+#+end_example
+
+OS-specific files sit in =src/usb_dmx/hal/<os>/=. CMake picks the directory per OS, so shared files carry no =#ifdef=. This extends the CODING.org rule (OS code only in =src/platform/= and =src/discovery/=) by one directory; it is a proposed decision (below).
+
+* Data shapes
+** Device identity
+#+begin_src cpp
+// usb_ids.h
+struct UsbId {
+  uint16_t vendor;
+  uint16_t product;
+  friend auto operator<=>(const UsbId&, const UsbId&) = default;
+};
+
+// device_info.h
+enum class Access : uint8_t { kSerialPort, kVendorUsb };
+
+// What a scan reports for one USB interface that could carry DMX. Strings are
+// the USB descriptor strings as the OS reports them (may be empty).
+struct UsbDeviceInfo {
+  UsbId id;
+  std::string manufacturer;
+  std::string product;
+  std::string serial;
+  std::string location;         // bus path, e.g. "1-1.2:1.0"; stable per physical port
+  uint8_t interface_number = 0; // FT2232 / FT4232 expose one serial port per interface
+  Access access = Access::kSerialPort;
+  std::string port_path;        // /dev/ttyUSB0, /dev/cu.usbserial-A6008XYZ, COM5; empty for vendor USB
+  friend bool operator==(const UsbDeviceInfo&, const UsbDeviceInfo&) = default;
+};
+
+// "<vid>:<pid>:<serial>:<interface>", stable across unplug, replug and a
+// change of USB socket; or "<vid>:<pid>@<location>:<interface>", stable only
+// while the device stays in the same socket.
+using DeviceKey = std::string;
+struct KeyedDevice {
+  UsbDeviceInfo info;
+  DeviceKey key;
+  bool by_serial;  // false: keyed by USB socket; the monitor warns
+};
+// Keys by serial number, except devices whose serial is empty or shared with
+// another device in the same scan, which are keyed by location. Pure.
+std::vector<KeyedDevice> AssignKeys(std::vector<UsbDeviceInfo> scan);
+#+end_src
+The USB serial number (the =iSerialNumber= string descriptor) is what tells two identical widgets apart. FTDI chips carry a factory-programmed one (Enttec's start with =EN=), and most CDC widgets (DMXKing) report one. The scanners read it on every OS: sysfs =serial=, IOKit =USB Serial Number=, the last part of the Windows instance ID (for a device without a serial, Windows puts a generated ID containing =&= there, and the scanner reports an empty serial).
+
+Two cases have no usable serial: a device that reports none (CH340, some clones), and two devices that report the same one (cloned FTDI chips). They are keyed by USB socket, and the monitor logs a WARNING: "USB DMX: <product> on <port> has no unique serial number; it is identified by its USB socket, so moving it to another socket needs a new mapping". The device table and the API show this (=by_serial=).
+
+** Operator assignment of devices without a unique serial
+The server cannot tell two such devices apart, but the operator can: blink a fixture through each one, then say which is which. That choice is made with =--usb_dmx= or, from phase 7, through the config API, and the ConfigStore persists it, keyed by socket (=@<location>=). After a restart or a replug, each device gets the same universes again, as long as it stays in its socket. Once a stage is set up, devices rarely move, so the socket is a usable key. It is a weak one, though, and the server says so every time the weakness could matter:
+| Situation                                                                                      | What the server does                                                                                            |
+|------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------|
+|                                                                                                | <60>                                                                                                            |
+| a socket-keyed mapping applies to a present device                                             | applies it; warning =kSocketKeyed= ("assigned by USB socket; swapping the cables between sockets swaps the universes") |
+| a device of a socket-keyed mapping's type appears in an unmapped socket, and that mapping's socket is empty | leaves it unassigned; warning =kMaybeMoved= ("probably moved from @1-1.2; confirm to move its mapping")          |
+| a second device shows up with a serial that a mapping uses                                     | both fall back to socket keys and stay unassigned; warning =kSerialShared= ("two devices report serial A50285BI; say which is which") |
+The monitor recomputes these warnings on every table change and keeps them in the table, so the status part of the API (not designed yet) only has to list them:
+#+begin_src cpp
+// device_table.h
+enum class IdentityWarningKind : uint8_t { kSocketKeyed, kMaybeMoved, kSerialShared };
+struct IdentityWarning {
+  IdentityWarningKind kind;
+  std::vector<DeviceKey> devices;  // the devices concerned
+  std::string message;             // the text above, filled in
+};
+#+end_src
+A swap of two identical devices between their sockets is not detectable, so the =kSocketKeyed= warning stays for as long as the mapping is in use.
+
+** Widget kinds and their traits (one table, no scattered conditionals)
+#+begin_src cpp
+// widget.h
+enum class WidgetKind : uint8_t {
+  kOpenDmx, kEnttecPro, kEnttecProMk2, kDmxKingUltra, kDmxis,
+  kVince, kDmx4All, kEurolite, kNanoDmx, kUsbDmxLegacy, kUdmx, kPeperoni,
+};
+enum class Timing : uint8_t { kServer, kWidget };  // who generates break/MAB and the frame clock
+
+struct WidgetTraits {
+  WidgetKind kind;
+  std::string_view name;       // "Enttec DMX USB Pro"
+  std::string_view api_name;   // "enttec-pro", used in config and JSON
+  Timing timing;
+  absl::Duration min_frame_interval;  // 1/30 s Open DMX, 1/44 s others
+  uint8_t default_outputs;     // 1, or 2 for Mk2 / ultraDMX Pro
+  bool supported;              // false: listed but not drivable yet (phase 5 drives Open, Pro, Mk2, DMXKing)
+};
+const WidgetTraits& TraitsOf(WidgetKind kind);
+std::optional<WidgetKind> ParseWidgetKind(std::string_view api_name);
+#+end_src
+
+** Classification (QLC+'s heuristics as data)
+#+begin_src cpp
+// catalog.h
+enum class Confidence : uint8_t {
+  kIdentified,     // name or ID says what it is
+  kNeedsProbe,     // ask the device (DMXKing labels) before deciding
+  kCandidate,      // a guess (generic FTDI chip: Open DMX, or not DMX at all)
+};
+struct Classification {
+  WidgetKind kind;
+  Confidence confidence;
+};
+// Configured kinds by DeviceKey always win (rule 1).
+using KindOverrides = absl::flat_hash_map<DeviceKey, WidgetKind>;
+// nullopt: not a DMX interface we know; not listed.
+std::optional<Classification> Classify(const UsbDeviceInfo& info, const KindOverrides& overrides);
+#+end_src
+The rules are a =constexpr= array of ={match, kind, confidence}=, tried in order; =Match= holds an optional =UsbId= (or vendor only) and an optional upper-case product-name substring. The order below is QLC+'s =DMXUSBWidget::widgets()=, plus vendor-class devices:
+
+| # | Match                                             | Result                                                                   | Confidence  |
+|---+---------------------------------------------------+--------------------------------------------------------------------------+-------------|
+|   | <50>                                              |                                                                          |             |
+| 1 | key in =KindOverrides=                            | the configured kind                                                      | identified  |
+| 2 | product contains =PRO MK2=                        | Enttec Pro Mk2 (2 DMX out, 1 DMX in, MIDI in/out)                         | identified  |
+| 3 | =1FC9:0094= (NXP, DMXKing ultraDMX MAX)            | probe DMXKing; ports from the device                                     | needs probe |
+| 4 | product contains =DMX USB PRO= or =ULTRADMX=      | probe DMXKing: device ID 2 -> ultraDMX Pro (2 out, 1 in); other DMXKing -> 1 out; no answer -> Enttec Pro | needs probe |
+| 5 | product contains =DMXIS=                          | Pro framing, 1 out                                                       | identified  |
+| 6 | product contains =USB-DMX512 CONVERTER=           | Vince                                                                    | identified  |
+| 7 | =0403:C850=                                       | DMX4ALL                                                                  | identified  |
+| 8 | =03EB:2018= (Atmel)                               | Nano DMX (CDC)                                                           | identified  |
+| 9 | =04D8:FA63= (Microchip)                           | Eurolite USB-DMX512 Pro (CDC, Pro framing with label 6)                  | identified  |
+| 10 | =16C0:05DC= and product contains =UDMX=, or =03EB:8888= | uDMX (vendor USB). =16C0:05DC= is obdev's shared PID: the name check matters | identified  |
+| 11 | vendor =0CE1=, PID 0001/0002/0003/0004/0008/0013 | Peperoni (vendor USB)                                                     | identified  |
+| 12 | =0403:6001=, =0403:6010=, =0403:6011= (FTDI)      | Open DMX                                                                 | candidate   |
+Matching is on vendor + product pairs, never on vendor alone, except Peperoni's own vendor ID. The legacy usbdmx.com interface has no distinct ID and is reachable through rule 1 only. CH340 (=1a86:7523=) stays out (open points below).
+
+Probe only what rules 3 and 4 select: their names already say "DMX interface", so writing Pro-framed requests to them before any configuration is safe. Apart from probes, the server writes to a device only once the configuration assigns a universe to one of its ports, whatever its confidence. The confidence is shown in the listing, so the operator knows how sure the guess is (a generic FTDI chip may sit in a cable that is not DMX at all).
+
+** The device table (the public listing)
+#+begin_src cpp
+// device_table.h  (hardware-neutral: strings and enums only)
+enum class PortState : uint8_t { kUnassigned, kReady, kInUse, kOffline, kError };
+enum class DeviceState : uint8_t { kPresent, kProbing, kGone, kNoAccess };
+
+struct DmxPortEntry {
+  uint32_t port_id;       // unique for the process; reused when the same DeviceKey + index returns
+  uint8_t index;          // 0 = first DMX output of the device
+  std::optional<uint16_t> universe;  // from the node config; nullopt: kUnassigned, never written
+  PortState state;
+  std::string error;      // last error, empty when none
+};
+struct DeviceEntry {
+  DeviceKey key;
+  bool by_serial;         // false: keyed by USB socket (see Device identity)
+  UsbId id;
+  std::string manufacturer, product, serial, port_path;
+  std::string kind;       // WidgetTraits::api_name
+  std::string confidence; // "identified" | "probed" | "candidate"
+  DeviceState state;
+  std::vector<DmxPortEntry> ports;
+};
+struct DeviceTable {
+  uint64_t version = 0;   // bumped on every change; feedback and API diff against it
+  std::vector<DeviceEntry> devices;
+  std::vector<IdentityWarning> warnings;  // see Operator assignment
+};
+#+end_src
+JSON for the API (phase 7) follows the downstream-discovery envelope of ADAPTERS.org: ={"protocol": "dmx512", "id": "<DeviceKey>", "name": "<product>", "address": {"usb": "0403:6001", "port": "/dev/ttyUSB0"}, "details": {...}}=.
+
+** The public seam
+#+begin_src cpp
+// dmx_ports.h
+// One DMX output line. Thread-safe: Send() may be called from any strand.
+class DmxPort {
+ public:
+  virtual ~DmxPort() = default;
+  [[nodiscard]] virtual uint32_t id() const = 0;
+  // Hands the driver the next frame (slots 1..n, n <= 512; no start code).
+  // Returns at once; the driver sends it at its own pace. Fails when the
+  // port is offline (unplugged) or in error.
+  virtual absl::Status Send(std::span<const uint8_t> slots) = 0;
+};
+
+struct PortSelector {
+  std::optional<UsbId> usb;        // TD iface USB, addr USB: [u16 vendor][u16 product]
+  std::optional<uint8_t> serial;   // TD iface SERIAL, addr SERIAL: [u8 port_index] = DmxPortEntry::index of the n-th port in table order
+  uint16_t universe;               // STREAM_CHANNELS universe
+};
+
+class DmxPortDirectory {
+ public:
+  virtual ~DmxPortDirectory() = default;
+  // Every ready port matching the selector; empty when none.
+  virtual std::vector<std::shared_ptr<DmxPort>> Find(const PortSelector& selector) const = 0;
+  virtual DeviceTable Table() const = 0;
+};
+#+end_src
+
+** HAL interfaces
+#+begin_src cpp
+// hal/serial_port.h
+struct SerialSettings {
+  uint32_t baud = 250'000;
+  uint8_t data_bits = 8;
+  uint8_t stop_bits = 2;   // DMX512: 8N2
+  bool rts = false;        // Pro widgets want RTS cleared (QLC+: clearRts before use)
+};
+// An open serial port. Blocking calls with timeouts; used by one thread.
+class SerialPort {
+ public:
+  virtual ~SerialPort() = default;
+  virtual absl::Status Configure(const SerialSettings& settings) = 0;
+  virtual absl::Status SetBreak(bool on) = 0;
+  virtual absl::Status Write(std::span<const uint8_t> bytes, absl::Duration timeout) = 0;
+  virtual absl::StatusOr<size_t> Read(std::span<uint8_t> into, absl::Duration timeout) = 0;
+  virtual absl::Status Purge() = 0;   // drop pending input and output
+};
+class SerialPortOpener {
+ public:
+  virtual ~SerialPortOpener() = default;
+  // PermissionDenied when the OS refuses access (Linux: not in group dialout).
+  virtual absl::StatusOr<std::unique_ptr<SerialPort>> Open(std::string_view port_path) = 0;
+};
+
+// hal/device_scanner.h
+class DeviceScanner {
+ public:
+  virtual ~DeviceScanner() = default;
+  // Every USB serial port and every vendor-class device we may know, right now.
+  // Fast (a few ms): called once a second.
+  virtual absl::StatusOr<std::vector<UsbDeviceInfo>> Scan() = 0;
+};
+
+// hal/backend.h — one implementation per OS, picked by CMake
+std::unique_ptr<DeviceScanner> MakeDeviceScanner();
+std::unique_ptr<SerialPortOpener> MakeSerialPortOpener();
+#+end_src
+
+* OS backends
+| Concern | Linux | macOS | Windows |
+|---------+-------+-------+---------|
+| | <45> | <45> | <45> |
+| Scan | =std::filesystem= over =/sys/class/tty/tty{USB,ACM}*=: =device= -> interface dir (=bInterfaceNumber=), its parent USB device dir -> =idVendor=, =idProduct=, =manufacturer=, =product=, =serial=, =devpath=. The root path is a constructor argument, so tests run on a fake tree | IOKit: =IOServiceMatching(kIOSerialBSDServiceValue)=, =kIOCalloutDeviceKey= (=/dev/cu.*=; skip =tty.*=); =IORegistryEntrySearchCFProperty= with =kIORegistryIterateRecursively + kIORegistryIterateParents= for =idVendor=, =idProduct=, =USB Vendor Name=, =USB Product Name=, =USB Serial Number=, =locationID= | SetupAPI: =SetupDiGetClassDevs(GUID_DEVINTERFACE_COMPORT, DIGCF_PRESENT + DIGCF_DEVICEINTERFACE)=; =PortName= from =SetupDiOpenDevRegKey=; VID/PID/serial from the instance ID (=USB\VID_xxxx&PID_xxxx\serial= or FTDI's =FTDIBUS\VID_xxxx+PID_xxxx+serialA\0000=); the USB product string from =DEVPKEY_Device_BusReportedDeviceDesc= (the plain description says "USB Serial Port", which would break rules 2-6) |
+| 250 kbaud | =struct termios2= with =BOTHER= (=TCGETS2= / =TCSETS2=) | =tcsetattr= at 9600, then =ioctl(IOSSIOSPEED, 250000)= | =DCB.BaudRate = 250000= |
+| 8N2, raw | =cfmakeraw=, =CSTOPB=, no flow control | same | =DCB= =TWOSTOPBITS=, =NOPARITY=, no flow control |
+| Break | =ioctl(TIOCSBRK / TIOCCBRK)= | same | =SetCommBreak= / =ClearCommBreak= |
+| Read timeout | =poll()= then =read()= | same | =COMMTIMEOUTS= |
+| Purge | =tcflush(TCIOFLUSH)= | same | =PurgeComm= |
+| Access | user in group =dialout=, or the udev rule shipped in =packaging/udev/60-wsc-server-usb-dmx.rules= | none | none (FTDI VCP comes with Windows Update) |
+| Links | none | =CoreFoundation=, =IOKit= frameworks | =setupapi=, =cfgmgr32= |
+Hot-plug is a scan every second, diffed against the last one. It works the same on every OS and needs no event plumbing. A scan costs a few ms. Event sources (udev monitor, =IOServiceAddMatchingNotification=, =CM_Register_Notification=) can later trigger an early scan without changing anything else.
+
+Vendor-class devices (after phase 5) add =hal/libusb_scanner.cc= and =hal/libusb_link.h= (control and bulk transfers), on all three OSes.
+
+* Wire protocols
+** Enttec Pro framing (Pro, Pro Mk2, DMXKing, DMXIS, Eurolite)
+=0x7E label len_lsb len_msb data... 0xE7=. Our labels:
+| Label  | Name                   | Data                                                  |
+|--------+------------------------+-------------------------------------------------------|
+| =0x06= | send DMX, port 1       | start code =0x00= + slots; length = slots + 1         |
+| =0xA9= | send DMX, port 2 (Mk2) | as =0x06=                                             |
+| =0x64+n= | DMXKing send DMX, port n | as =0x06=                                         |
+| =0x0A= | get serial number      | request empty; reply 4 bytes, BCD, LSB first (printed =%x%02x%02x%02x= from byte 3 down) |
+| =0x0D= | Mk2: set API key       | =AD 88 D0 C8= (QLC+ sends it before port assignment)  |
+| =0xCB= | Mk2: port assignment   | =01 01= (port 1 DMX/RDM, port 2 DMX/RDM)              |
+| =0x4D= | DMXKing: manufacturer  | reply: ESTA ID (u16 LSB first) + name; DMXKing = =0x6A6B= |
+| =0x4E= | DMXKing: device name   | reply: device ID (u16 LSB first) + name; ultraDMX Pro = 2 |
+| =0x63= | DMXKing: port count    | reply: u8                                             |
+| =0x71= | DMXKing: port directions | reply: one flag byte per port (input / output bits)  |
+Later (RDM, phase 10): =0x07= send RDM, =0x0B= RDM discovery, =0x0C= receive timeout; port 2 variants =0x9D=, =0xB6=, =0x8E=.
+=codec/enttec_pro.h= offers =EncodeMessage(label, data, out)=, =EncodeDmx(label, slots, out)=, and =ProReader=: it takes raw bytes as they arrive, resynchronises on =0x7E=, checks length and =0xE7=, and yields ={label, data}=. =ProReader= parses untrusted device bytes, so it gets a fuzz target (CODING.org).
+
+Pro widgets keep repeating the last frame by themselves. So their driver writes only when a new frame arrives, and the adapter's 1 s keepalive is enough.
+
+** Open DMX (FTDI with no microcontroller)
+The server makes the DMX signal itself: break (at least 92 µs; QLC+ uses 110), mark-after-break (at least 12 µs; QLC+ uses 16), then start code =0x00= and the slots, at 250 kbaud 8N2. A full frame is 513 × 44 µs = 22.6 ms on the wire.
+- The driver loop: =SetBreak(true)=, sleep 110 µs, =SetBreak(false)=, sleep 16 µs, =Write(frame)=, then wait until both the frame period (1/30 s by default) and the wire time of the bytes just written have passed. The second wait matters: =Write= returns once the bytes are with the driver, not on the wire, and a break sent early would cut off the end of the frame in the chip's FIFO.
+- Coarse sleeps are still within the standard: a 1 ms break and a 1 ms MAB are allowed, they only lower the frame rate. Windows uses =timeBeginPeriod(1)= while a port is open. The timer choice is measured with a DMX analyser (open points below).
+- The frame repeats continuously from the mailbox, whether or not new data arrived (no microcontroller keeps the line alive).
+
+** Later, with hardware to test (codec only; same driver shapes)
+- Vince: =0x0F 0x0F cmd len_hi len_lo 0x00 0x00 data 0x04=; =0x01= start, =0x02= stop, =0x11= update (length = slots + 2).
+- DMX4ALL / Nano DMX: init =C?= (expects reply ='G'=, =0x47=), =N511=; then only changed channels, =0xE2 i v= for channels 0-255 and =0xE3 (i-256) v= above.
+- usbdmx.com legacy: =0x44= TX on, =0x46= off, =0x48/0x49 addr v= (=0x49= = high address bit), =0x4E/0x4F addr= last TX.
+- uDMX: vendor control-out, =bRequest 0x02=, =wValue= = channel count, =wIndex= = first channel, data = values.
+- Peperoni: bulk out with a 4-byte header (id, request, =0x00 0x02= = 512) + 512 slots, or control =TX_MEM= requests depending on firmware.
+
+* Runtime
+** Threads and strands
+- =DeviceMonitor= runs on its own strand with a 1 s =steady_timer=. Each tick: =Scan()=, =Diff()= against the last scan, classify the added devices, start the probes, mark the removed ones =kGone=, bump =DeviceTable::version=, log each change at INFO ("USB DMX: Enttec DMX USB Pro (S/N 1234) on /dev/ttyUSB0, universe 1").
+- A probe opens the port, so it runs off the strand, on a short-lived =std::jthread= (100 ms timeout per label). Its result is posted back to the monitor's strand.
+- =PortDriver=: one per opened device, one =std::jthread=, owning the =SerialPort=. The adapter calls =DmxPort::Send()=, which copies the slots into a mutex-guarded mailbox (=std::array<uint8_t, 512>= + size + sequence) and wakes the driver (=std::condition_variable_any= with the jthread's =stop_token=). No allocation per frame.
+- On a write error the driver closes the port, reports =kError=, and waits for the monitor. When the device reappears with the same =DeviceKey=, the monitor reopens it and the driver resends the last frame.
+
+** Device lifecycle
+#+begin_example
+            scan: added                 probe done / identified
+ (absent) ───────────────► Present ───────────────────────────► ports kReady
+                             │  needs probe                         │ Send()     ▲ write ok
+                             ▼                                      ▼            │
+                           Probing ── fail ─► Present, Enttec Pro  kInUse ─ write error ─► kError
+                                                                    │                        │
+             scan: removed (any state) ──────────────────────────► Gone, ports kOffline ◄────┘
+             scan: added, same DeviceKey ──► reopen, resend last frame
+#+end_example
+- A port without a configured universe stays =kUnassigned=, and a device with no assigned port is never opened (probes aside). Assigning a universe later (phase 7) opens it without a replug.
+- =kNoAccess=: open fails with =PermissionDenied=; the table says so, with the fix in the error text ("add the user to group dialout or install the udev rule").
+
+* Output adapter (=src/outputs/dmx512/=)
+- =Dmx512Adapter= is an =OutputAdapter= for protocol =DMX512= on ifaces =USB= and =SERIAL= (both allowed by spec 05), delivery model =kCyclic=. It is registered in =App= next to the sACN adapter. It sees only =DmxPortDirectory= and =DmxPort=.
+- On its strand, =Apply()= turns the TD and the universe into a =PortSelector=, looks up the ports, and applies the slice to each port's stream: a =UniverseBuffer= plus a =StreamSlot= (1/44 s minimum interval, 1 s keepalive; the widget's own =min_frame_interval= when larger). =Tick()= calls =DmxPort::Send()= for what is due.
+- Results go back through =Report()= (the return path, F-15/F-16): no matching port -> =NO_ROUTE= ("no USB DMX port plays universe 3"); port offline -> =NO_ROUTE= ("... is unplugged"); slice outside 1-512 -> =VALIDATION_FAILED=.
+- Fan-out: several ports may play the same universe (two dongles, one universe). All of them get the frame.
+- Shared shape with sACN: per-stream =UniverseBuffer= + =StreamSlot= + =Tick()= exist today only in =SacnStreams=. Phase 5 extracts them into =src/shaping/dmx_streams.h= (=DmxStreams<Key>= with a send callback), used by both adapters, before the DMX512 adapter is written.
+
+** Addressing
+The TD USB address is only =[vendor][product]= (spec 05), so two identical widgets (two Enttec Pros, =0403:6001=) cannot be told apart by the TD. The node configuration tells them apart by serial number and gives each port its universe. Ports are therefore chosen by universe, and narrowed by the TD:
+| TD                                  | Ports considered                                  |
+|-------------------------------------+---------------------------------------------------|
+| iface USB, addr USB =vid:pid=       | ports of devices with that ID                     |
+| iface USB or SERIAL, addr NONE      | all ports                                         |
+| iface SERIAL, addr SERIAL =n=       | the n-th port in device-table order               |
+Among those, the ports whose =universe= equals the packet's universe get the frame.
+- Universe of a port: the node configuration, per =DeviceKey= + port index (flag =--usb_dmx= in phase 5, ConfigStore in phase 7). Not configured: no universe, and the port plays nothing.
+- A configured device that is not plugged in is logged once; packets for its universes get =NO_ROUTE= ("... is unplugged").
+- Upstream issue to raise (WSC_UPSTREAM.org): a TD address for USB with a serial number, so that a client can pick one of two identical widgets without the node configuration.
+
+** Configuration before the config API
+=--usb_dmx=<device>=<kind>:<universe>[,<universe>]=, repeatable; the n-th universe goes to port n of the device. =<device>= is a USB serial number, or =@<location>= for a device keyed by USB socket (=usb_dmx_list= prints both). =<kind>= is a =WidgetTraits::api_name=, or =auto= to keep the detected kind. Examples: =--usb_dmx=A6008XYZ=open-dmx:1=, =--usb_dmx=EN123456=auto:3,4=, =--usb_dmx=@1-1.2=open-dmx:5=. Phase 7 moves the same data into the ConfigStore: =GET /devices/dmx512=, and =PUT /outputs/usb-dmx/{device}= for kind and universes.
+
+* Testing
+| What | How |
+|------+-----|
+| | <90> |
+| =Classify= | table-driven: one row per rule, plus the traps (generic FTDI -> candidate; =16C0:05DC= without "uDMX" -> not listed; an override beats the name) |
+| Codecs | byte-exact frames: Pro DMX (=7E 06 01 02 00 ... E7=), Mk2 port 2 (=0xA9=), DMXKing port 2 (=0x65=), the serial-number BCD, the DMXKing replies; Open DMX frame layout |
+| =ProReader= | split and joined messages, garbage before =0x7E=, a bad length, a missing =0xE7=; plus a libFuzzer target =fuzz/enttec_pro_reader_fuzzer.cc= |
+| =AssignKeys= | serial key; no serial -> location key; two devices with the same serial -> both location keys |
+| =Diff= | added, removed, unchanged, same key at a new path (replugged on another port) |
+| Linux scanner | a fake sysfs tree in a temp dir: FT232R with serial, CDC-ACM, FT4232H (4 interfaces), a device with no serial number |
+| Probe | =FakeSerialPort= with scripted replies: DMXKing ultraDMX Pro, a genuine Enttec Pro (no reply), a truncated reply |
+| =PortDriver= | =FakeSerialPort= records break and write events with timestamps: break before every Open DMX frame, frames repeat without new data, a write error -> =kError=, resend after reattach; Pro writes only on new frames |
+| =DeviceMonitor= | =FakeDeviceScanner= + =FakeClock=: plug, unplug, replug -> table versions and port states; an unconfigured device is never opened; the no-unique-serial log; each =IdentityWarning= kind appears and clears with the situation |
+| =Dmx512Adapter= | fake =DmxPortDirectory=: selector from each TD form, fan-out to two ports, =NO_ROUTE= / =VALIDATION_FAILED= through =FakeReplySink= |
+| macOS, Windows backends | built in CI; =Scan()= returns OK with no devices |
+| Hardware | =tools/usb_dmx_list= and =wsc-send --protocol=dmx512= against each widget, checked with a DMX analyser: Open DMX break/MAB/rate on all three OSes, Pro, Pro Mk2 port 2, ultraDMX; unplug and replug during output |
+
+* Open points
+- [ ] CH340-based adapters (=1a86:7523=): not detected automatically, since the same chip sits in Arduinos and generic USB-serial cables. Candidate: allowed as Open DMX only when configured explicitly, Linux only, unsupported. Known so far (forums and kernel sources, no hardware tested):
+  - 250 kbaud is exact in hardware (12 MHz / 48) and the Linux driver accepts it; Apple's macOS driver computes such rates inaccurately, and the Windows driver may stop at 128 kbaud;
+  - some clones ("HL340") have no break; Linux then simulates a fixed ~196 ms break, which caps output at ~5 Hz and rules them out;
+  - break by baud-rate switch works only with a flush around each switch and adds USB round trips per frame;
+  - CH340 usually has no USB serial number, so it is keyed by USB socket (=@<location>=), with the warning above.
+  Before support: measure one adapter with a DMX analyser (native break present, frame-rate stability at 30 Hz).
+- [ ] Choose the Open DMX endpoint's timer on each OS (busy-wait vs. high-resolution sleep), measured against a DMX analyser.
+
+* Decisions (to log in DECISIONS.org when phase 5 starts)
+- D-33 :: USB DMX hardware code lives only in =src/usb_dmx/=, including its OS backends in =src/usb_dmx/hal/<os>/=. Everything else sees =dmx_ports.h= and =device_table.h= (target =wsc_usb_dmx_api=). The package links only Abseil, =wsc_asio= and =wsc_core=, so it can become a stand-alone library later.
+- D-34 :: Serial-class widgets go through the OS serial driver, with our own small backend per OS (termios2, IOSSIOSPEED, Win32 COM). No libftdi, D2XX or libserialport; libftdi1 only as the macOS Open DMX backend if Apple's driver gives no usable break. libusb only for vendor-class devices.
+- D-35 :: Hot-plug by a scan once a second, diffed against the last one; OS events may only trigger an early scan.
+- D-36 :: The universe each port plays is the server node's configuration, keyed by USB serial number; by USB socket when the serial is missing or not unique. The operator decides which socket-keyed device plays which universe, and the ConfigStore persists that choice. The device table carries a warning whenever that weak key could matter, and the status API lists it. Any DMX-capable port may be assigned; an unassigned port is listed and never written. The TD address only narrows the ports of a universe.
