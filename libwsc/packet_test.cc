@@ -15,12 +15,14 @@
 #include "libwsc/error.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
+#include "testing/packets.h"
 
 namespace wsc {
 namespace {
 
 using ::testing::ElementsAre;
 using ::testing::Optional;
+using ::wsc_server::EncodeOrDie;
 
 // The annotated example of spec 02: STREAM_CHANNELS over Art-Net. The spec
 // gives transport_len 9; its descriptor is 10 bytes (WSC_UPSTREAM.org).
@@ -37,13 +39,6 @@ std::optional<ErrorCode> DecodeError(const std::vector<uint8_t>& bytes) {
   const absl::StatusOr<Packet> packet = Decode(bytes);
   EXPECT_FALSE(packet.ok());
   return GetErrorCode(packet.status());
-}
-
-std::vector<uint8_t> EncodeOrDie(const Packet& packet) {
-  std::array<uint8_t, 1024> buffer{};
-  const absl::StatusOr<size_t> size = Encode(packet, buffer);
-  EXPECT_TRUE(size.ok()) << size.status();
-  return {buffer.begin(), buffer.begin() + size.value_or(0)};
 }
 
 TEST(PacketTest, DecodesSpecExample) {

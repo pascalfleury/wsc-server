@@ -6,6 +6,8 @@
 #include <iterator>
 #include <memory>
 #include <ranges>
+#include <span>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -63,6 +65,15 @@ absl::StatusOr<std::shared_ptr<Frame>> FramePool::Acquire(size_t size) {
   frame.last_acquired_ = now;
   frame.size_ = 0;
   return frames_.back();
+}
+
+absl::StatusOr<std::shared_ptr<const Frame>> FramePool::AcquireCopy(
+    std::span<const uint8_t> bytes) {
+  absl::StatusOr<std::shared_ptr<Frame>> frame = Acquire(bytes.size());
+  if (!frame.ok()) return frame.status();
+  std::ranges::copy(bytes, (*frame)->mutable_buffer().begin());
+  (*frame)->set_size(bytes.size());
+  return *std::move(frame);
 }
 
 void FramePool::Sweep() {

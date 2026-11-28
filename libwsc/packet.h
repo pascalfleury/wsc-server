@@ -12,13 +12,11 @@
 #include "absl/status/statusor.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
+#include "libwsc/wsc_constants.h"
 
 // WSC packets (spec 02, 04). Decoded bodies are views into the input bytes and
 // must not outlive them; the caller keeps the Frame alive (Message, DATAPATH).
 namespace wsc {
-
-inline constexpr size_t kHeaderSize = 19;
-inline constexpr std::array<uint8_t, 3> kVersion = {1, 1, 0};
 
 // The header fields that are not derived. The type comes from the body, and
 // payload_len / transport_len from the encoded regions.

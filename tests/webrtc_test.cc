@@ -27,7 +27,8 @@
 #include "src/platform/asio.h"
 #include "src/routing/router.h"
 #include "src/sessions/ws_server.h"
-#include "testing/fake_output_adapter.h"
+#include "testing/packets.h"
+#include "tests/ws_harness.h"
 
 namespace wsc_server {
 namespace {
@@ -36,13 +37,6 @@ namespace {
 // after the warm-up in SetUpTestSuite).
 constexpr absl::Duration kWait = absl::Seconds(10);
 
-// Stops libdatachannel's threads before static destructors run.
-class RtcEnvironment final : public testing::Environment {
- public:
-  void TearDown() override { WsServer::ShutdownLibrary(); }
-};
-const auto* const kRtcEnvironment = testing::AddGlobalTestEnvironment(
-    new RtcEnvironment);  // NOLINT: gtest owns it
 using Json = nlohmann::json;
 
 // A WebRTC client: signalling over a WebSocket, then WSC over data channels.
@@ -156,63 +150,6 @@ class RtcClient {
       ABSL_GUARDED_BY(mutex_);
 };
 
-std::vector<uint8_t> EncodeOrDie(const wsc::Packet& packet) {
-  std::vector<uint8_t> out(1024);
-  const absl::StatusOr<size_t> size = wsc::Encode(packet, out);
-  EXPECT_TRUE(size.ok()) << size.status();
-  out.resize(size.value_or(0));
-  return out;
-}
-
-std::vector<uint8_t> Keepalive(uint32_t id) {
-  return EncodeOrDie(
-      {.header = {.flags = 0, .id = id},
-       .transport = std::nullopt,
-       .body = wsc::StateQuery{
-           .type = wsc::QueryType::kKeepalive, .target_id = "", .extra = {}}});
-}
-
-constexpr std::array<uint8_t, 6> kIpv4 = {10, 0, 0, 7, 0x15, 0xC0};
-constexpr std::array<uint8_t, 4> kValues = {1, 2, 3, 4};
-
-// A WsServer on a free loopback port, with its io_context threads and a fake
-// sACN adapter behind the router.
-class Harness {
- public:
-  Harness() {
-    EXPECT_TRUE(router_.Register(sacn_).ok());
-    for (int i = 0; i < 2; ++i) threads_.emplace_back([this] { io_.run(); });
-    absl::StatusOr<std::unique_ptr<WsServer>> server =
-        WsServer::Create({.port = 0, .bind_address = "127.0.0.1"},
-                         io_.get_executor(), router_, pool_, clock_);
-    EXPECT_TRUE(server.ok()) << server.status();
-    if (server.ok()) server_ = *std::move(server);
-  }
-  ~Harness() {
-    server_.reset();
-    work_.reset();
-    io_.stop();
-    for (std::thread& t : threads_) t.join();
-  }
-
-  [[nodiscard]] std::string Url() const {
-    return absl::StrCat("ws://127.0.0.1:", server_->port(), "/ws");
-  }
-  WsServer& server() { return *server_; }
-  FakeOutputAdapter& sacn() { return sacn_; }
-
- private:
-  SystemClock clock_;
-  FakeOutputAdapter sacn_{wsc::Protocol::kSacn, {wsc::Iface::kUdp}};
-  Router router_;
-  FramePool pool_{clock_};
-  asio::io_context io_;
-  std::optional<asio::executor_work_guard<asio::io_context::executor_type>>
-      work_{asio::make_work_guard(io_)};
-  std::vector<std::thread> threads_;
-  std::unique_ptr<WsServer> server_;
-};
-
 // A client whose data channels are open. Retries once: with client and
 // server in one process, usrsctp occasionally fails to bind a new connection's
 // socket while an earlier one is still closing ("Could not bind usrsctp
@@ -261,20 +198,8 @@ TEST_F(WebRtcTest, ChannelsOfOnePeerShareOneSession) {
       harness_.Url(), {"WSC!DC:STREAM_CHANNELS", "WSC!DC:STATE_ANSWER"});
   ASSERT_NE(client_ptr, nullptr);
   RtcClient& client = *client_ptr;
-  client.Send(
-      "WSC!DC:STREAM_CHANNELS",
-      EncodeOrDie(
-          {.header = {.flags = wsc::flags::kTransport | wsc::flags::kGateway |
-                               wsc::flags::kAck,
-                      .id = 5},
-           .transport =
-               wsc::TransportDescriptor{.protocol = wsc::Protocol::kSacn,
-                                        .iface = wsc::Iface::kUdp,
-                                        .addr_type = wsc::AddrType::kIpv4,
-                                        .addr_data = kIpv4,
-                                        .params = {}},
-           .body = wsc::StreamChannels{
-               .universe = 1, .start_channel = 1, .values = kValues}}));
+  client.Send("WSC!DC:STREAM_CHANNELS",
+              Channels(5, wsc::Protocol::kSacn, wsc::flags::kAck));
   ASSERT_TRUE(client.WaitReceived(1));
   const auto [label, bytes] = client.Received(0);
   EXPECT_EQ(label, "WSC!DC:STATE_ANSWER");

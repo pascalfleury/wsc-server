@@ -81,20 +81,8 @@ WsServer::~WsServer() {
   for (const Entry::Kind kind :
        {Entry::Kind::kDataChannel, Entry::Kind::kPeerConnection,
         Entry::Kind::kWebSocket}) {
-    for (auto& [id, entry] : entries) {
-      if (entry.kind != kind) continue;
-      switch (kind) {
-        case Entry::Kind::kDataChannel:
-          rtcDeleteDataChannel(id);
-          break;
-        case Entry::Kind::kPeerConnection:
-          rtcDeletePeerConnection(id);
-          break;
-        case Entry::Kind::kWebSocket:
-          rtcDeleteWebSocket(id);
-          break;
-      }
-      if (kind != Entry::Kind::kDataChannel && entry.host) entry.host->Stop();
+    for (const auto& [id, entry] : entries) {
+      if (entry.kind == kind) DeleteObject(id, entry);
     }
   }
   // Reaps already posted find nothing left, or finish what they took.
@@ -172,24 +160,25 @@ void WsServer::Reap(int id) {
       }
     }
   }
-  if (found) {
-    switch (entry.kind) {
-      case Entry::Kind::kDataChannel:
-        if (entry.peer != nullptr) entry.peer->RemoveChannel(id);
-        rtcDeleteDataChannel(id);
-        break;
-      case Entry::Kind::kPeerConnection:
-        rtcDeletePeerConnection(id);  // its channels are reaped on their own
-        entry.host->Stop();
-        break;
-      case Entry::Kind::kWebSocket:
-        rtcDeleteWebSocket(id);  // its peer connection lives on
-        if (entry.host) entry.host->Stop();
-        break;
-    }
-  }
+  if (found) DeleteObject(id, entry);
   absl::MutexLock lock(mutex_);
   --pending_reaps_;
+}
+
+void WsServer::DeleteObject(int id, const Entry& entry) {
+  switch (entry.kind) {
+    case Entry::Kind::kDataChannel:
+      if (entry.peer != nullptr) entry.peer->RemoveChannel(id);
+      rtcDeleteDataChannel(id);
+      return;  // its session belongs to its peer connection
+    case Entry::Kind::kPeerConnection:
+      rtcDeletePeerConnection(id);  // its channels are deleted on their own
+      break;
+    case Entry::Kind::kWebSocket:
+      rtcDeleteWebSocket(id);  // its peer connection lives on
+      break;
+  }
+  if (entry.host) entry.host->Stop();
 }
 
 void WsServer::OnWebSocketMessage(int ws, const char* data, int size,
@@ -211,8 +200,7 @@ void WsServer::HandleBinary(int ws, const char* data, int size) {
     if (it == entries_.end()) return;
     if (!it->second.host) {
       it->second.host = std::make_shared<SessionHost>(
-          std::make_unique<WebSocketTransport>(ws), executor_, router_, pool_,
-          clock_);
+          std::make_unique<WebSocketTransport>(ws), executor_, router_, clock_);
       created = true;
     }
     host = it->second.host;
@@ -266,7 +254,7 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
   auto transport = std::make_unique<PeerTransport>(pc);
   PeerTransport* peer = transport.get();
   auto host = std::make_shared<SessionHost>(std::move(transport), executor_,
-                                            router_, pool_, clock_);
+                                            router_, clock_);
   {
     absl::MutexLock lock(mutex_);
     entries_.emplace(pc, Entry{.kind = Entry::Kind::kPeerConnection,
@@ -364,17 +352,14 @@ void WsServer::OnChannelMessage(int dc, const char* data, int size, void* ptr) {
 }
 
 void WsServer::Deliver(SessionHost& host, const char* data, int size) {
-  absl::StatusOr<std::shared_ptr<Frame>> frame =
-      pool_.Acquire(static_cast<size_t>(size));
+  absl::StatusOr<std::shared_ptr<const Frame>> frame = pool_.AcquireCopy(
+      {reinterpret_cast<const uint8_t*>(data), static_cast<size_t>(size)});
   if (!frame.ok()) {
-    // shortcut: dropped and logged, as in Session::OnMessage.
+    // shortcut: dropped and logged; DATAPATH.org wants STATE_ERROR for events
+    // and a metric, which arrive with the metrics (Phase 6).
     LOG_EVERY_N_SEC(WARNING, 5) << "session: " << frame.status();
     return;
   }
-  const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(data),
-                                       static_cast<size_t>(size));
-  std::ranges::copy(bytes, (*frame)->mutable_buffer().begin());
-  (*frame)->set_size(bytes.size());
   host.Receive(*std::move(frame));
 }
 

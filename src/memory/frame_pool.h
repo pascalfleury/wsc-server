@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "absl/base/thread_annotations.h"
@@ -52,6 +53,10 @@ class FramePool {
   // time and leaves the pool. Fails with ResourceExhausted when the memory cap
   // leaves no room even after dropping free frames.
   absl::StatusOr<std::shared_ptr<Frame>> Acquire(size_t size);
+
+  // Acquire() for `bytes.size()`, filled with a copy of `bytes`.
+  absl::StatusOr<std::shared_ptr<const Frame>> AcquireCopy(
+      std::span<const uint8_t> bytes);
 
   // Frees free frames idle for longer than slot_idle_timeout. Call about once
   // a second.

@@ -103,6 +103,9 @@ class WsServer {
   // On the executor: removes the entry and deletes its object, which waits
   // until the object's callbacks have returned.
   void Reap(int id);
+  // Deletes an object whose entry was removed, and stops its session. Never
+  // from one of the object's own callbacks.
+  void DeleteObject(int id, const Entry& entry);
 
   asio::any_io_executor executor_;
   const Router& router_;

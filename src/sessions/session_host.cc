@@ -15,12 +15,11 @@ constexpr absl::Duration kTimeoutCheck = absl::Seconds(1);
 
 SessionHost::SessionHost(std::unique_ptr<SessionTransport> transport,
                          const asio::any_io_executor& executor,
-                         const Router& router, FramePool& pool,
-                         const Clock& clock)
+                         const Router& router, const Clock& clock)
     : transport_(std::move(transport)),
       strand_(asio::make_strand(executor)),
       timer_(strand_),
-      session_(*transport_, router, pool, clock) {}
+      session_(*transport_, router, clock) {}
 
 void SessionHost::Start() {
   if (started_.exchange(true)) return;

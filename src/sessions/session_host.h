@@ -8,7 +8,6 @@
 #include "libwsc/packet.h"
 #include "src/core/clock.h"
 #include "src/memory/frame.h"
-#include "src/memory/frame_pool.h"
 #include "src/platform/asio.h"
 #include "src/routing/message.h"
 #include "src/routing/router.h"
@@ -24,7 +23,7 @@ class SessionHost final : public ReplySink,
  public:
   SessionHost(std::unique_ptr<SessionTransport> transport,
               const asio::any_io_executor& executor, const Router& router,
-              FramePool& pool, const Clock& clock);
+              const Clock& clock);
 
   // Starts the timeout checks; later calls do nothing.
   void Start();

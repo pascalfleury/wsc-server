@@ -14,6 +14,7 @@
 #include "libwsc/error.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
+#include "libwsc/wsc_constants.h"
 #include "src/memory/frame.h"
 #include "src/routing/message.h"
 
@@ -21,40 +22,23 @@ namespace wsc_server {
 namespace {
 
 constexpr size_t kMaxErrorMessage = 200;
-constexpr size_t kIdOffset =
-    11;  // header: magic(4) version(3) type(2) flags(2)
 
 // The id field of a packet that failed to decode, 0 when unreadable.
 uint32_t RawId(std::span<const uint8_t> bytes) {
   if (bytes.size() < wsc::kHeaderSize) return 0;
   uint32_t id = 0;
-  for (size_t i = kIdOffset; i < kIdOffset + 4; ++i) id = (id << 8) | bytes[i];
+  for (const uint8_t b : bytes.subspan(wsc::kIdOffset, 4)) id = (id << 8) | b;
   return id;
 }
 
 }  // namespace
 
 Session::Session(SessionTransport& transport, const Router& router,
-                 FramePool& pool, const Clock& clock)
+                 const Clock& clock)
     : transport_(transport),
       router_(router),
-      pool_(pool),
       clock_(clock),
       last_received_(clock.Now()) {}
-
-void Session::OnMessage(std::span<const uint8_t> bytes,
-                        std::weak_ptr<ReplySink> reply) {
-  absl::StatusOr<std::shared_ptr<Frame>> frame = pool_.Acquire(bytes.size());
-  if (!frame.ok()) {
-    // shortcut: dropped and logged; DATAPATH.org wants STATE_ERROR for events
-    // and a metric, which arrive with the metrics (Phase 6).
-    LOG_EVERY_N_SEC(WARNING, 5) << "session: " << frame.status();
-    return;
-  }
-  std::ranges::copy(bytes, (*frame)->mutable_buffer().begin());
-  (*frame)->set_size(bytes.size());
-  OnFrame(*std::move(frame), std::move(reply));
-}
 
 void Session::OnFrame(std::shared_ptr<const Frame> frame,
                       std::weak_ptr<ReplySink> reply) {

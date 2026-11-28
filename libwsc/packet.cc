@@ -15,11 +15,10 @@
 #include "libwsc/status_macros.h"
 #include "libwsc/transport.h"
 #include "libwsc/wire.h"
+#include "libwsc/wsc_constants.h"
 
 namespace wsc {
 namespace {
-
-constexpr std::string_view kMagic = "WSC!";
 
 // Value size for fixed-size types; nullopt for STRING and unknown types.
 std::optional<size_t> FixedValueSize(ValueType type) {
@@ -326,8 +325,8 @@ absl::StatusOr<size_t> Encode(const Packet& packet, std::span<uint8_t> out) {
         "payload or transport exceeds 65535 bytes");
   }
   if (!w.ok()) return absl::ResourceExhaustedError("output buffer too small");
-  w.PatchU16(15, static_cast<uint16_t>(payload_len));
-  w.PatchU16(17, static_cast<uint16_t>(transport_len));
+  w.PatchU16(kPayloadLenOffset, static_cast<uint16_t>(payload_len));
+  w.PatchU16(kTransportLenOffset, static_cast<uint16_t>(transport_len));
   return w.written();
 }
 

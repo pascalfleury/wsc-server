@@ -13,6 +13,7 @@
 #include "libwsc/packet.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
+#include "testing/packets.h"
 
 namespace wsc_server::wsc_send {
 namespace {
@@ -20,12 +21,6 @@ namespace {
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::SizeIs;
-
-std::vector<uint8_t> EncodeOrDie(const wsc::Packet& packet) {
-  std::vector<uint8_t> out(256);
-  out.resize(wsc::Encode(packet, out).value());
-  return out;
-}
 
 TEST(ParseValuesTest, ReadsListsAndRepeats) {
   EXPECT_THAT(*ParseValues("1,2,255"), ElementsAre(1, 2, 255));

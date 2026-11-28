@@ -11,7 +11,6 @@
 #include "libwsc/packet.h"
 #include "src/core/clock.h"
 #include "src/memory/frame.h"
-#include "src/memory/frame_pool.h"
 #include "src/routing/message.h"
 #include "src/routing/router.h"
 
@@ -26,24 +25,19 @@ class SessionTransport {
   virtual void Close() = 0;
 };
 
-// One connected WSC peer (CODEC.org, Sessions; spec 06). Places each received
-// message in a pooled Frame, decodes it, answers keepalives itself and routes
-// everything else; errors go back as STATE_ERROR with the offending packet's
-// id (F-15), ACK requests are answered with STATE_ANSWER once the adapter
-// accepted the packet (F-16). Transport agnostic and not thread-safe: the
-// transport calls it from one strand.
+// One connected WSC peer (CODEC.org, Sessions; spec 06). Decodes each
+// received Frame, answers keepalives itself and routes everything else; errors
+// go back as STATE_ERROR with the offending packet's id (F-15), ACK requests
+// are answered with STATE_ANSWER once the adapter accepted the packet (F-16).
+// Transport agnostic and not thread-safe: the transport calls it from one
+// strand.
 class Session {
  public:
   // A session silent for longer than this is closed (spec 06, F-12).
   static constexpr absl::Duration kTimeout = absl::Seconds(5);
 
-  Session(SessionTransport& transport, const Router& router, FramePool& pool,
+  Session(SessionTransport& transport, const Router& router,
           const Clock& clock);
-
-  // Handles one received message: copies it into a pooled Frame, then
-  // OnFrame().
-  void OnMessage(std::span<const uint8_t> bytes,
-                 std::weak_ptr<ReplySink> reply = {});
 
   // Handles one received message already placed in a Frame (the transport
   // fills it on its own thread; FramePool is thread-safe). Routed messages
@@ -73,7 +67,6 @@ class Session {
 
   SessionTransport& transport_;
   const Router& router_;
-  FramePool& pool_;
   const Clock& clock_;
   absl::Time last_received_;
   uint32_t last_id_ = 0;

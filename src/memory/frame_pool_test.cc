@@ -10,6 +10,7 @@
 
 #include "absl/base/config.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
 #include "src/memory/frame.h"
@@ -67,6 +68,21 @@ TEST(FramePoolTest, FrameIsWritableThenSharedReadOnly) {
   const std::shared_ptr<const Frame> shared = std::move(frame);
   EXPECT_EQ(shared->bytes()[0], 42);
   EXPECT_EQ(pool.stats().bytes_in_use, 100u);
+}
+
+TEST(FramePoolTest, AcquireCopyHoldsACopyOfTheBytes) {
+  FakeClock clock;
+  FramePool pool(clock, {.max_pool_bytes = 8});
+  std::vector<uint8_t> bytes = {1, 2, 3};
+  const absl::StatusOr<std::shared_ptr<const Frame>> frame =
+      pool.AcquireCopy(bytes);
+  ASSERT_TRUE(frame.ok()) << frame.status();
+  bytes[0] = 9;  // the frame does not alias the caller's buffer
+  EXPECT_EQ((*frame)->bytes().size(), 3u);
+  EXPECT_EQ((*frame)->bytes()[0], 1);
+  EXPECT_EQ((*frame)->bytes()[2], 3);
+  EXPECT_EQ(pool.AcquireCopy(std::vector<uint8_t>(9)).status().code(),
+            absl::StatusCode::kResourceExhausted);
 }
 
 TEST(FramePoolTest, FrameIsFreeWhenLastOwnerReleases) {

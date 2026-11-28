@@ -12,13 +12,13 @@
 #include "absl/synchronization/mutex.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
+#include "libwsc/wsc_constants.h"
 #include "rtc/rtc.h"
 
 namespace wsc_server {
 namespace {
 
 constexpr std::string_view kLabelPrefix = "WSC!DC";
-constexpr size_t kTypeOffset = 7;  // header: magic(4) version(3)
 // Spec 06 send path: above this many queued bytes a packet is dropped rather
 // than queued, so latency cannot build up behind a slow peer.
 constexpr int kMaxBufferedBytes = 64 * 1024;
@@ -66,8 +66,8 @@ void PeerTransport::NoteReceived(int dc) {
 void PeerTransport::Send(std::span<const uint8_t> packet) {
   int dc = -1;
   if (packet.size() >= wsc::kHeaderSize) {
-    const auto type = static_cast<wsc::MessageType>((packet[kTypeOffset] << 8) |
-                                                    packet[kTypeOffset + 1]);
+    const auto type = static_cast<wsc::MessageType>(
+        (packet[wsc::kTypeOffset] << 8) | packet[wsc::kTypeOffset + 1]);
     const std::string label =
         absl::StrCat(kLabelPrefix, ":", wsc::TypeName(type));
     absl::MutexLock lock(mutex_);

@@ -1,0 +1,76 @@
+#ifndef WSC_SERVER_TESTS_WS_HARNESS_H_
+#define WSC_SERVER_TESTS_WS_HARNESS_H_
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "gtest/gtest.h"
+#include "libwsc/types.h"
+#include "src/core/clock.h"
+#include "src/memory/frame_pool.h"
+#include "src/platform/asio.h"
+#include "src/routing/router.h"
+#include "src/sessions/ws_server.h"
+#include "testing/fake_output_adapter.h"
+
+namespace wsc_server {
+
+// Stops libdatachannel's threads before static destructors run.
+class RtcEnvironment final : public testing::Environment {
+ public:
+  void TearDown() override { WsServer::ShutdownLibrary(); }
+};
+inline const auto* const kRtcEnvironment = testing::AddGlobalTestEnvironment(
+    new RtcEnvironment);  // NOLINT: gtest owns it
+
+// A WsServer on a free loopback port, with its io_context threads and a fake
+// sACN adapter behind the router.
+class Harness {
+ public:
+  Harness() {
+    EXPECT_TRUE(router_.Register(sacn_).ok());
+    for (int i = 0; i < 2; ++i) threads_.emplace_back([this] { io_.run(); });
+    absl::StatusOr<std::unique_ptr<WsServer>> server =
+        WsServer::Create({.port = 0, .bind_address = "127.0.0.1"},
+                         io_.get_executor(), router_, pool_, clock_);
+    EXPECT_TRUE(server.ok()) << server.status();
+    if (server.ok()) server_ = *std::move(server);
+  }
+  ~Harness() {
+    server_.reset();
+    work_.reset();
+    io_.stop();
+    for (std::thread& t : threads_) t.join();
+  }
+
+  Harness(const Harness&) = delete;
+  Harness& operator=(const Harness&) = delete;
+
+  [[nodiscard]] std::string Url(std::string_view path = "/ws") const {
+    return absl::StrCat("ws://127.0.0.1:", server_->port(), path);
+  }
+  WsServer& server() { return *server_; }
+  FakeOutputAdapter& sacn() { return sacn_; }
+
+ private:
+  SystemClock clock_;
+  FakeOutputAdapter sacn_{wsc::Protocol::kSacn, {wsc::Iface::kUdp}};
+  Router router_;
+  FramePool pool_{clock_};
+  asio::io_context io_;
+  std::optional<asio::executor_work_guard<asio::io_context::executor_type>>
+      work_{asio::make_work_guard(io_)};
+  std::vector<std::thread> threads_;
+  std::unique_ptr<WsServer> server_;
+};
+
+}  // namespace wsc_server
+
+#endif  // WSC_SERVER_TESTS_WS_HARNESS_H_

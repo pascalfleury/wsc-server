@@ -11,4 +11,4 @@ target_link_libraries(wsc-send PRIVATE
   absl::flags absl::flags_parse absl::flags_usage absl::strings
   absl::synchronization absl::time)
 
-wsc_add_test(request_test wsc_send_request)
+wsc_add_test(request_test wsc_send_request wsc_testing)
