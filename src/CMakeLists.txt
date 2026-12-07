@@ -1,4 +1,5 @@
 add_subdirectory(core)
+add_subdirectory(e131)
 add_subdirectory(memory)
 add_subdirectory(outputs)
 add_subdirectory(platform)

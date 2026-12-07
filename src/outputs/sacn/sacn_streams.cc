@@ -16,7 +16,7 @@
 #include "libwsc/packet.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
-#include "src/outputs/sacn/e131.h"
+#include "src/e131/e131.h"
 
 namespace wsc_server {
 namespace {

@@ -1,9 +1,10 @@
-#include "src/outputs/sacn/e131.h"
+#include "src/e131/e131.h"
 
 #include <array>
 #include <cstdint>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -101,6 +102,83 @@ TEST(E131Test, RejectsOutOfRangeFields) {
 TEST(E131Test, MulticastAddressFollowsUniverse) {
   EXPECT_THAT(MulticastAddress(1), ElementsAre(239, 255, 0, 1));
   EXPECT_THAT(MulticastAddress(0x1234), ElementsAre(239, 255, 0x12, 0x34));
+}
+
+TEST(E131DecodeTest, ReadsBackAnEncodedDataPacket) {
+  const std::array<uint8_t, 3> slots = {1, 2, 3};
+  std::array<uint8_t, kMaxPacketSize> out{};
+  const DataPacket sent = Sample(slots);
+  const size_t size = Encode(sent, out).value();
+
+  const auto decoded = Decode(std::span(out).first(size));
+  ASSERT_TRUE(decoded.ok()) << decoded.status();
+  const auto& p = std::get<DataPacket>(*decoded);
+  EXPECT_EQ(p.cid, sent.cid);
+  EXPECT_EQ(p.source_name, "wsc-server");
+  EXPECT_EQ(p.priority, 120);
+  EXPECT_EQ(p.sync_address, 7);
+  EXPECT_EQ(p.sequence, 42);
+  EXPECT_EQ(p.options, kOptionPreview);
+  EXPECT_EQ(p.universe, 0x0102);
+  EXPECT_THAT(p.slots, ElementsAre(1, 2, 3));
+}
+
+// Section 4.2: root vector 0x08, framing vector 0x01, 49 bytes.
+std::vector<uint8_t> SyncBytes(uint8_t framing_vector) {
+  std::array<uint8_t, kSyncPacketSize> out{};
+  const size_t size =
+      EncodeSync({.cid = Sample({}).cid, .sequence = 9, .sync_address = 5}, out)
+          .value();
+  EXPECT_EQ(size, 49u);
+  EXPECT_EQ(U16At(out, 16), 0x7000 | 33);
+  EXPECT_THAT(std::span(out).subspan(18, 4), ElementsAre(0, 0, 0, 8));
+  EXPECT_EQ(U16At(out, 38), 0x7000 | 11);
+  EXPECT_THAT(std::span(out).subspan(40, 9),
+              ElementsAre(0, 0, 0, 1, 9, 0, 5, 0, 0));
+  out[43] = framing_vector;
+  return {out.begin(), out.end()};
+}
+
+TEST(E131DecodeTest, ReadsASynchronisationPacket) {
+  const auto decoded = Decode(SyncBytes(0x01));
+  ASSERT_TRUE(decoded.ok()) << decoded.status();
+  const auto& sync = std::get<SyncPacket>(*decoded);
+  EXPECT_EQ(sync.sequence, 9);
+  EXPECT_EQ(sync.sync_address, 5);
+}
+
+TEST(E131DecodeTest, SkipsPacketsTheServerDoesNotUse) {
+  EXPECT_TRUE(absl::IsUnimplemented(Decode(SyncBytes(0x02)).status()));
+
+  const std::array<uint8_t, 1> slots = {1};
+  std::array<uint8_t, kMaxPacketSize> out{};
+  const size_t size = Encode(Sample(slots), out).value();
+  out[125] = 0xDD;  // per-channel priority
+  EXPECT_TRUE(
+      absl::IsUnimplemented(Decode(std::span(out).first(size)).status()));
+}
+
+TEST(E131DecodeTest, RejectsMalformedPackets) {
+  const std::array<uint8_t, 4> slots = {1, 2, 3, 4};
+  std::array<uint8_t, kMaxPacketSize> out{};
+  const size_t size = Encode(Sample(slots), out).value();
+  const std::span<const uint8_t> good = std::span(out).first(size);
+  ASSERT_TRUE(Decode(good).ok());
+
+  EXPECT_TRUE(absl::IsInvalidArgument(Decode(good.first(size - 1)).status()));
+  EXPECT_TRUE(absl::IsInvalidArgument(Decode(good.first(20)).status()));
+  for (const size_t offset :
+       {0uz, 4uz, 17uz, 21uz, 39uz, 113uz, 116uz, 118uz, 124uz}) {
+    std::array<uint8_t, kMaxPacketSize> bad = out;
+    bad[offset] ^= 0xFF;
+    EXPECT_TRUE(
+        absl::IsInvalidArgument(Decode(std::span(bad).first(size)).status()))
+        << "offset " << offset;
+  }
+  std::array<uint8_t, kMaxPacketSize> bad = out;
+  bad[108] = 201;  // priority
+  EXPECT_TRUE(
+      absl::IsInvalidArgument(Decode(std::span(bad).first(size)).status()));
 }
 
 }  // namespace

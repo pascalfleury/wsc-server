@@ -24,6 +24,11 @@ class Uuid {
   // Parses the canonical 8-4-4-4-12 hexadecimal form, in either case.
   static absl::StatusOr<Uuid> Parse(std::string_view text);
 
+  // The UUID with these 16 bytes, in network order (e.g. an sACN CID).
+  static Uuid FromBytes(const std::array<uint8_t, 16>& bytes) {
+    return Uuid(bytes);
+  }
+
   // Returns the canonical lower-case form.
   [[nodiscard]] std::string ToString() const;
 
