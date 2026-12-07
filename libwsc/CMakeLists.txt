@@ -5,8 +5,9 @@ add_library(wsc_codec
 wsc_target_defaults(wsc_codec)
 target_link_libraries(wsc_codec PUBLIC
   absl::inlined_vector absl::status absl::statusor
-  PRIVATE absl::algorithm_container absl::cord)
+  PRIVATE absl::algorithm_container absl::cord absl::strings)
 
 wsc_add_test(address_test wsc_codec)
 wsc_add_test(packet_test wsc_codec wsc_testing)
+wsc_add_test(transport_test wsc_codec)
 wsc_add_test(validate_test wsc_codec)

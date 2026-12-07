@@ -128,7 +128,8 @@ absl::StatusOr<std::vector<uint8_t>> PacketFromFlags() {
   if (!values.ok()) return values.status();
   request.values = *std::move(values);
   if (const std::string dest = absl::GetFlag(FLAGS_dest); !dest.empty()) {
-    absl::StatusOr<Ipv4AddrData> unicast = ParseIpv4Endpoint(dest, kSacnPort);
+    absl::StatusOr<wsc::Ipv4AddrData> unicast =
+        wsc::ParseIpv4AddrData(dest, kSacnPort);
     if (!unicast.ok()) return unicast.status();
     request.unicast = *unicast;
   }

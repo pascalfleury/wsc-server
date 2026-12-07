@@ -62,34 +62,6 @@ absl::StatusOr<std::vector<uint8_t>> ParseValues(std::string_view text) {
   return values;
 }
 
-absl::StatusOr<Ipv4AddrData> ParseIpv4Endpoint(std::string_view text,
-                                               uint16_t default_port) {
-  const std::vector<std::string_view> host_port = absl::StrSplit(text, ':');
-  const std::vector<std::string_view> octets =
-      absl::StrSplit(host_port[0], '.');
-  if (host_port.size() > 2 || octets.size() != 4) {
-    return absl::InvalidArgumentError(
-        absl::StrCat("\"", text, "\" is not a.b.c.d or a.b.c.d:port"));
-  }
-  Ipv4AddrData addr{};
-  for (size_t i = 0; i < octets.size(); ++i) {
-    const absl::StatusOr<uint32_t> octet =
-        ParseNumber(octets[i], 255, "address byte");
-    if (!octet.ok()) return octet.status();
-    addr[i] = static_cast<uint8_t>(*octet);
-  }
-  uint32_t port = default_port;
-  if (host_port.size() == 2) {
-    const absl::StatusOr<uint32_t> parsed =
-        ParseNumber(host_port[1], 0xFFFF, "port");
-    if (!parsed.ok()) return parsed.status();
-    port = *parsed;
-  }
-  addr[4] = static_cast<uint8_t>(port >> 8);
-  addr[5] = static_cast<uint8_t>(port);
-  return addr;
-}
-
 absl::StatusOr<std::vector<uint8_t>> EncodeChannels(
     const ChannelsRequest& request, uint32_t id) {
   uint16_t flags =

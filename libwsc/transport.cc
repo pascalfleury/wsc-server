@@ -4,14 +4,30 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "libwsc/error.h"
 #include "libwsc/wire.h"
 
 namespace wsc {
 namespace {
+
+// A decimal number in [0, max].
+absl::StatusOr<uint32_t> ParseNumber(std::string_view text, uint32_t max,
+                                     std::string_view what) {
+  uint32_t value = 0;
+  if (!absl::SimpleAtoi(text, &value) || value > max) {
+    return absl::InvalidArgumentError(
+        absl::StrCat(what, " \"", text, "\" is not a number in 0-", max));
+  }
+  return value;
+}
 
 // Byte length of addr_data for fixed-size types; nullopt for variable ones.
 std::optional<size_t> FixedAddrSize(AddrType type) {
@@ -99,6 +115,34 @@ absl::Status EncodeTransport(const TransportDescriptor& td, Writer& out) {
     out.Bytes(p.value);
   }
   return absl::OkStatus();
+}
+
+absl::StatusOr<Ipv4AddrData> ParseIpv4AddrData(std::string_view text,
+                                               uint16_t default_port) {
+  const std::vector<std::string_view> host_port = absl::StrSplit(text, ':');
+  const std::vector<std::string_view> octets =
+      absl::StrSplit(host_port[0], '.');
+  if (host_port.size() > 2 || octets.size() != 4) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("\"", text, "\" is not a.b.c.d or a.b.c.d:port"));
+  }
+  Ipv4AddrData addr{};
+  for (size_t i = 0; i < octets.size(); ++i) {
+    const absl::StatusOr<uint32_t> octet =
+        ParseNumber(octets[i], 255, "address byte");
+    if (!octet.ok()) return octet.status();
+    addr[i] = static_cast<uint8_t>(*octet);
+  }
+  uint32_t port = default_port;
+  if (host_port.size() == 2) {
+    const absl::StatusOr<uint32_t> parsed =
+        ParseNumber(host_port[1], 0xFFFF, "port");
+    if (!parsed.ok()) return parsed.status();
+    port = *parsed;
+  }
+  addr[4] = static_cast<uint8_t>(port >> 8);
+  addr[5] = static_cast<uint8_t>(port);
+  return addr;
 }
 
 }  // namespace wsc

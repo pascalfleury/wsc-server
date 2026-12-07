@@ -34,26 +34,12 @@ TEST(ParseValuesTest, RejectsBadValues) {
   }
 }
 
-TEST(ParseIpv4EndpointTest, ReadsAddressAndOptionalPort) {
-  EXPECT_THAT(*ParseIpv4Endpoint("10.0.0.7", 5568),
-              ElementsAre(10, 0, 0, 7, 0x15, 0xC0));
-  EXPECT_THAT(*ParseIpv4Endpoint("127.0.0.1:6000", 5568),
-              ElementsAre(127, 0, 0, 1, 0x17, 0x70));
-}
-
-TEST(ParseIpv4EndpointTest, RejectsMalformedEndpoints) {
-  for (const char* bad :
-       {"", "10.0.0", "10.0.0.256", "10.0.0.1:", "10.0.0.1:70000", "a:b:c"}) {
-    EXPECT_FALSE(ParseIpv4Endpoint(bad, 5568).ok()) << bad;
-  }
-}
-
 TEST(EncodeChannelsTest, UnicastPacketDecodesForTheSacnAdapter) {
   const absl::StatusOr<std::vector<uint8_t>> bytes =
       EncodeChannels({.universe = 3,
                       .start_channel = 10,
                       .values = {1, 2},
-                      .unicast = Ipv4AddrData{10, 0, 0, 7, 0x15, 0xC0},
+                      .unicast = wsc::Ipv4AddrData{10, 0, 0, 7, 0x15, 0xC0},
                       .priority = 150},
                      42);
   ASSERT_TRUE(bytes.ok()) << bytes.status();
