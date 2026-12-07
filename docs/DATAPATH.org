@@ -85,7 +85,8 @@ WSC says nothing about several consoles driving the same target. Each output str
 - With =partial_dmx=, each source keeps an extent: the highest channel it has written. The stream's frame length is the largest extent among the sources that currently contribute, so it shrinks when a source is released or lost.
 - Protocol limits for partial frames are applied by the adapter: Art-Net =ArtDmx= length must be even (2-512), so an odd length is padded with one 0 slot; on a DMX512 wire, the driver keeps the minimum break-to-break time for short frames.
 - The double-buffered slot holds two 512-byte buffers (merged result, last sent) instead of frame pointers; a keepalive resends the last-sent buffer.
-- Buffers come from a pre-allocated pool sized by =max_sources_per_stream= (config); a source beyond the limit gets =STATE_ERROR(CONFIG_ERROR)=.
+- A stream holds at most =max_sources= sources (default 8, per output); a source beyond the limit gets =STATE_ERROR(CONFIG_ERROR)=. A source's buffer is allocated when it first writes to the stream, so steady traffic allocates nothing.
+- Code: =UniverseMerge= (per-source buffers and the merge) and =UniverseStream= (merge + =StreamSlot= + loss action) in =src/shaping/=; the DMX-family adapters keep one =UniverseStream= per stream.
 
 ** Arbitration modes
 #+begin_src c++
@@ -100,11 +101,13 @@ enum class LossAction : uint8_t { kHold, kRelease, kSafeValue };
 | kExclusive | first source owns the stream until it stops or is lost; others get =STATE_ERROR(CONFIG_ERROR)= | machine protocols (Modbus, CANopen, EtherCAT, PROFINET), =MOTION= and =ENV= addresses |
 | kLastWriter | latest update wins, no per-slot merge | event and transactional streams |
 - Cues (=CONTROL_CUE=) are never arbitrated: all go out in arrival order. Timecode: kExclusive.
+- The code has the two DMX-family modes (=Arbitration= in =universe_merge.h=); =kExclusive= and =kLastWriter= arrive with the first adapter that needs them.
 - sACN output: by default the server merges and sends as one source (one CID per output). Option: one sACN source (own CID) per session, so downstream sACN receivers merge instead.
 - sACN CIDs are derived, never stored (D-28): =CID = UUIDv5(namespace = server ID, name)= with name =sacn-output/<output id>= per output, or =sacn-session/<stable client identity>= per session. The same server and output always get the same CID across restarts, and two servers never share one. The per-session form needs a client identity that survives reconnects (open point below).
 
 ** Source loss
 - A source is lost when its session closes or times out (5 s, spec 06) or =SacnToWsc= reports sACN source loss (2.5 s).
+- Every =Message= carries its =SourceId= (=Router::AddSource()=: one per session, one per E1.31 input route). A lost source is announced with =Router::RemoveSource()=, which calls =OutputAdapter::RemoveSource()= on every adapter; each posts it to its strand.
 - A lost source is removed from the merge at once (otherwise HTP would keep its levels up). When the last source of a stream is gone, the stream applies its =LossAction=:
   | Action | Effect |
   |--------+--------|

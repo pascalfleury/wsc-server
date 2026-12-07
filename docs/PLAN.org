@@ -41,10 +41,12 @@ CLOSED: [2026-11-28 Sat 01:07]
 - Milestone: upstream JS client (WebRTC) and =wsc-send= (WebSocket) -> server -> sACN visible in a sACN viewer
 
 * TODO Phase 4 — E1.31 input (F-30..F-33)
-- [ ] =SacnToWsc= with priority, source loss, sync, termination
-- [ ] Mapping config universe -> descriptor
-- [ ] Arbiter: priority + HTP/LTP merge, source loss, loss actions (F-26..F-29); first real case is session + sACN input on one universe
-- Milestone: legacy console (sACN) -> server -> sACN/Art-Net out
+- [X] =SacnToWsc= with priority, source loss, sync, termination (=src/translators/sacn/=; E1.31 codec moved to =src/e131/=, decoder fuzzed)
+- [X] Mapping config universe -> descriptor: =--sacn_input= routes (sACN targets; DMX512 targets with phase 5)
+- [X] Arbiter: priority + HTP/LTP merge, source loss, loss actions (F-26..F-28): =UniverseMerge= / =UniverseStream=; sources per message, removed through =Router::RemoveSource()= when a session ends or an input universe is lost
+- [ ] F-29 (exclusive streams need a loss action): no exclusive stream exists yet; with the first machine-protocol adapter
+- [X] sACN output merge (=--sacn_merge=htp|ltp=) and loss action (=--sacn_loss_action=hold|release=) as flags; safe values and per-stream overrides come with the ConfigStore (phase 7)
+- Milestone: legacy console (sACN) -> server -> sACN out (=tests/sacn_input_test.cc= over loopback); with a real console and viewer still to check
 
 * TODO Phase 5 — USB DMX interfaces (F-50)
 Design: [[file:USB_DMX.org][USB_DMX.org]]. Each step ends green before the next one starts.

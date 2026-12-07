@@ -61,8 +61,19 @@ Decisions and their rationale are logged in [[file:DECISIONS.org][DECISIONS.org]
 The classes that exist in the code, along the forward path.
 
 #+begin_example
- WSC client (console)
-      │ WebSocket / WebRTC message
+ WSC client (console)                      legacy console (E1.31)
+      │ WebSocket / WebRTC message                │ UDP 5568, multicast or unicast
+      │                                           ▼
+      │                          ┌──────────────────────────────────────┐
+      │                          │ SacnInput        src/translators/sacn/│
+      │                          │ socket + strand; joins the groups    │
+      │                          │ SacnReceiver: priority, HTP, 2.5 s   │
+      │                          │   loss, termination, sync, sequence  │
+      │                          │ SacnToWsc: route -> STREAM_CHANNELS  │
+      │                          │   in a pooled Frame, one source per  │
+      │                          │   route, Router::Route (D-04)        │
+      │                          └──────────────────┬───────────────────┘
+      │                                             │ to the Router, below
       ▼
  ┌───────────────────────┐  Acquire(n)   ┌──────────────────────────┐
  │ WsServer              │──────────────►│ FramePool                │
@@ -90,7 +101,7 @@ The classes that exist in the code, along the forward path.
  └──────────┬────────────┘   wsc::Packet = Header + optional<TransportDescriptor>
             │                              + Body (variant of 8 message types)
             │ Message = { shared_ptr<const Frame>, wsc::Packet,
-            │             weak_ptr<ReplySink> } (the SessionHost)
+            │             weak_ptr<ReplySink> (the SessionHost), SourceId }
             ▼
  ┌───────────────────────┐   1. wsc::Validate (libwsc/validate.h):
  │ Router                │      flag invariants, (protocol, iface),
@@ -102,22 +113,27 @@ The classes that exist in the code, along the forward path.
             │ Submit(Message)
             ▼
  ┌───────────────────────┐   «interface» OutputAdapter (src/routing/):
- │ SacnAdapter           │   protocol(), ifaces(), model(), enabled(), Submit()
- │ src/outputs/sacn/     │
- │ strand + steady_timer │   Submit posts to the strand; each Tick sends what
- └──────────┬────────────┘   is due and re-arms the timer for the next deadline
-            │ Apply(packet), Tick(now)
+ │ SacnAdapter           │   protocol(), ifaces(), model(), enabled(), Submit(),
+ │ src/outputs/sacn/     │   RemoveSource() (Router::RemoveSource: a session
+ │ strand + DeadlineTimer│   ended, an sACN input universe was lost)
+ └──────────┬────────────┘   Submit posts to the strand; each Tick sends what
+            │                is due and re-arms the timer for the next deadline
+            │ Apply(source, packet), Remove(source), Tick(now)
             ▼
  ┌─────────────────────────────────────────────────────────────┐
  │ SacnStreams                       src/outputs/sacn/         │
  │ flat_hash_map<(destination, universe), Stream>              │
- │   Stream: UniverseBuffer  ── slice at start_channel, extent │
- │           StreamSlot<Channels> ── latest value, 44 Hz max,  │
- │                                   1 s keepalive (shaping/)  │
- │           priority (TD PRIORITY), sequence                  │
+ │   Stream: UniverseStream (shaping/)                         │
+ │     UniverseMerge ── per source: UniverseBuffer + priority; │
+ │                      top priority wins, then HTP / LTP      │
+ │     StreamSlot<UniverseFrame> ── latest value, 44 Hz max,   │
+ │                                  1 s keepalive              │
+ │     LossAction when the last source leaves: hold, release   │
+ │                  (3 termination packets), safe value        │
+ │   sequence                                                  │
  │ CID = SacnCid(server ID, output id) = Uuid::FromName (D-28) │
  └──────────┬──────────────────────────────────────────────────┘
-            │ e131::Encode (src/outputs/sacn/e131.h) → E1.31 data packet
+            │ e131::Encode (src/e131/e131.h) → E1.31 data packet
             ▼
  ┌───────────────────────┐   «interface» DatagramSender (src/outputs/)
  │ UdpSender             │   FakeDatagramSender in testing/ for unit tests
@@ -128,7 +144,7 @@ The classes that exist in the code, along the forward path.
 #+end_example
 
 Supporting pieces:
-- =App= (=src/core/app.h=): owns the server ID (=LoadOrCreateServerId=, =core/identity.h=); =Run()= builds the =io_context= and its threads, the =FramePool= with its one-second sweep, the =Router= with the =SacnAdapter= (CID =SacnCid(server ID, "default")=) and the =WsServer=, and runs until its =std::stop_token= is set; =RunInForeground= (=src/platform/foreground.h=) sets it on SIGINT / SIGTERM.
+- =App= (=src/core/app.h=): owns the server ID (=LoadOrCreateServerId=, =core/identity.h=); =Run()= builds the =io_context= and its threads, the =FramePool= with its one-second sweep, the =Router= with the =SacnAdapter= (CID =SacnCid(server ID, "default")=), the =SacnInput= when =--sacn_input= routes are given, and the =WsServer=, and runs until its =std::stop_token= is set; =RunInForeground= (=src/platform/foreground.h=) sets it on SIGINT / SIGTERM.
 - =Clock= (=src/core/clock.h=): injected wherever time matters (=FramePool=, =SacnAdapter=); =FakeClock= in =testing/= for tests.
 - =EventQueue= and =ShapingFor= (=src/shaping/=): the FIFO and the delivery-model policy table, used by event adapters once they exist.
 
@@ -145,10 +161,11 @@ src/
 ├── core/               app, identity, config_store, enums
 ├── memory/             frame, frame_pool
 ├── routing/            router (forward, stateless)
-├── shaping/            arbiter, stream_slot, rate_shaper
+├── shaping/            universe_merge (arbiter), universe_stream, stream_slot, event_queue
 ├── feedback/           feedback_router, feedback_routes
 ├── sessions/           session.h, websocket, webrtc
-├── translators/        input_translator.h, sacn_to_wsc, midi_to_wsc, osc_to_wsc, rdm_to_wsc
+├── e131/               E1.31 codec, shared by the sACN output and input
+├── translators/        sacn/ (input, receiver, sacn_to_wsc), midi_to_wsc, osc_to_wsc, rdm_to_wsc
 ├── outputs/            output_adapter.h, registry, artnet/, sacn/, dmx512/, midi/, osc/, rdm/
 ├── usb_dmx/            USB DMX hardware layer: catalog, codecs, hal/<os>/, device monitor, port drivers
 ├── discovery/          mdns_announcer + avahi/, bonjour/, windns/, fallback/

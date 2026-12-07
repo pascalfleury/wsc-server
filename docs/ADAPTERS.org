@@ -73,14 +73,18 @@ Introduced with their first user, extracted when a second adapter needs them:
 * Input translators
 ** SacnToWsc (forward)
 A transition bridge: lets existing sACN consoles drive the gateway until they speak WSC (F-30..F-33).
-- Joins configured universes on chosen interfaces.
-- Resolves sACN semantics before conversion:
-  - highest priority source wins per universe;
+- Joins the routed universes on one interface (=--sacn_input_interface=, default: chosen by the OS), plus the group of each synchronisation address it meets; unicast arrives on the same socket (UDP 5568, shared with other receivers on the host).
+- Routes (=--sacn_input=, the ConfigStore from phase 7): =<in>:<out>= sends input universe =<in>= on as sACN universe =<out>= (multicast); =<in>:<out>@a.b.c.d[:port]= sends it unicast. An input universe may have several routes.
+- Resolves sACN semantics before conversion (=SacnReceiver=):
+  - highest priority source wins per universe; equal priorities merge HTP;
+  - out-of-order packets (up to 19 behind, E1.31 6.7.2) and preview packets are dropped;
   - source loss after 2.5 s;
-  - universe synchronisation (hold until sync);
-  - stream termination flag.
+  - universe synchronisation: data with a sync address waits for its sync packet once one has been seen; when sync packets stop for 2.5 s it is processed at once, unless the source sets Force_Synchronization;
+  - stream termination flag: the source leaves at once and its data is ignored;
+  - packets carrying the server's own output CIDs are ignored, so an output on an input universe cannot loop back.
+- Not done: the 1.5 s sampling period after joining (a lower-priority source may show briefly at start-up), per-channel priority (START code =0xDD=), universe discovery.
 - Encodes a WSC =STREAM_CHANNELS= into a pooled Frame with the Transport Descriptor from the mapping =universe -> descriptor= (the winning source's sACN priority goes into the TD =PRIORITY= param), then injects it into the same decode -> router path as session traffic.
-- Acts as a virtual session (no return path).
+- Acts as a virtual session (no return path): each route is one source for the arbiters, and leaves them when its universe loses its last sACN source.
 - Limited functionality: DMX channel data, multiple universes.
 
 ** MidiToWsc / OscToWsc (return)
