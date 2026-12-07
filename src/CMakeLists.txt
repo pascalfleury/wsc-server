@@ -1,5 +1,6 @@
 add_subdirectory(core)
 add_subdirectory(e131)
+add_subdirectory(translators)
 add_subdirectory(memory)
 add_subdirectory(outputs)
 add_subdirectory(platform)
@@ -10,7 +11,7 @@ add_subdirectory(shaping)
 add_executable(wsc-server main.cc)
 wsc_target_defaults(wsc-server)
 target_link_libraries(wsc-server PRIVATE
-  wsc_app wsc_platform wsc_shaping
+  wsc_app wsc_codec wsc_platform wsc_shaping wsc_translators
   absl::flags absl::flags_parse absl::flags_usage
   absl::log absl::log_globals absl::log_initialize absl::status
   absl::statusor absl::strings)

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/random/bit_gen_ref.h"
 #include "absl/status/statusor.h"
@@ -35,6 +36,10 @@ class Uuid {
   [[nodiscard]] const std::array<uint8_t, 16>& bytes() const { return bytes_; }
 
   friend bool operator==(const Uuid&, const Uuid&) = default;
+  template <typename H>
+  friend H AbslHashValue(H h, const Uuid& u) {
+    return H::combine(std::move(h), u.bytes_);
+  }
 
  private:
   explicit Uuid(const std::array<uint8_t, 16>& bytes) : bytes_(bytes) {}

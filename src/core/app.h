@@ -1,18 +1,21 @@
 #ifndef WSC_SERVER_SRC_CORE_APP_H_
 #define WSC_SERVER_SRC_CORE_APP_H_
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <stop_token>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "src/core/uuid.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
+#include "src/translators/sacn/sacn_to_wsc.h"
 
 namespace wsc_server {
 
@@ -29,6 +32,9 @@ class App {
     // (D-22, D-23).
     Arbitration sacn_arbitration = Arbitration::kPriorityHtp;
     LossAction sacn_loss_action = LossAction::kHold;
+    // E1.31 input (F-30..F-33); none: no sACN input socket.
+    std::vector<SacnInputRoute> sacn_input;
+    std::array<uint8_t, 4> sacn_input_interface{};  // 0.0.0.0: OS default
   };
 
   static absl::StatusOr<std::unique_ptr<App>> Create(const Options& options);

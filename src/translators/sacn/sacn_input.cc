@@ -1,0 +1,86 @@
+#include "src/translators/sacn/sacn_input.h"
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "src/e131/e131.h"
+#include "src/platform/asio.h"
+
+namespace wsc_server {
+
+absl::StatusOr<std::unique_ptr<SacnInput>> SacnInput::Create(
+    const asio::any_io_executor& executor, const Clock& clock,
+    const SacnInputOptions& options, const Router& router, FramePool& pool) {
+  asio::strand<asio::any_io_executor> strand = asio::make_strand(executor);
+  asio::ip::udp::socket socket(strand);
+  asio::error_code ec;
+  // Other sACN receivers on this host may listen on the same port.
+  if (socket.open(asio::ip::udp::v4(), ec) ||
+      socket.set_option(asio::socket_base::reuse_address(true), ec) ||
+      socket.bind({asio::ip::address_v4::any(), options.port}, ec)) {
+    return absl::UnavailableError(
+        absl::StrCat("cannot listen for sACN on UDP port ", options.port, ": ",
+                     ec.message()));
+  }
+  auto input = std::unique_ptr<SacnInput>(new SacnInput(
+      std::move(strand), std::move(socket), clock, options, router, pool));
+  for (const uint16_t universe : input->bridge_.universes()) {
+    input->Join(universe);
+  }
+  return input;
+}
+
+SacnInput::SacnInput(asio::strand<asio::any_io_executor> strand,
+                     asio::ip::udp::socket socket, const Clock& clock,
+                     const SacnInputOptions& options, const Router& router,
+                     FramePool& pool)
+    : strand_(std::move(strand)),
+      socket_(std::move(socket)),
+      timer_(strand_, [this] { Tick(); }),
+      clock_(clock),
+      interface_(options.interface_address),
+      port_(socket_.local_endpoint().port()),
+      bridge_(options.routes, router, pool),
+      receiver_(bridge_.universes(), options.own_cids, *this) {}
+
+void SacnInput::Start() {
+  asio::post(strand_, [this] { Receive(); });
+}
+
+void SacnInput::Receive() {
+  socket_.async_receive_from(
+      asio::buffer(buffer_), from_,
+      [this](const asio::error_code& ec, size_t size) {
+        if (ec == asio::error::operation_aborted) return;
+        if (!ec) {
+          receiver_.OnDatagram(std::span(buffer_).first(size), clock_.Now());
+          Tick();
+        }
+        Receive();
+      });
+}
+
+void SacnInput::Tick() {
+  const absl::Time now = clock_.Now();
+  timer_.ArmFor(receiver_.Tick(now), now);
+}
+
+void SacnInput::Join(uint16_t universe) {
+  const asio::ip::address_v4 group(e131::MulticastAddress(universe));
+  asio::error_code ec;
+  if (socket_.set_option(asio::ip::multicast::join_group(group, interface_),
+                         ec)) {
+    // Unicast still arrives; the operator sees why multicast does not.
+    LOG(WARNING) << "sACN input: cannot join " << group.to_string()
+                 << " (universe " << universe << "): " << ec.message();
+  }
+}
+
+}  // namespace wsc_server

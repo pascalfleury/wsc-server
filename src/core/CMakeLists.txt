@@ -11,9 +11,10 @@ target_link_libraries(wsc_core PUBLIC
 # The application object: the only target that may depend on every module.
 add_library(wsc_app app.cc app.h)
 wsc_target_defaults(wsc_app)
-target_link_libraries(wsc_app PUBLIC wsc_core wsc_shaping absl::status
+target_link_libraries(wsc_app PUBLIC wsc_core wsc_shaping wsc_translators absl::status
   absl::statusor
-  PRIVATE wsc_asio wsc_codec wsc_memory wsc_outputs wsc_routing wsc_sessions
+  PRIVATE wsc_asio wsc_codec wsc_e131 wsc_memory wsc_outputs wsc_routing
+  wsc_sessions
   absl::log absl::memory absl::random_random absl::synchronization
   absl::time)
 

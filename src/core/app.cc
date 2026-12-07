@@ -16,6 +16,7 @@
 #include "libwsc/status_macros.h"
 #include "src/core/clock.h"
 #include "src/core/identity.h"
+#include "src/e131/e131.h"
 #include "src/memory/frame_pool.h"
 #include "src/outputs/sacn/sacn_adapter.h"
 #include "src/outputs/sacn/sacn_streams.h"
@@ -23,6 +24,7 @@
 #include "src/platform/asio.h"
 #include "src/routing/router.h"
 #include "src/sessions/ws_server.h"
+#include "src/translators/sacn/sacn_input.h"
 
 namespace wsc_server {
 namespace {
@@ -63,11 +65,28 @@ absl::Status App::Run(std::stop_token stop) {
 
   absl::StatusOr<std::unique_ptr<UdpSender>> udp = UdpSender::Create(io);
   if (!udp.ok()) return udp.status();
-  SacnConfig sacn_config{.cid = SacnCid(server_id_, "default")};
+  const Uuid sacn_cid = SacnCid(server_id_, "default");
+  SacnConfig sacn_config{.cid = sacn_cid};
   sacn_config.stream.merge.arbitration = options_.sacn_arbitration;
   sacn_config.stream.loss_action = options_.sacn_loss_action;
   SacnAdapter sacn(io.get_executor(), clock, std::move(sacn_config), **udp);
   RETURN_IF_ERROR(router.Register(sacn));
+
+  std::unique_ptr<SacnInput> sacn_input;
+  if (!options_.sacn_input.empty()) {
+    absl::StatusOr<std::unique_ptr<SacnInput>> input =
+        SacnInput::Create(io.get_executor(), clock,
+                          {.routes = options_.sacn_input,
+                           .interface_address = options_.sacn_input_interface,
+                           .port = e131::kPort,
+                           .own_cids = {sacn_cid}},
+                          router, pool);
+    if (!input.ok()) return input.status();
+    sacn_input = *std::move(input);
+    sacn_input->Start();
+    LOG(INFO) << "sACN input on UDP port " << sacn_input->port() << ", "
+              << options_.sacn_input.size() << " route(s)";
+  }
 
   asio::steady_timer sweep(io);
   SweepPeriodically(sweep, pool);

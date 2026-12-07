@@ -1,9 +1,11 @@
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <stop_token>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/flags/flag.h"
 #include "absl/flags/parse.h"
@@ -14,11 +16,13 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "libwsc/transport.h"
 #include "src/core/app.h"
 #include "src/platform/foreground.h"
 #include "src/platform/paths.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
+#include "src/translators/sacn/sacn_to_wsc.h"
 
 ABSL_FLAG(std::string, state_dir, "",
           "Directory for persistent state (server ID, configuration). "
@@ -35,9 +39,38 @@ ABSL_FLAG(std::string, sacn_loss_action, "hold",
           "What an sACN output universe does when its last source is lost: "
           "hold (keep sending the last levels) or release (stop, with "
           "stream termination).");
+ABSL_FLAG(std::vector<std::string>, sacn_input, {},
+          "E1.31 input routes, comma-separated: <in>:<out> sends input "
+          "universe <in> on as sACN universe <out> (multicast); "
+          "<in>:<out>@a.b.c.d[:port] sends it unicast.");
+ABSL_FLAG(std::string, sacn_input_interface, "",
+          "IPv4 address of the interface that joins the sACN input's "
+          "multicast groups. Default: chosen by the OS.");
 
 namespace wsc_server {
 namespace {
+
+absl::StatusOr<std::vector<SacnInputRoute>> SacnInputRoutes() {
+  std::vector<SacnInputRoute> routes;
+  for (const std::string& text : absl::GetFlag(FLAGS_sacn_input)) {
+    absl::StatusOr<SacnInputRoute> route = ParseSacnInputRoute(text);
+    if (!route.ok()) return route.status();
+    routes.push_back(*std::move(route));
+  }
+  return routes;
+}
+
+absl::StatusOr<std::array<uint8_t, 4>> SacnInputInterface() {
+  const std::string text = absl::GetFlag(FLAGS_sacn_input_interface);
+  if (text.empty()) return std::array<uint8_t, 4>{};
+  const absl::StatusOr<wsc::Ipv4AddrData> addr =
+      wsc::ParseIpv4AddrData(text, 0);
+  if (!addr.ok() || text.find(':') != std::string::npos) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("--sacn_input_interface \"", text, "\" is not a.b.c.d"));
+  }
+  return std::array<uint8_t, 4>{(*addr)[0], (*addr)[1], (*addr)[2], (*addr)[3]};
+}
 
 absl::StatusOr<Arbitration> SacnMerge() {
   const std::string text = absl::GetFlag(FLAGS_sacn_merge);
@@ -63,6 +96,11 @@ absl::Status Main() {
     state_dir = *std::move(default_dir);
   }
 
+  absl::StatusOr<std::vector<SacnInputRoute>> sacn_input = SacnInputRoutes();
+  if (!sacn_input.ok()) return sacn_input.status();
+  const absl::StatusOr<std::array<uint8_t, 4>> sacn_interface =
+      SacnInputInterface();
+  if (!sacn_interface.ok()) return sacn_interface.status();
   const absl::StatusOr<Arbitration> merge = SacnMerge();
   if (!merge.ok()) return merge.status();
   const absl::StatusOr<LossAction> loss = SacnLossAction();
@@ -73,7 +111,9 @@ absl::Status Main() {
                    .port = absl::GetFlag(FLAGS_port),
                    .bind_address = absl::GetFlag(FLAGS_bind_address),
                    .sacn_arbitration = *merge,
-                   .sacn_loss_action = *loss});
+                   .sacn_loss_action = *loss,
+                   .sacn_input = *std::move(sacn_input),
+                   .sacn_input_interface = *sacn_interface});
   if (!app.ok()) return app.status();
   return RunInForeground(
       [&app](std::stop_token stop) { return (*app)->Run(stop); });
