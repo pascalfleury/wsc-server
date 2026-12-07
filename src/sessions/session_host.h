@@ -29,7 +29,8 @@ class SessionHost final : public ReplySink,
   void Start();
   void Receive(std::shared_ptr<const Frame> frame);
   void OnResult(const wsc::Header& header, const absl::Status& status) override;
-  // Stops the timer; the last posted work then releases the host.
+  // Ends the session and stops the timer; the last posted work then releases
+  // the host.
   void Stop();
 
   [[nodiscard]] SessionTransport& transport() { return *transport_; }

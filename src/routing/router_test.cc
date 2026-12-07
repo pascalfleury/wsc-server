@@ -138,5 +138,22 @@ TEST(RouterTest, ValidatesBeforeRouting) {
   EXPECT_TRUE(sacn.submitted.empty());
 }
 
+TEST(RouterTest, TellsEveryAdapterOnceWhenASourceIsGone) {
+  FakeAdapter sacn(wsc::Protocol::kSacn, {wsc::Iface::kUdp});
+  FakeAdapter dmx(wsc::Protocol::kDmx512,
+                  {wsc::Iface::kUsb, wsc::Iface::kSerial});
+  Router router;
+  ASSERT_TRUE(router.Register(sacn).ok());
+  ASSERT_TRUE(router.Register(dmx).ok());
+  const SourceId first = router.AddSource();
+  const SourceId second = router.AddSource();
+  EXPECT_NE(first, second);
+  EXPECT_NE(first, SourceId::kNone);
+
+  router.RemoveSource(second);
+  EXPECT_THAT(sacn.removed, ::testing::ElementsAre(second));
+  EXPECT_THAT(dmx.removed, ::testing::ElementsAre(second));
+}
+
 }  // namespace
 }  // namespace wsc_server

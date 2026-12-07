@@ -22,6 +22,10 @@ class UniverseBuffer {
   // universe; an empty slice is a no-op.
   absl::Status Apply(uint16_t start_channel, std::span<const uint8_t> values);
 
+  // What Apply() checks: VALIDATION_FAILED when `count` channels from
+  // start_channel leave the universe.
+  static absl::Status CheckSlice(uint16_t start_channel, size_t count);
+
   // The highest channel written so far; 0 when nothing was written.
   [[nodiscard]] size_t extent() const { return extent_; }
 

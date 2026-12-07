@@ -38,14 +38,17 @@ Session::Session(SessionTransport& transport, const Router& router,
     : transport_(transport),
       router_(router),
       clock_(clock),
+      source_(router.AddSource()),
       last_received_(clock.Now()) {}
 
 void Session::OnFrame(std::shared_ptr<const Frame> frame,
                       std::weak_ptr<ReplySink> reply) {
   if (closed_) return;
   last_received_ = clock_.Now();
-  Message message{
-      .frame = std::move(frame), .packet = {}, .reply = std::move(reply)};
+  Message message{.frame = std::move(frame),
+                  .packet = {},
+                  .reply = std::move(reply),
+                  .source = source_};
   const std::span<const uint8_t> bytes = message.frame->bytes();
 
   absl::StatusOr<wsc::Packet> packet = wsc::Decode(bytes);
@@ -89,9 +92,15 @@ void Session::OnResult(const wsc::Header& header, const absl::Status& status) {
 
 bool Session::CloseIfTimedOut() {
   if (closed_ || clock_.Now() - last_received_ <= kTimeout) return false;
-  closed_ = true;
+  End();
   transport_.Close();
   return true;
+}
+
+void Session::End() {
+  if (closed_) return;
+  closed_ = true;
+  router_.RemoveSource(source_);
 }
 
 void Session::SendAnswer(uint32_t query_id, wsc::AnswerStatus status) {

@@ -46,6 +46,7 @@ const Uuid kServerId =
 const absl::Time kStart = absl::UnixEpoch();
 constexpr std::array<uint8_t, 6> kUnicast = {10, 0, 0, 7, 0x15, 0xC0};
 constexpr std::array<uint8_t, 1> kPriority120 = {120};
+constexpr SourceId kSource{1};
 
 // A STREAM_CHANNELS packet; the views point into `values`.
 wsc::Packet Channels(uint16_t universe, uint16_t start,
@@ -75,7 +76,7 @@ class SacnStreamsTest : public testing::Test {
 
 TEST_F(SacnStreamsTest, SendsTheFirstUpdateAtOnceAsAFullUniverse) {
   const std::vector<uint8_t> values(75, 9);
-  ASSERT_TRUE(streams_.Apply(Channels(1, 50, values)).ok());
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(1, 50, values)).ok());
   streams_.Tick(kStart);
   ASSERT_EQ(sender_.sent.size(), 1u);
   const E131View d = View(sender_.sent[0]);
@@ -89,7 +90,7 @@ TEST_F(SacnStreamsTest, SendsTheFirstUpdateAtOnceAsAFullUniverse) {
 
 TEST_F(SacnStreamsTest, MulticastFlagSendsToTheUniverseGroup) {
   const std::vector<uint8_t> values(4, 1);
-  ASSERT_TRUE(streams_.Apply(Channels(0x0102, 1, values, true)).ok());
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(0x0102, 1, values, true)).ok());
   streams_.Tick(kStart);
   ASSERT_EQ(sender_.sent.size(), 1u);
   EXPECT_EQ(sender_.sent[0].to, (Ipv4Endpoint{{239, 255, 1, 2}, 5568}));
@@ -97,7 +98,8 @@ TEST_F(SacnStreamsTest, MulticastFlagSendsToTheUniverseGroup) {
 
 TEST_F(SacnStreamsTest, UsesThePriorityParam) {
   const std::vector<uint8_t> values(4, 1);
-  ASSERT_TRUE(streams_.Apply(Channels(1, 1, values, false, true)).ok());
+  ASSERT_TRUE(
+      streams_.Apply(kSource, Channels(1, 1, values, false, true)).ok());
   streams_.Tick(kStart);
   ASSERT_EQ(sender_.sent.size(), 1u);
   EXPECT_EQ(View(sender_.sent[0]).priority(), 120);
@@ -107,11 +109,11 @@ TEST_F(SacnStreamsTest, CoalescesAt44HzAndRepeatsEverySecond) {
   const std::vector<uint8_t> a(4, 1);
   const std::vector<uint8_t> b(4, 2);
   const std::vector<uint8_t> c(4, 3);
-  ASSERT_TRUE(streams_.Apply(Channels(1, 1, a)).ok());
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(1, 1, a)).ok());
   const absl::Time next = streams_.Tick(kStart);
   EXPECT_EQ(next, kStart + absl::Seconds(1));  // keepalive
-  ASSERT_TRUE(streams_.Apply(Channels(1, 1, b)).ok());
-  ASSERT_TRUE(streams_.Apply(Channels(1, 1, c)).ok());
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(1, 1, b)).ok());
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(1, 1, c)).ok());
   EXPECT_EQ(streams_.Tick(kStart + absl::Milliseconds(10)),
             kStart + absl::Seconds(1) / 44);
   streams_.Tick(kStart + absl::Seconds(1) / 44);
@@ -128,19 +130,20 @@ TEST_F(SacnStreamsTest, CoalescesAt44HzAndRepeatsEverySecond) {
 
 TEST_F(SacnStreamsTest, KeepsUniversesAndDestinationsApart) {
   const std::vector<uint8_t> values(4, 1);
-  ASSERT_TRUE(streams_.Apply(Channels(1, 1, values)).ok());
-  ASSERT_TRUE(streams_.Apply(Channels(2, 1, values)).ok());
-  ASSERT_TRUE(streams_.Apply(Channels(1, 1, values, true)).ok());
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(1, 1, values)).ok());
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(2, 1, values)).ok());
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(1, 1, values, true)).ok());
   EXPECT_EQ(streams_.stream_count(), 3u);
   streams_.Tick(kStart);
   EXPECT_EQ(sender_.sent.size(), 3u);
 }
 
 TEST_F(SacnStreamsTest, PartialDmxSendsUpToTheHighestChannel) {
-  SacnStreams partial({.cid = SacnCid(kServerId, "main"), .partial_dmx = true},
-                      sender_);
+  SacnConfig config{.cid = SacnCid(kServerId, "main")};
+  config.stream.merge.partial_dmx = true;
+  SacnStreams partial(config, sender_);
   const std::vector<uint8_t> values(75, 9);
-  ASSERT_TRUE(partial.Apply(Channels(1, 50, values)).ok());
+  ASSERT_TRUE(partial.Apply(kSource, Channels(1, 50, values)).ok());
   partial.Tick(kStart);
   ASSERT_EQ(sender_.sent.size(), 1u);
   EXPECT_EQ(View(sender_.sent[0]).slots().size(), 124u);
@@ -149,10 +152,12 @@ TEST_F(SacnStreamsTest, PartialDmxSendsUpToTheHighestChannel) {
 TEST_F(SacnStreamsTest, RejectsBadUniversesSlicesAndPriorities) {
   const std::vector<uint8_t> values(4, 1);
   const std::vector<uint8_t> too_long(600, 1);
-  EXPECT_THAT(wsc::GetErrorCode(streams_.Apply(Channels(0, 1, values))),
-              Optional(wsc::ErrorCode::kValidationFailed));
-  EXPECT_THAT(wsc::GetErrorCode(streams_.Apply(Channels(1, 1, too_long))),
-              Optional(wsc::ErrorCode::kValidationFailed));
+  EXPECT_THAT(
+      wsc::GetErrorCode(streams_.Apply(kSource, Channels(0, 1, values))),
+      Optional(wsc::ErrorCode::kValidationFailed));
+  EXPECT_THAT(
+      wsc::GetErrorCode(streams_.Apply(kSource, Channels(1, 1, too_long))),
+      Optional(wsc::ErrorCode::kValidationFailed));
   EXPECT_EQ(streams_.stream_count(), 0u);
 
   constexpr std::array<uint8_t, 1> kPriority201 = {201};
@@ -160,8 +165,41 @@ TEST_F(SacnStreamsTest, RejectsBadUniversesSlicesAndPriorities) {
   std::optional<wsc::TransportDescriptor>& td = packet.transport;
   if (!td) FAIL() << "no transport descriptor";
   td->params.push_back({wsc::ParamKey::kPriority, kPriority201});
-  EXPECT_THAT(wsc::GetErrorCode(streams_.Apply(packet)),
+  EXPECT_THAT(wsc::GetErrorCode(streams_.Apply(kSource, packet)),
               Optional(wsc::ErrorCode::kValidationFailed));
+}
+
+TEST_F(SacnStreamsTest, MergesSourcesAndDropsALostOne) {
+  constexpr SourceId kOther{2};
+  const std::vector<uint8_t> high = {200, 0};
+  const std::vector<uint8_t> low = {10, 50};
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(1, 1, high)).ok());
+  ASSERT_TRUE(streams_.Apply(kOther, Channels(1, 1, low)).ok());
+  streams_.Tick(kStart);
+  ASSERT_EQ(sender_.sent.size(), 1u);
+  EXPECT_THAT(View(sender_.sent[0]).slots().first(2), ElementsAre(200, 50));
+
+  streams_.Remove(kSource);
+  streams_.Tick(kStart + absl::Seconds(1) / 44);
+  ASSERT_EQ(sender_.sent.size(), 2u);
+  EXPECT_THAT(View(sender_.sent[1]).slots().first(2), ElementsAre(10, 50));
+}
+
+TEST_F(SacnStreamsTest, ReleasedStreamSendsThreeTerminationPackets) {
+  SacnConfig config{.cid = SacnCid(kServerId, "main")};
+  config.stream.loss_action = LossAction::kRelease;
+  SacnStreams releasing(config, sender_);
+  const std::vector<uint8_t> values(4, 1);
+  ASSERT_TRUE(releasing.Apply(kSource, Channels(1, 1, values)).ok());
+  releasing.Tick(kStart);
+  releasing.Remove(kSource);
+  EXPECT_EQ(releasing.stream_count(), 0u);
+  ASSERT_EQ(sender_.sent.size(), 4u);
+  for (size_t i = 1; i < 4; ++i) {
+    EXPECT_EQ(sender_.sent[i].bytes[112], e131::kOptionStreamTerminated);
+    EXPECT_EQ(View(sender_.sent[i]).sequence(), i);
+  }
+  EXPECT_EQ(releasing.Tick(kStart + absl::Seconds(5)), absl::InfiniteFuture());
 }
 
 TEST(SacnCidTest, IsStablePerServerAndOutput) {

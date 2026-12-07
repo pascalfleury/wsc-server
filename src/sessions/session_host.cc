@@ -43,7 +43,10 @@ void SessionHost::OnResult(const wsc::Header& header,
 }
 
 void SessionHost::Stop() {
-  asio::post(strand_, [self = shared_from_this()] { self->timer_.cancel(); });
+  asio::post(strand_, [self = shared_from_this()] {
+    self->timer_.cancel();
+    self->session_.End();
+  });
 }
 
 void SessionHost::Arm() {

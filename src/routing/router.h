@@ -1,7 +1,10 @@
 #ifndef WSC_SERVER_SRC_ROUTING_ROUTER_H_
 #define WSC_SERVER_SRC_ROUTING_ROUTER_H_
 
+#include <atomic>
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
@@ -26,9 +29,16 @@ class Router {
   // (protocol, iface), CONFIG_ERROR when that adapter is disabled.
   absl::Status Route(Message message) const;
 
+  // A new source id, unique for the router's lifetime. Thread-safe.
+  SourceId AddSource() const;
+  // Tells every adapter that the source is gone (F-28). Thread-safe.
+  void RemoveSource(SourceId source) const;
+
  private:
   using Key = std::pair<wsc::Protocol, wsc::Iface>;
   absl::flat_hash_map<Key, OutputAdapter*> adapters_;
+  std::vector<OutputAdapter*> all_;  // each adapter once
+  mutable std::atomic<uint64_t> last_source_ = 0;
 };
 
 }  // namespace wsc_server

@@ -11,6 +11,8 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "src/core/uuid.h"
+#include "src/shaping/universe_merge.h"
+#include "src/shaping/universe_stream.h"
 
 namespace wsc_server {
 
@@ -23,6 +25,10 @@ class App {
     std::filesystem::path state_dir;  // persistent state, created if missing
     uint16_t port = 4515;             // ws://host:port/ws; 0 = any free port
     std::string bind_address;         // empty = all interfaces
+    // The sACN output's merge of several sources and its loss action
+    // (D-22, D-23).
+    Arbitration sacn_arbitration = Arbitration::kPriorityHtp;
+    LossAction sacn_loss_action = LossAction::kHold;
   };
 
   static absl::StatusOr<std::unique_ptr<App>> Create(const Options& options);

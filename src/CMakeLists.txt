@@ -10,6 +10,7 @@ add_subdirectory(shaping)
 add_executable(wsc-server main.cc)
 wsc_target_defaults(wsc-server)
 target_link_libraries(wsc-server PRIVATE
-  wsc_app wsc_platform
+  wsc_app wsc_platform wsc_shaping
   absl::flags absl::flags_parse absl::flags_usage
-  absl::log absl::log_globals absl::log_initialize absl::status)
+  absl::log absl::log_globals absl::log_initialize absl::status
+  absl::statusor absl::strings)

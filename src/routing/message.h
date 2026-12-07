@@ -6,6 +6,7 @@
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
 #include "src/memory/frame.h"
+#include "src/shaping/source_id.h"
 
 namespace wsc_server {
 
@@ -21,12 +22,13 @@ class ReplySink {
                         const absl::Status& status) = 0;
 };
 
-// A decoded packet with the Frame its views point into, and the sink for its
-// result. Copies share the Frame (zero-copy fan-out, N-02).
+// A decoded packet with the Frame its views point into, its source, and the
+// sink for its result. Copies share the Frame (zero-copy fan-out, N-02).
 struct Message {
   std::shared_ptr<const Frame> frame;
   wsc::Packet packet;
   std::weak_ptr<ReplySink> reply;  // empty or expired: nobody is listening
+  SourceId source = SourceId::kNone;
 };
 
 // Reports the adapter's result for `message`. Adapters call it exactly once

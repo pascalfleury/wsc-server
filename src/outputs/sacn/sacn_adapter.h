@@ -37,6 +37,7 @@ class SacnAdapter final : public OutputAdapter {
   [[nodiscard]] bool enabled() const override { return true; }
 
   void Submit(Message message) override;
+  void RemoveSource(SourceId source) override;
 
  private:
   static constexpr std::array<wsc::Iface, 1> kIfaces = {wsc::Iface::kUdp};

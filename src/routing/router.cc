@@ -32,7 +32,17 @@ absl::Status Router::Register(OutputAdapter& adapter) {
   for (const wsc::Iface iface : adapter.ifaces()) {
     adapters_.emplace(Key{protocol, iface}, &adapter);
   }
+  all_.push_back(&adapter);
   return absl::OkStatus();
+}
+
+SourceId Router::AddSource() const {
+  return static_cast<SourceId>(
+      last_source_.fetch_add(1, std::memory_order_relaxed) + 1);
+}
+
+void Router::RemoveSource(SourceId source) const {
+  for (OutputAdapter* adapter : all_) adapter->RemoveSource(source);
 }
 
 absl::Status Router::Route(Message message) const {

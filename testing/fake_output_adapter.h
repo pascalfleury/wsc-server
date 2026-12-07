@@ -32,10 +32,12 @@ class FakeOutputAdapter final : public OutputAdapter {
     Report(message, result);
     submitted.push_back(std::move(message));
   }
+  void RemoveSource(SourceId source) override { removed.push_back(source); }
 
   bool enabled_ = true;
   absl::Status result;
   std::vector<Message> submitted;
+  std::vector<SourceId> removed;
 
  private:
   wsc::Protocol protocol_;

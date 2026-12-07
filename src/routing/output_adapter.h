@@ -27,6 +27,11 @@ class OutputAdapter {
   // adapter posts it to its own strand, and reports the result exactly once
   // with Report() (message.h).
   virtual void Submit(Message message) = 0;
+
+  // The source is gone (session closed or timed out, sACN source lost): it
+  // leaves every merge at once, and streams left without a source apply
+  // their loss action (F-28). Called on any thread.
+  virtual void RemoveSource(SourceId source) = 0;
 };
 
 }  // namespace wsc_server

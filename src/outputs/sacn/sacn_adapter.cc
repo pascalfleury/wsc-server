@@ -18,9 +18,16 @@ SacnAdapter::SacnAdapter(const asio::any_io_executor& executor,
 
 void SacnAdapter::Submit(Message message) {
   asio::post(strand_, [this, message = std::move(message)] {
-    const absl::Status status = streams_.Apply(message.packet);
+    const absl::Status status = streams_.Apply(message.source, message.packet);
     Report(message, status);
     if (status.ok()) Tick();
+  });
+}
+
+void SacnAdapter::RemoveSource(SourceId source) {
+  asio::post(strand_, [this, source] {
+    streams_.Remove(source);
+    Tick();
   });
 }
 

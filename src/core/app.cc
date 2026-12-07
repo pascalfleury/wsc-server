@@ -4,6 +4,7 @@
 #include <memory>
 #include <stop_token>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
@@ -62,8 +63,10 @@ absl::Status App::Run(std::stop_token stop) {
 
   absl::StatusOr<std::unique_ptr<UdpSender>> udp = UdpSender::Create(io);
   if (!udp.ok()) return udp.status();
-  SacnAdapter sacn(io.get_executor(), clock,
-                   {.cid = SacnCid(server_id_, "default")}, **udp);
+  SacnConfig sacn_config{.cid = SacnCid(server_id_, "default")};
+  sacn_config.stream.merge.arbitration = options_.sacn_arbitration;
+  sacn_config.stream.loss_action = options_.sacn_loss_action;
+  SacnAdapter sacn(io.get_executor(), clock, std::move(sacn_config), **udp);
   RETURN_IF_ERROR(router.Register(sacn));
 
   asio::steady_timer sweep(io);

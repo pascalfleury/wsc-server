@@ -57,6 +57,12 @@ class Session {
   // true then. Call periodically.
   bool CloseIfTimedOut();
 
+  // The transport is gone: the session ignores what still arrives, and its
+  // source leaves the merges (F-28). Idempotent.
+  void End();
+
+  [[nodiscard]] SourceId source() const { return source_; }
+
  private:
   void Handle(Message message);
   void SendAnswer(uint32_t query_id, wsc::AnswerStatus status);
@@ -68,6 +74,7 @@ class Session {
   SessionTransport& transport_;
   const Router& router_;
   const Clock& clock_;
+  const SourceId source_;
   absl::Time last_received_;
   uint32_t last_id_ = 0;
   bool closed_ = false;

@@ -172,6 +172,29 @@ TEST_F(SessionTest, ClosesAfterFiveSecondsOfSilence) {
   EXPECT_EQ(transport_.sent.size(), 1u);
 }
 
+TEST_F(SessionTest, RoutedMessagesCarryTheSessionSource) {
+  Receive(Channels(3, wsc::Protocol::kSacn));
+  ASSERT_EQ(sacn_.submitted.size(), 1u);
+  EXPECT_NE(session_.source(), SourceId::kNone);
+  EXPECT_EQ(sacn_.submitted[0].source, session_.source());
+}
+
+TEST_F(SessionTest, TimeoutRemovesTheSourceOnce) {
+  clock_.Advance(absl::Seconds(6));
+  ASSERT_TRUE(session_.CloseIfTimedOut());
+  session_.End();
+  EXPECT_THAT(sacn_.removed, ::testing::ElementsAre(session_.source()));
+}
+
+TEST_F(SessionTest, EndRemovesTheSourceAndIgnoresLaterPackets) {
+  session_.End();
+  session_.End();
+  EXPECT_THAT(sacn_.removed, ::testing::ElementsAre(session_.source()));
+  Receive(Channels(3, wsc::Protocol::kSacn));
+  EXPECT_TRUE(sacn_.submitted.empty());
+  EXPECT_FALSE(transport_.closed);  // the transport closed itself
+}
+
 TEST_F(SessionTest, ResetTimeoutCountsTheFiveSecondsFromNow) {
   clock_.Advance(absl::Seconds(8));  // e.g. a slow WebRTC handshake
   session_.ResetTimeout();

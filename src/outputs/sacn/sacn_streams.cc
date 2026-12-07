@@ -7,6 +7,7 @@
 #include <string_view>
 #include <variant>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -31,7 +32,7 @@ Uuid SacnCid(const Uuid& server_id, std::string_view output_id) {
   return Uuid::FromName(server_id, absl::StrCat("sacn-output/", output_id));
 }
 
-absl::Status SacnStreams::Apply(const wsc::Packet& packet) {
+absl::Status SacnStreams::Apply(SourceId source, const wsc::Packet& packet) {
   const auto* channels = std::get_if<wsc::StreamChannels>(&packet.body);
   if (channels == nullptr || !packet.transport) {
     return Invalid("sACN carries only STREAM_CHANNELS with a transport");
@@ -67,47 +68,53 @@ absl::Status SacnStreams::Apply(const wsc::Packet& packet) {
                                 e131::kMaxPriority));
   }
 
-  const auto [it, inserted] = streams_.try_emplace(key, config_.limits);
-  Stream& stream = it->second;
-  if (absl::Status status =
-          stream.buffer.Apply(channels->start_channel, channels->values);
+  const auto [it, inserted] = streams_.try_emplace(key, config_.stream);
+  if (absl::Status status = it->second.universe.Apply(
+          source, priority, channels->start_channel, channels->values);
       !status.ok()) {
     if (inserted) streams_.erase(it);  // no stream for a rejected first slice
     return status;
   }
-  if (channels->values.empty()) return absl::OkStatus();
-  stream.priority = priority;
-  Channels next;
-  const std::span<const uint8_t> frame =
-      stream.buffer.Frame(config_.partial_dmx);
-  std::ranges::copy(frame, next.data.begin());
-  next.size = frame.size();
-  stream.slot.Update(next);
   return absl::OkStatus();
+}
+
+void SacnStreams::Remove(SourceId source) {
+  absl::erase_if(streams_, [&](auto& entry) {
+    auto& [key, stream] = entry;
+    if (stream.universe.Remove(source) != UniverseStream::Removal::kReleased) {
+      return false;
+    }
+    // E1.31 section 6.2.6: three packets with Stream_Terminated set.
+    for (int i = 0; i < 3; ++i) {
+      Send(key, stream, stream.last_sent, e131::kOptionStreamTerminated);
+    }
+    return true;
+  });
 }
 
 absl::Time SacnStreams::Tick(absl::Time now) {
   absl::Time next = absl::InfiniteFuture();
   for (auto& [key, stream] : streams_) {
-    if (const Channels* channels = stream.slot.Poll(now)) {
-      Send(key, stream, *channels);
+    if (const UniverseFrame* frame = stream.universe.Poll(now)) {
+      stream.last_sent = *frame;
+      Send(key, stream, *frame, 0);
     }
-    next = std::min(next, stream.slot.NextDeadline());
+    next = std::min(next, stream.universe.NextDeadline());
   }
   return next;
 }
 
 void SacnStreams::Send(const Key& key, Stream& stream,
-                       const Channels& channels) {
+                       const UniverseFrame& frame, uint8_t options) {
   const absl::StatusOr<size_t> size =
       e131::Encode({.cid = config_.cid,
                     .source_name = config_.source_name,
-                    .priority = stream.priority,
+                    .priority = stream.universe.priority(),
                     .sync_address = 0,
                     .sequence = stream.sequence++,
-                    .options = 0,
+                    .options = options,
                     .universe = key.universe,
-                    .slots = std::span(channels.data).first(channels.size)},
+                    .slots = frame.channels()},
                    packet_);
   absl::Status status = size.status();
   if (size.ok()) {

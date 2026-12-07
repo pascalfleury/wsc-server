@@ -2,7 +2,6 @@
 #define WSC_SERVER_SRC_OUTPUTS_SACN_SACN_STREAMS_H_
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -14,36 +13,46 @@
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/outputs/datagram_sender.h"
-#include "src/shaping/policy.h"
-#include "src/shaping/stream_slot.h"
-#include "src/shaping/universe_buffer.h"
+#include "src/shaping/source_id.h"
+#include "src/shaping/universe_merge.h"
+#include "src/shaping/universe_stream.h"
 
 namespace wsc_server {
 
 struct SacnConfig {
   Uuid cid;  // SacnCid(); one per output (D-28)
   std::string source_name = "wsc-server";
-  // 44 Hz at most, repeated at least every second (ADAPTERS.org).
-  RateLimits limits = {.min_send_interval = absl::Seconds(1) / 44,
-                       .keepalive_interval = absl::Seconds(1)};
-  bool partial_dmx = false;  // F-27
+  // 44 Hz at most, repeated at least every second (ADAPTERS.org); priority +
+  // HTP merge, hold on loss (D-22, D-23).
+  UniverseStreamConfig stream = {
+      .limits = {.min_send_interval = absl::Seconds(1) / 44,
+                 .keepalive_interval = absl::Seconds(1)},
+      .merge = {},
+      .loss_action = LossAction::kHold,
+      .safe_value = {}};
 };
 
 // The CID of an sACN output: name-based UUID of "sacn-output/<output id>" in
 // the server ID namespace (D-28).
 Uuid SacnCid(const Uuid& server_id, std::string_view output_id);
 
-// The streams of one sACN output: per (destination, universe) a universe
-// buffer and a latest-value slot (DATAPATH.org). Pure logic: the caller
-// supplies the time and runs Tick(). Not thread-safe: lives on a strand.
+// The streams of one sACN output: per (destination, universe) the merge of
+// its sources and a latest-value slot (UniverseStream, DATAPATH.org). Pure
+// logic: the caller supplies the time and runs Tick(). Not thread-safe:
+// lives on a strand.
 class SacnStreams {
  public:
   SacnStreams(SacnConfig config, DatagramSender& sender)
       : config_(std::move(config)), sender_(sender) {}
 
-  // Applies a STREAM_CHANNELS packet with an sACN Transport Descriptor.
-  // Failures carry a WSC error code (VALIDATION_FAILED).
-  absl::Status Apply(const wsc::Packet& packet);
+  // Applies a STREAM_CHANNELS packet with an sACN Transport Descriptor from
+  // `source`. Failures carry a WSC error code (VALIDATION_FAILED, or
+  // CONFIG_ERROR when the universe has too many sources).
+  absl::Status Apply(SourceId source, const wsc::Packet& packet);
+
+  // Takes the source out of every stream; a stream released by its loss
+  // action sends stream termination and is dropped (D-23).
+  void Remove(SourceId source);
 
   // Sends every stream that is due; returns the next deadline
   // (InfiniteFuture when no stream will be due).
@@ -62,23 +71,16 @@ class SacnStreams {
       return H::combine(std::move(h), k.destination, k.universe);
     }
   };
-  struct Channels {
-    std::array<uint8_t, UniverseBuffer::kChannels> data{};
-    size_t size = 0;
-  };
   struct Stream {
-    explicit Stream(RateLimits limits) : slot(limits) {}
+    explicit Stream(const UniverseStreamConfig& config) : universe(config) {}
 
-    // shortcut: one buffer shared by all sources, so overlapping channels are
-    // last-writer-wins and a lost source's channels hold; per-source buffers
-    // with priority + HTP merge come with the Phase 4 arbiter (D-22, D-23).
-    UniverseBuffer buffer;
-    StreamSlot<Channels> slot;
-    uint8_t priority = e131::kDefaultPriority;
+    UniverseStream universe;
+    UniverseFrame last_sent;  // repeated in the termination packets
     uint8_t sequence = 0;
   };
 
-  void Send(const Key& key, Stream& stream, const Channels& channels);
+  void Send(const Key& key, Stream& stream, const UniverseFrame& frame,
+            uint8_t options);
 
   SacnConfig config_;
   DatagramSender& sender_;
