@@ -32,6 +32,11 @@ function(wsc_target_defaults target)
       -fsanitize=${WSC_SANITIZE} -fno-omit-frame-pointer)
     target_link_options(${target} PRIVATE -fsanitize=${WSC_SANITIZE})
   endif()
+  if(WSC_FUZZ)
+    # Coverage feedback for libFuzzer from the libraries a fuzzer calls, not
+    # only from the fuzzer's own file.
+    target_compile_options(${target} PRIVATE -fsanitize=fuzzer-no-link)
+  endif()
   if(WSC_COVERAGE)
     target_compile_options(${target} PRIVATE
       -fprofile-instr-generate -fcoverage-mapping)
