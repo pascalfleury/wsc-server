@@ -10,6 +10,7 @@
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/platform/asio.h"
+#include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
 #include "src/shaping/policy.h"
@@ -44,10 +45,9 @@ class SacnAdapter final : public OutputAdapter {
   void Tick();
 
   asio::strand<asio::any_io_executor> strand_;
-  asio::steady_timer timer_;
+  DeadlineTimer timer_;
   const Clock& clock_;
   SacnStreams streams_;
-  absl::Time armed_for_ = absl::InfiniteFuture();
 };
 
 }  // namespace wsc_server
