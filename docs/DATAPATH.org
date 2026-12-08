@@ -105,17 +105,35 @@ enum class LossAction : uint8_t { kHold, kRelease, kSafeValue };
 - sACN output: by default the server merges and sends as one source (one CID per output). Option: one sACN source (own CID) per session, so downstream sACN receivers merge instead.
 - sACN CIDs are derived, never stored (D-28): =CID = UUIDv5(namespace = server ID, name)= with name =sacn-output/<output id>= per output, or =sacn-session/<stable client identity>= per session. The same server and output always get the same CID across restarts, and two servers never share one. The per-session form needs a client identity that survives reconnects (open point below).
 
+** Channel ranges (DMX-family streams)
+A DMX universe often mixes lights with machines (fog, hazers, motors, pyro), so on DMX-family streams the mode and the loss action are set per channel range (D-23):
+#+begin_src c++
+enum class RangeLoss : uint8_t { kHold, kSafeValue };
+struct ChannelRange {
+  uint16_t first = 1;
+  uint16_t last = 512;
+  Arbitration merge = Arbitration::kPriorityHtp;  // kPriorityLtp, kExclusive
+  std::optional<RangeLoss> on_loss = RangeLoss::kHold;  // none: invalid if kExclusive
+  std::vector<uint8_t> safe_value;                // for kSafeValue, one per channel
+};
+#+end_src
+- The table per universe comes from the ConfigStore; the default is one range 1-512, kPriorityHtp, kHold. Ranges do not overlap; channels outside every range use the default.
+- When the table changes it is expanded into flat 512-entry arrays (merge mode, loss action, safe value), so the merge of a packet stays one loop over its channels with one lookup per channel.
+- kExclusive range: the owner is the highest-priority source writing it, then the first; writes from other sources to the range are ignored, the rest of their slices merge. When the owner is lost, the range applies its loss action and keeps it until the operator releases it through the API.
+- E1.31 per-channel priority (START code 0xDD) is the sACN way of doing this from a console; the sACN input may map it onto the same table later.
+- The code has one mode and one loss action per universe (=UniverseStreamConfig=); the range table arrives with the ConfigStore (phase 7).
+
 ** Source loss
 - A source is lost when its session closes or times out (5 s, spec 06) or =SacnToWsc= reports sACN source loss (2.5 s).
 - Every =Message= carries its =SourceId= (=Router::AddSource()=: one per session, one per E1.31 input route). A lost source is announced with =Router::RemoveSource()=, which calls =OutputAdapter::RemoveSource()= on every adapter; each posts it to its strand.
-- A lost source is removed from the merge at once (otherwise HTP would keep its levels up). When the last source of a stream is gone, the stream applies its =LossAction=:
+- A lost source is removed from the merge at once (otherwise HTP would keep its levels up). An exclusive channel range whose owner is lost applies its loss action at once, even when other sources remain. When the last source of a stream is gone, the stream applies its =LossAction=; on DMX-family streams each range applies its own (hold or safe value), and kRelease is for the whole universe:
   | Action | Effect |
   |--------+--------|
   |        | <40>   |
   | kHold | keep sending the last value (keepalive continues); lighting default |
-  | kRelease | stop sending; sACN sends stream termination |
+  | kRelease | stop sending; sACN sends stream termination. Whole universe, and only without exclusive ranges: DMX devices choose their own behaviour on signal loss, often holding the last value, so release is not a safety action |
   | kSafeValue | send the configured safe value or command once (e.g. stop axis, fog off), then hold it |
-- Safety rule: streams with the kExclusive default (machine protocols, =MOTION= / =ENV= addresses) have no default =LossAction=. The server refuses them with =STATE_ERROR(CONFIG_ERROR)= until one is configured. =STREAM_CHANNELS= has no WSC address, so for those the rule is tied to the output target's protocol and config.
+- Safety rule (F-29): exclusive ranges and streams have no default loss action. A range table with an exclusive range and no loss action is rejected when it is saved. Streams with the kExclusive default (machine protocols, =MOTION= / =ENV= addresses) are refused with =STATE_ERROR(CONFIG_ERROR)= until one is configured. =STREAM_CHANNELS= has no WSC address, so on DMX-family streams the rule comes from the range table, not from the packet.
 
 * Feedback (=src/feedback/=)
 ** FeedbackRouter

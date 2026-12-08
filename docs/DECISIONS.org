@@ -136,11 +136,18 @@ Keepalive repeats and the 44 Hz ceiling come from DMX and don't apply to most WS
 :END:
 WSC has no multi-console rules. An arbiter per stream sits between router and shaper. Lighting streams: priority (TD =PRIORITY=, default 100), then HTP per channel, as sACN does; LTP configurable. Partial =STREAM_CHANNELS= go into a per-source 512-byte universe buffer. Machine protocols and =MOTION= / =ENV= targets: exclusive. Other streams: last writer wins. Cues are never arbitrated. sACN output: the server merges and sends one source per output; one CID per session is an option. Defaults confirmed by the user on 2026-11-12.
 
-* D-23 Source-loss actions and safety rule
+* D-23 Source-loss actions and safety rule, per channel range on DMX-family streams
 :PROPERTIES:
-:DATE: 2026-11-12
+:DATE: 2026-12-08
+:STATUS: confirmed
 :END:
-Holding or repeating the last value is right for lights but dangerous for motion, fog or other machines. A lost source leaves the merge immediately; when no source remains, the stream applies its configured action: hold (lighting default), release (stop sending; sACN termination) or safe value. Exclusive-by-default streams have no default action and are refused with =STATE_ERROR(CONFIG_ERROR)= until one is configured.
+Holding or repeating the last value is right for lights but dangerous for motion, fog, pyro or other machines, and a DMX-family universe (sACN, Art-Net, DMX512) often carries both. A lost source leaves the merge immediately.
+
+On DMX-family streams, arbitration and loss behaviour are set per channel range. Each universe has a table of ranges configured by the operator; each range has a merge mode (priority + HTP, priority + LTP, or exclusive) and a loss action (hold or safe value). The default table is one range, channels 1-512, with priority + HTP and hold, so a universe nobody configured behaves like a lighting merger. An exclusive range belongs to one source, the highest priority and then the first to write it; writes to it from other sources are ignored, while the rest of their slices still merge. A console sends whole universes, so refusing its packet would also drop its lighting channels. When the owner is lost, the range applies its loss action and keeps it until an operator releases it through the API: another console still sending is not a sign that someone controls the machine. Hold suits a motor that should stay where it is; a safe value suits fog or pyro.
+
+Release (stop sending; sACN stream termination) is an action for the whole universe, and only for a universe without exclusive ranges. It is not a safety action: what a DMX device does when the signal stops is set by its maker, and many hold the last value.
+
+Safety rule: exclusive ranges and exclusive streams have no default loss action. A range table with an exclusive range and no loss action is rejected when it is saved. Exclusive streams of other protocols (machine protocols, =MOTION= / =ENV= addresses) are refused with =STATE_ERROR(CONFIG_ERROR)= until a loss action is configured. Ranges chosen by the user on 2026-12-08.
 
 * D-24 Gateway-side target map for protocol-specific identifiers
 :PROPERTIES:

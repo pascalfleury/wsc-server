@@ -44,7 +44,6 @@ CLOSED: [2026-11-28 Sat 01:07]
 - [X] =SacnToWsc= with priority, source loss, sync, termination (=src/translators/sacn/=; E1.31 codec moved to =src/e131/=, decoder fuzzed)
 - [X] Mapping config universe -> descriptor: =--sacn_input= routes (sACN targets; DMX512 targets with phase 5)
 - [X] Arbiter: priority + HTP/LTP merge, source loss, loss actions (F-26..F-28): =UniverseMerge= / =UniverseStream=; sources per message, removed through =Router::RemoveSource()= when a session ends or an input universe is lost
-- [ ] F-29 (exclusive streams need a loss action): no exclusive stream exists yet; with the first machine-protocol adapter
 - [X] sACN output merge (=--sacn_merge=htp|ltp=) and loss action (=--sacn_loss_action=hold|release=) as flags; safe values and per-stream overrides come with the ConfigStore (phase 7)
 - Milestone: legacy console (sACN) -> server -> sACN out (=tests/sacn_input_test.cc= over loopback); with a real console and viewer still to check
 
@@ -73,6 +72,7 @@ Design: [[file:USB_DMX.org][USB_DMX.org]]. Each step ends green before the next 
 * TODO Phase 7 — Config & operations (F-70..F-72, F-81..F-83)
 - [ ] ConfigStore + persistence
 - [ ] REST API (cpp-httplib)
+- [ ] Channel ranges per DMX-family universe (D-23): merge mode and loss action per range, exclusive ranges with their owner and operator release, F-29 check when a table is saved; expanded into per-channel arrays for =UniverseMerge= / =UniverseStream=
 - [ ] USB DMX assignments in the ConfigStore (kind and universes per serial number or socket, set by the operator), and the device table's =IdentityWarning=s in the status info (USB_DMX.org)
 - [ ] Metrics
 - [ ] Service wrappers: systemd, Windows SCM, launchd; install/uninstall
@@ -109,7 +109,7 @@ Design: [[file:USB_DMX.org][USB_DMX.org]]. Each step ends green before the next 
 * TODO Phase 12 — Remaining protocols (F-51)
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)
 - [ ] With the second transactional adapter: extract the transaction policy from the RDM module; with the second connection-based adapter: shared connection handling
-- [ ] Exclusive arbitration and safety rule exercised by a machine protocol (Modbus first?)
+- [ ] Exclusive arbitration and safety rule (F-29) exercised by a machine protocol (Modbus first?)
 
 * TODO Phase 13 — Hardening
 - [ ] Load test: many universes at 44 Hz (N-03)
