@@ -62,6 +62,39 @@ absl::StatusOr<std::vector<uint8_t>> ParseValues(std::string_view text) {
   return values;
 }
 
+absl::StatusOr<Dmx512Target> ParseDmx512Target(std::string_view iface,
+                                               std::string_view dest) {
+  Dmx512Target target;
+  if (iface == "usb") {
+    if (dest.empty()) return target;
+    const std::vector<std::string_view> ids = absl::StrSplit(dest, ':');
+    uint32_t vendor = 0;
+    uint32_t product = 0;
+    if (ids.size() != 2 || ids[0].size() != 4 || ids[1].size() != 4 ||
+        !absl::SimpleHexAtoi(ids[0], &vendor) ||
+        !absl::SimpleHexAtoi(ids[1], &product)) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("USB ID \"", dest, "\" is not vvvv:pppp in hex"));
+    }
+    target.addr_type = wsc::AddrType::kUsb;
+    target.address = {
+        static_cast<uint8_t>(vendor >> 8), static_cast<uint8_t>(vendor),
+        static_cast<uint8_t>(product >> 8), static_cast<uint8_t>(product)};
+    return target;
+  }
+  if (iface == "serial") {
+    target.iface = wsc::Iface::kSerial;
+    if (dest.empty()) return target;
+    const absl::StatusOr<uint32_t> index = ParseNumber(dest, 255, "port");
+    if (!index.ok()) return index.status();
+    target.addr_type = wsc::AddrType::kSerial;
+    target.address = {static_cast<uint8_t>(*index)};
+    return target;
+  }
+  return absl::InvalidArgumentError(
+      absl::StrCat("--iface \"", iface, "\" is not usb or serial"));
+}
+
 absl::StatusOr<std::vector<uint8_t>> EncodeChannels(
     const ChannelsRequest& request, uint32_t id) {
   uint16_t flags =
@@ -71,9 +104,15 @@ absl::StatusOr<std::vector<uint8_t>> EncodeChannels(
                               .addr_type = wsc::AddrType::kNone,
                               .addr_data = {},
                               .params = {}};
-  if (request.unicast) {
+  if (const auto* dmx = std::get_if<Dmx512Target>(&request.target)) {
+    td.protocol = wsc::Protocol::kDmx512;
+    td.iface = dmx->iface;
+    td.addr_type = dmx->addr_type;
+    td.addr_data = dmx->address;
+  } else if (const auto& sacn = std::get<SacnTarget>(request.target);
+             sacn.unicast) {
     td.addr_type = wsc::AddrType::kIpv4;
-    td.addr_data = *request.unicast;
+    td.addr_data = *sacn.unicast;
   } else {
     flags |= wsc::flags::kMulticast;
   }

@@ -22,13 +22,17 @@
 ABSL_FLAG(std::string, url, "ws://127.0.0.1:4515/ws", "Server endpoint.");
 ABSL_FLAG(bool, keepalive, false,
           "Send STATE_QUERY(KEEPALIVE) instead of STREAM_CHANNELS.");
-ABSL_FLAG(uint16_t, universe, 1, "sACN universe (1-63999).");
+ABSL_FLAG(std::string, protocol, "sacn", "sacn or dmx512 (USB DMX ports).");
+ABSL_FLAG(std::string, iface, "usb", "For dmx512: usb or serial.");
+ABSL_FLAG(uint16_t, universe, 1, "Universe (sACN: 1-63999).");
 ABSL_FLAG(uint16_t, start, 1, "First channel (1-512).");
 ABSL_FLAG(std::string, values, "255",
           "Channel values: comma-separated 0-255; v*n repeats v n times.");
 ABSL_FLAG(std::string, dest, "",
-          "Unicast sACN receiver a.b.c.d[:port]. Default: multicast.");
-ABSL_FLAG(uint32_t, priority, 100, "sACN priority (0-200).");
+          "sacn: unicast receiver a.b.c.d[:port], default multicast. dmx512: "
+          "USB ID vvvv:pppp (usb) or port index (serial), default every "
+          "port of the universe.");
+ABSL_FLAG(uint32_t, priority, 100, "Merge priority (sACN: 0-200).");
 ABSL_FLAG(absl::Duration, timeout, absl::Seconds(3),
           "How long to wait for the connection and for the reply.");
 
@@ -121,17 +125,27 @@ absl::StatusOr<std::vector<uint8_t>> PacketFromFlags() {
   ChannelsRequest request{.universe = absl::GetFlag(FLAGS_universe),
                           .start_channel = absl::GetFlag(FLAGS_start),
                           .values = {},
-                          .unicast = std::nullopt,
+                          .target = SacnTarget{std::nullopt},
                           .priority = static_cast<uint8_t>(priority)};
   absl::StatusOr<std::vector<uint8_t>> values =
       ParseValues(absl::GetFlag(FLAGS_values));
   if (!values.ok()) return values.status();
   request.values = *std::move(values);
-  if (const std::string dest = absl::GetFlag(FLAGS_dest); !dest.empty()) {
+  const std::string protocol = absl::GetFlag(FLAGS_protocol);
+  if (protocol == "dmx512") {
+    absl::StatusOr<Dmx512Target> target = ParseDmx512Target(
+        absl::GetFlag(FLAGS_iface), absl::GetFlag(FLAGS_dest));
+    if (!target.ok()) return target.status();
+    request.target = *std::move(target);
+  } else if (protocol != "sacn") {
+    return absl::InvalidArgumentError(
+        absl::StrCat("--protocol \"", protocol, "\" is not sacn or dmx512"));
+  } else if (const std::string dest = absl::GetFlag(FLAGS_dest);
+             !dest.empty()) {
     absl::StatusOr<wsc::Ipv4AddrData> unicast =
         wsc::ParseIpv4AddrData(dest, kSacnPort);
     if (!unicast.ok()) return unicast.status();
-    request.unicast = *unicast;
+    request.target = SacnTarget{*unicast};
   }
   return EncodeChannels(request, kPacketId);
 }

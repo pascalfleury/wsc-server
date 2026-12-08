@@ -35,13 +35,13 @@ TEST(ParseValuesTest, RejectsBadValues) {
 }
 
 TEST(EncodeChannelsTest, UnicastPacketDecodesForTheSacnAdapter) {
-  const absl::StatusOr<std::vector<uint8_t>> bytes =
-      EncodeChannels({.universe = 3,
-                      .start_channel = 10,
-                      .values = {1, 2},
-                      .unicast = wsc::Ipv4AddrData{10, 0, 0, 7, 0x15, 0xC0},
-                      .priority = 150},
-                     42);
+  const absl::StatusOr<std::vector<uint8_t>> bytes = EncodeChannels(
+      {.universe = 3,
+       .start_channel = 10,
+       .values = {1, 2},
+       .target = SacnTarget{wsc::Ipv4AddrData{10, 0, 0, 7, 0x15, 0xC0}},
+       .priority = 150},
+      42);
   ASSERT_TRUE(bytes.ok()) << bytes.status();
   const wsc::Packet packet = wsc::Decode(*bytes).value();
 
@@ -63,12 +63,59 @@ TEST(EncodeChannelsTest, UnicastPacketDecodesForTheSacnAdapter) {
   EXPECT_THAT(td.params[0].value, ElementsAre(150));
 }
 
+TEST(EncodeChannelsTest, Dmx512GoesToUsbOrSerialPorts) {
+  const auto encode = [](std::string_view iface, std::string_view dest) {
+    return EncodeChannels({.universe = 3,
+                           .start_channel = 1,
+                           .values = {9},
+                           .target = ParseDmx512Target(iface, dest).value(),
+                           .priority = 100},
+                          1)
+        .value();
+  };
+  // The decoded descriptor points into the bytes: keep them alive.
+  const std::vector<uint8_t> usb_bytes = encode("usb", "0403:6001");
+  const std::optional<wsc::TransportDescriptor> usb_td =
+      wsc::Decode(usb_bytes).value().transport;
+  if (!usb_td) FAIL() << "no transport descriptor";
+  const wsc::TransportDescriptor& usb = *usb_td;
+  EXPECT_EQ(usb.protocol, wsc::Protocol::kDmx512);
+  EXPECT_EQ(usb.iface, wsc::Iface::kUsb);
+  EXPECT_EQ(usb.addr_type, wsc::AddrType::kUsb);
+  EXPECT_THAT(usb.addr_data, ElementsAre(0x04, 0x03, 0x60, 0x01));
+  const std::vector<uint8_t> serial_bytes = encode("serial", "2");
+  const std::optional<wsc::TransportDescriptor> serial_td =
+      wsc::Decode(serial_bytes).value().transport;
+  if (!serial_td) FAIL() << "no transport descriptor";
+  const wsc::TransportDescriptor& serial = *serial_td;
+  EXPECT_EQ(serial.iface, wsc::Iface::kSerial);
+  EXPECT_EQ(serial.addr_type, wsc::AddrType::kSerial);
+  EXPECT_THAT(serial.addr_data, ElementsAre(2));
+  const std::vector<uint8_t> any_bytes = encode("usb", "");
+  const std::optional<wsc::TransportDescriptor> any_td =
+      wsc::Decode(any_bytes).value().transport;
+  if (!any_td) FAIL() << "no transport descriptor";
+  EXPECT_EQ(any_td->addr_type, wsc::AddrType::kNone);
+}
+
+TEST(ParseDmx512TargetTest, RejectsBadInput) {
+  for (const auto& [iface, dest] :
+       std::vector<std::pair<const char*, const char*>>{{"udp", ""},
+                                                        {"usb", "403:6001"},
+                                                        {"usb", "0403-6001"},
+                                                        {"usb", "04g3:6001"},
+                                                        {"serial", "256"},
+                                                        {"serial", "x"}}) {
+    EXPECT_FALSE(ParseDmx512Target(iface, dest).ok()) << iface << " " << dest;
+  }
+}
+
 TEST(EncodeChannelsTest, WithoutUnicastSetsTheMulticastFlag) {
   const wsc::Packet packet =
       wsc::Decode(EncodeChannels({.universe = 1,
                                   .start_channel = 1,
                                   .values = {9},
-                                  .unicast = std::nullopt,
+                                  .target = SacnTarget{std::nullopt},
                                   .priority = 100},
                                  1)
                       .value())
