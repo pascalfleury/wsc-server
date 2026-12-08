@@ -3,13 +3,14 @@
 
 How the server finds USB DMX interfaces when they are plugged in, decides what they are, lists them, and sends DMX frames through them. Build order: [[file:PLAN.org][PLAN.org]], phase 5. Requirements: F-50 (DMX512 output), F-43 (RDM over USB, phase 10), F-53..F-55 (downstream discovery, phase 10b).
 
-Detection rules and wire protocols are taken from QLC+'s =plugins/dmxusb=, =plugins/udmx= and =plugins/peperoni= (Apache-2.0, read at commit =3d20195=). We reimplement them; a file that ports QLC+ code keeps its copyright notice.
+Detection rules and wire protocols are taken from QLC+'s =plugins/dmxusb=, =plugins/udmx= and =plugins/peperoni= (Apache-2.0), read on master at commit =fc4caf5= (2026-12-08), together with two unmerged branches: =dmxusbfeat= (a custom VID:PID pair) and =dmxking= (an ultraDMX MAX driver). We reimplement them; a file that ports QLC+ code keeps its copyright notice.
 
 * Goals and limits
 - Plug in an interface, and within a second the server knows it is there, what it is, and whether it can use it. Unplug it, and its ports go offline without disturbing other outputs; plug it back in, and output resumes.
 - Every USB DMX port appears in one device table, which the config API (phase 7) and =STATE_QUERY(DISCOVER)= (phase 10b) expose later. Until then it is logged, and =tools/usb_dmx_list= prints it.
 - A WSC =STREAM_CHANNELS= with TD protocol =DMX512= reaches the right port and goes out at the widget's rate.
 - Which universe a port plays is the server node's configuration. Any port that can carry DMX can be assigned one; a port without one is listed and never written.
+- A USB serial port that the server does not recognise is listed too, as unrecognised, so the operator can say what it is (a rebranded widget, an FTDI clone with its own USB ID).
 - Hardware code lives in =src/usb_dmx/= only. The rest of the server sees a hardware-neutral port interface (=src/usb_dmx/dmx_ports.h=) and the device table, nothing else.
 - Standard C++ and the OS's own APIs. No new third-party dependency for serial-class devices. libusb (vcpkg, LGPL-2.1) only for vendor-class devices (uDMX, Peperoni), which come after phase 5.
 - Not in phase 5: DMX input (Pro RX), RDM (phase 10), MIDI on the Pro Mk2, the config API (phase 7).
@@ -177,7 +178,8 @@ struct Classification {
 };
 // Configured kinds by DeviceKey always win (rule 1).
 using KindOverrides = absl::flat_hash_map<DeviceKey, WidgetKind>;
-// nullopt: not a DMX interface we know; not listed.
+// nullopt: matches no rule. A serial port is then listed as unrecognised;
+// a vendor-class device is not listed.
 std::optional<Classification> Classify(const UsbDeviceInfo& info, const KindOverrides& overrides);
 #+end_src
 The rules are a =constexpr= array of ={match, kind, confidence}=, tried in order; =Match= holds an optional =UsbId= (or vendor only) and an optional upper-case product-name substring. The order below is QLC+'s =DMXUSBWidget::widgets()=, plus vendor-class devices:
@@ -199,6 +201,8 @@ The rules are a =constexpr= array of ={match, kind, confidence}=, tried in order
 | 12 | =0403:6001=, =0403:6010=, =0403:6011= (FTDI)      | Open DMX                                                                 | candidate   |
 Matching is on vendor + product pairs, never on vendor alone, except Peperoni's own vendor ID. The legacy usbdmx.com interface has no distinct ID and is reachable through rule 1 only. CH340 (=1a86:7523=) stays out (open points below).
 
+A USB serial port that matches no rule is listed as unrecognised: kind empty, confidence =unrecognised=, no DMX ports, never opened. The operator gives it a kind by its =DeviceKey= (rule 1): with =--usb_dmx= now, through the config API in phase 7. From then on it is listed with that kind and its ports, and takes a universe like any other device. This covers rebranded widgets, FTDI clones with their own USB ID, and the CH340 adapters of the open points. QLC+'s =dmxusbfeat= branch does the same with one custom VID:PID pair for the whole program, driven as Open DMX unless told otherwise; here the kind is set per device and there is no default kind. Vendor-class devices that match no rule are not listed, since no driver of ours could use them.
+
 Probe only what rules 3 and 4 select: their names already say "DMX interface", so writing Pro-framed requests to them before any configuration is safe. Apart from probes, the server writes to a device only once the configuration assigns a universe to one of its ports, whatever its confidence. The confidence is shown in the listing, so the operator knows how sure the guess is (a generic FTDI chip may sit in a cable that is not DMX at all).
 
 ** The device table (the public listing)
@@ -219,8 +223,8 @@ struct DeviceEntry {
   bool by_serial;         // false: keyed by USB socket (see Device identity)
   UsbId id;
   std::string manufacturer, product, serial, port_path;
-  std::string kind;       // WidgetTraits::api_name
-  std::string confidence; // "identified" | "probed" | "candidate"
+  std::string kind;       // WidgetTraits::api_name; empty when unrecognised
+  std::string confidence; // "identified" | "probed" | "candidate" | "unrecognised"
   DeviceState state;
   std::vector<DmxPortEntry> ports;
 };
@@ -397,7 +401,7 @@ Among those, the ports whose =universe= equals the packet's universe get the fra
 | What | How |
 |------+-----|
 | | <90> |
-| =Classify= | table-driven: one row per rule, plus the traps (generic FTDI -> candidate; =16C0:05DC= without "uDMX" -> not listed; an override beats the name) |
+| =Classify= | table-driven: one row per rule, plus the traps (generic FTDI -> candidate; =16C0:05DC= without "uDMX" -> not listed; an override beats the name; a serial port matching no rule -> unrecognised, listed without ports; with an override -> the configured kind) |
 | Codecs | byte-exact frames: Pro DMX (=7E 06 01 02 00 ... E7=), Mk2 port 2 (=0xA9=), DMXKing port 2 (=0x65=), the serial-number BCD, the DMXKing replies; Open DMX frame layout |
 | =ProReader= | split and joined messages, garbage before =0x7E=, a bad length, a missing =0xE7=; plus a libFuzzer target =fuzz/enttec_pro_reader_fuzzer.cc= |
 | =AssignKeys= | serial key; no serial -> location key; two devices with the same serial -> both location keys |
@@ -417,6 +421,7 @@ Among those, the ports whose =universe= equals the packet's universe get the fra
   - break by baud-rate switch works only with a flush around each switch and adds USB round trips per frame;
   - CH340 usually has no USB serial number, so it is keyed by USB socket (=@<location>=), with the warning above.
   Before support: measure one adapter with a DMX analyser (native break present, frame-rate stability at 30 Hz).
+- [ ] DMXKing ultraDMX MAX (=1FC9:0094=): rule 3 reads its ports with the DMXKing labels (=0x63= port count, =0x71= directions), as QLC+'s master does. QLC+'s unmerged =dmxking= branch (2024) tried another way: an ArtPoll tunnelled over USB (label =0x6F= sends a UDP datagram, =0x70= receives one), with the ports read from the ArtPollReply. The branch is unfinished and does not say why. Check on a real MAX that the labels report its ports, before relying on rule 3 for it.
 - [ ] Choose the Open DMX endpoint's timer on each OS (busy-wait vs. high-resolution sleep), measured against a DMX analyser.
 
 * Decisions (to log in DECISIONS.org when phase 5 starts)

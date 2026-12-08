@@ -56,7 +56,7 @@ Design: [[file:USB_DMX.org][USB_DMX.org]]. Each step ends green before the next 
 - [ ] Codecs: Enttec Pro framing (=EncodeMessage=, =EncodeDmx=, =ProReader= + fuzz target), DMXKing probe replies, serial-number BCD, Open DMX frame; byte-exact tests
 - [ ] HAL interfaces (=SerialPort=, =SerialPortOpener=, =DeviceScanner=) and fakes in =testing/=; targets =wsc_usb_dmx_api= and =wsc_usb_dmx=
 - [ ] Linux backend: sysfs scanner (tested on a fake tree), termios2 serial port; udev rule in =packaging/udev/=
-- [ ] =DeviceMonitor=: 1 s scan, diff, classify, probe, =DeviceTable= with versions, INFO logs on plug / unplug, WARNING for devices without a unique serial number, =IdentityWarning=s in the table; opens only devices with a configured universe
+- [ ] =DeviceMonitor=: 1 s scan, diff, classify, probe, =DeviceTable= with versions, INFO logs on plug / unplug, WARNING for devices without a unique serial number, =IdentityWarning=s in the table; lists unrecognised USB serial ports without ports; opens only devices with a configured universe
 - [ ] =PortDriver=: thread + mailbox; Pro writer (on new frame), Open DMX writer (break, MAB, frame clock, wire-time wait); reopen and resend on replug
 - [ ] =tools/usb_dmx_list=: prints the device table, =--probe= runs the probes
 - [ ] =Dmx512Adapter= (=src/outputs/dmx512/=) on ifaces USB and SERIAL, registered in =App=; =--usb_dmx= flag mapping serial number (or USB socket) to kind and universes; =wsc-send --protocol=dmx512 --iface=usb|serial=
