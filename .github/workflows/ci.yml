@@ -38,7 +38,8 @@ jobs:
 
   sanitizers:
     name: ASan + UBSan + clang-tidy + fuzz
-    runs-on: ubuntu-latest
+    # Pinned: newer clang-tidy versions add checks; match the local one (18).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/vcpkg

@@ -1,7 +1,9 @@
 #include "src/usb_dmx/backend/windows/win32_serial_port.h"
 
-#include <timeapi.h>
+// clang-format off: timeapi.h needs windows.h first.
 #include <windows.h>
+#include <timeapi.h>
+// clang-format on
 
 #include <cstddef>
 #include <cstdint>
