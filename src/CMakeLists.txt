@@ -7,6 +7,7 @@ add_subdirectory(platform)
 add_subdirectory(routing)
 add_subdirectory(sessions)
 add_subdirectory(shaping)
+add_subdirectory(usb_dmx)
 
 add_executable(wsc-server main.cc)
 wsc_target_defaults(wsc-server)

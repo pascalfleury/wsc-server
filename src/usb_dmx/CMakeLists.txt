@@ -1,0 +1,17 @@
+# USB DMX interfaces (docs/USB_DMX.org). One target per directory (D-33):
+# api/ and hal/ are interfaces, backend/ is the only OS code, and the logic
+# here never links the backend.
+add_subdirectory(api)
+add_subdirectory(hal)
+
+add_library(wsc_usb_dmx
+  catalog.cc catalog.h device_key.cc device_key.h scan_diff.cc scan_diff.h usb_ids.h widget.cc widget.h)
+wsc_target_defaults(wsc_usb_dmx)
+target_link_libraries(wsc_usb_dmx PUBLIC
+  wsc_usb_dmx_api wsc_usb_dmx_hal absl::flat_hash_map absl::status absl::statusor absl::time
+  PRIVATE absl::strings)
+
+wsc_add_test(catalog_test wsc_usb_dmx)
+wsc_add_test(device_key_test wsc_usb_dmx)
+wsc_add_test(scan_diff_test wsc_usb_dmx)
+wsc_add_test(widget_test wsc_usb_dmx)
