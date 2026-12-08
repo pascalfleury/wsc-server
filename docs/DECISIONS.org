@@ -204,3 +204,31 @@ Spec 06 describes one DataChannel named =WSC!DC!<timestamp>=; the reference JS c
 :DATE: 2026-11-28
 :END:
 The project's packages (the CMake library targets: one per directory under =src/=, plus =libwsc/=, =testing/= and the tools) form a directed acyclic graph, in the layers of CODING.org (Modules). A package never depends on a package that depends on it, directly or through others; this covers both the target links and the headers a package includes. CMake accepts cycles between static libraries, so the build alone does not catch them; =tools/check_deps.py= does, in CI, from the CMake File API (each target's links and source files, so a header belongs to the target that lists it). When a lower layer has to call back into a higher one, the lower layer owns the interface and the higher one implements it: =ReplySink= lives in =src/routing/= and =SessionHost= in =src/sessions/= implements it, so output adapters report results to sessions without depending on them. A cycle means a package's job is split across two places; it is fixed by moving that code or by an interface, never by merging packages.
+
+* D-33 USB DMX in its own package, the OS behind a HAL
+:PROPERTIES:
+:DATE: 2026-12-08
+:STATUS: confirmed
+:END:
+USB DMX code lives only in =src/usb_dmx/=, in one target per directory. The OS code (device discovery and serial ports) sits behind the HAL interfaces of =hal/=, in =backend/<os>/=; the logic above it, discovery logic included, never links the backend and meets it only in the composition roots. Everything else sees =api/= (=dmx_ports.h=, =device_table.h=). The package links only Abseil, =wsc_asio= and =wsc_core=, so it can become a stand-alone library later. Design: USB_DMX.org.
+
+* D-34 Serial-class USB DMX widgets through the OS serial driver
+:PROPERTIES:
+:DATE: 2026-12-08
+:STATUS: confirmed
+:END:
+Serial-class widgets go through the OS serial driver, with our own small backend per OS (termios2, IOSSIOSPEED, Win32 COM). No libftdi, D2XX or libserialport; libftdi1 only as the macOS Open DMX backend if Apple's driver gives no usable break. libusb only for vendor-class devices. Design: USB_DMX.org.
+
+* D-35 USB hot-plug by a scan once a second
+:PROPERTIES:
+:DATE: 2026-12-08
+:STATUS: confirmed
+:END:
+Hot-plug by a scan once a second, diffed against the last one; OS events may only trigger an early scan. Design: USB_DMX.org.
+
+* D-36 USB DMX universes are node configuration, keyed by serial number
+:PROPERTIES:
+:DATE: 2026-12-08
+:STATUS: confirmed
+:END:
+The universe each port plays is the server node's configuration, keyed by USB serial number; by USB socket when the serial is missing or not unique. The operator decides which socket-keyed device plays which universe, and the ConfigStore persists that choice. The device table carries a warning whenever that weak key could matter, and the status API lists it. Any DMX-capable port may be assigned; an unassigned port is listed and never written. The TD address only narrows the ports of a universe. Design: USB_DMX.org.

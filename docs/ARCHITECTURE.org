@@ -167,7 +167,7 @@ src/
 ├── e131/               E1.31 codec, shared by the sACN output and input
 ├── translators/        sacn/ (input, receiver, sacn_to_wsc), midi_to_wsc, osc_to_wsc, rdm_to_wsc
 ├── outputs/            output_adapter.h, registry, artnet/, sacn/, dmx512/, midi/, osc/, rdm/
-├── usb_dmx/            USB DMX hardware layer: catalog, codecs, hal/<os>/, device monitor, port drivers
+├── usb_dmx/            USB DMX: api/, hal/ interfaces, backend/<os>/ (the only OS code), codec/, detection, monitor, port drivers
 ├── discovery/          mdns_announcer + avahi/, bonjour/, windns/, fallback/
 ├── api/                http server + handlers
 └── platform/           paths, net_interfaces, socket_opts, service_{systemd,win,launchd}

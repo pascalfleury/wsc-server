@@ -97,7 +97,7 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
   core/app                                (wires everything; the only place that knows all modules)
   #+end_example
 - Modules talk through the interface headers (=OutputAdapter=, =InputTranslator=, =Session=, =FrameSink=). No module includes another module's implementation headers.
-- OS-specific code lives only in =src/platform/= and =src/discovery/= backends; =#ifdef= on the OS is not allowed elsewhere.
+- OS-specific code lives only in =src/platform/=, the =src/discovery/= backends and =src/usb_dmx/backend/<os>/= (D-33); =#ifdef= on the OS is not allowed elsewhere.
 
 * Testing
 - GoogleTest + GoogleMock, libFuzzer (D-30). Unit tests sit next to the code (=rate_shaper.cc= / =rate_shaper_test.cc=); =tests/= holds integration tests, interop tests and golden packets.
