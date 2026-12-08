@@ -2,6 +2,7 @@
 # api/ and hal/ are interfaces, backend/ is the only OS code, and the logic
 # here never links the backend.
 add_subdirectory(api)
+add_subdirectory(codec)
 add_subdirectory(hal)
 
 add_library(wsc_usb_dmx

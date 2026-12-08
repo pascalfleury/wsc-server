@@ -51,6 +51,8 @@ jobs:
           build/asan/fuzz/decode_fuzzer -max_total_time=60 build/fuzz-corpus tests/golden
           mkdir -p build/e131-corpus
           build/asan/fuzz/e131_decode_fuzzer -max_total_time=60 build/e131-corpus fuzz/e131_seeds
+          mkdir -p build/enttec-pro-corpus
+          build/asan/fuzz/enttec_pro_reader_fuzzer -max_total_time=60 build/enttec-pro-corpus fuzz/enttec_pro_seeds
 
   tsan:
     name: ThreadSanitizer
