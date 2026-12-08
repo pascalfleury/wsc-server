@@ -40,7 +40,8 @@ CLOSED: [2026-11-28 Sat 01:07]
 - [X] Adapter results back to the session (F-15, F-16): =Message= carries a reply handle to its session; the adapter posts the result of applying the packet, and the session answers =STATE_ANSWER= or =STATE_ERROR= with the packet id. =ACK= means the adapter accepted the packet; UDP send failures stay logged until the metrics (phase 7)
 - Milestone: upstream JS client (WebRTC) and =wsc-send= (WebSocket) -> server -> sACN visible in a sACN viewer
 
-* TODO Phase 4 — E1.31 input (F-30..F-33)
+* DONE dPhase 4 — E1.31 input (F-30..F-33)
+CLOSED: [2026-12-08 Tue 16:23]
 - [X] =SacnToWsc= with priority, source loss, sync, termination (=src/translators/sacn/=; E1.31 codec moved to =src/e131/=, decoder fuzzed)
 - [X] Mapping config universe -> descriptor: =--sacn_input= routes (sACN targets; DMX512 targets with phase 5)
 - [X] Arbiter: priority + HTP/LTP merge, source loss, loss actions (F-26..F-28): =UniverseMerge= / =UniverseStream=; sources per message, removed through =Router::RemoveSource()= when a session ends or an input universe is lost
