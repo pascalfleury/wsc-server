@@ -1,0 +1,70 @@
+#ifndef WSC_SERVER_SRC_OUTPUTS_DMX512_DMX512_ADAPTER_H_
+#define WSC_SERVER_SRC_OUTPUTS_DMX512_DMX512_ADAPTER_H_
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <span>
+
+#include "absl/status/status.h"
+#include "libwsc/types.h"
+#include "src/core/clock.h"
+#include "src/platform/asio.h"
+#include "src/platform/deadline_timer.h"
+#include "src/routing/message.h"
+#include "src/routing/output_adapter.h"
+#include "src/shaping/policy.h"
+#include "src/shaping/source_id.h"
+#include "src/shaping/universe_stream.h"
+#include "src/usb_dmx/api/dmx_ports.h"
+
+namespace wsc_server {
+
+// DMX512 over USB DMX interfaces (USB_DMX.org, Output adapter): TD protocol
+// DMX512 on iface USB or SERIAL. Each packet goes to the ports configured for
+// its universe, narrowed by the TD address; each port has its own merge of
+// sources (UniverseStream). Sees the hardware only as DmxPorts. Destroy it
+// only after the io_context has stopped.
+class Dmx512Adapter final : public OutputAdapter {
+ public:
+  Dmx512Adapter(const asio::any_io_executor& executor, const Clock& clock,
+                usb_dmx::DmxPortDirectory& ports,
+                const UniverseStreamConfig& config);
+
+  [[nodiscard]] wsc::Protocol protocol() const override {
+    return wsc::Protocol::kDmx512;
+  }
+  [[nodiscard]] std::span<const wsc::Iface> ifaces() const override {
+    return kIfaces;
+  }
+  [[nodiscard]] DeliveryModel model() const override {
+    return DeliveryModel::kCyclic;
+  }
+  [[nodiscard]] bool enabled() const override { return true; }
+
+  void Submit(Message message) override;
+  void RemoveSource(SourceId source) override;
+
+ private:
+  static constexpr std::array<wsc::Iface, 2> kIfaces = {wsc::Iface::kUsb,
+                                                        wsc::Iface::kSerial};
+  struct Stream {
+    std::shared_ptr<usb_dmx::DmxPort> port;
+    UniverseStream universe;
+  };
+
+  absl::Status Apply(const Message& message);
+  void Tick();
+
+  asio::strand<asio::any_io_executor> strand_;
+  DeadlineTimer timer_;
+  const Clock& clock_;
+  usb_dmx::DmxPortDirectory& ports_;
+  const UniverseStreamConfig config_;
+  std::map<uint32_t, Stream> streams_;  // by port ID; on the strand
+};
+
+}  // namespace wsc_server
+
+#endif  // WSC_SERVER_SRC_OUTPUTS_DMX512_DMX512_ADAPTER_H_

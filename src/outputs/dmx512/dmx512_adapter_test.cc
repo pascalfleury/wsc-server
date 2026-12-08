@@ -1,0 +1,140 @@
+#include "src/outputs/dmx512/dmx512_adapter.h"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "libwsc/error.h"
+#include "libwsc/packet.h"
+#include "libwsc/transport.h"
+#include "libwsc/types.h"
+#include "src/memory/frame.h"
+#include "src/platform/asio.h"
+#include "src/routing/message.h"
+#include "src/shaping/policy.h"
+#include "src/shaping/source_id.h"
+#include "src/shaping/universe_stream.h"
+#include "testing/fake_clock.h"
+#include "testing/fake_dmx_ports.h"
+#include "testing/fake_reply_sink.h"
+
+namespace wsc_server {
+namespace {
+
+using ::testing::ElementsAre;
+using usb_dmx::FakeDmxPort;
+using usb_dmx::FakeDmxPortDirectory;
+
+constexpr std::array<uint8_t, 4> kEnttecPro = {0x04, 0x03, 0x60, 0x01};
+constexpr std::array<uint8_t, 1> kSerial1 = {1};
+
+Message Channels(uint16_t universe, std::span<const uint8_t> values,
+                 wsc::AddrType addr_type, std::span<const uint8_t> addr,
+                 SourceId source = SourceId{1}) {
+  Message message;
+  message.frame = std::make_shared<Frame>(1);
+  message.packet.header.id = 1;
+  message.packet.header.flags = wsc::flags::kTransport | wsc::flags::kGateway;
+  message.packet.body = wsc::StreamChannels{
+      .universe = universe, .start_channel = 1, .values = values};
+  message.packet.transport = wsc::TransportDescriptor{
+      .protocol = wsc::Protocol::kDmx512,
+      .iface = addr_type == wsc::AddrType::kSerial ? wsc::Iface::kSerial
+                                                   : wsc::Iface::kUsb,
+      .addr_type = addr_type,
+      .addr_data = addr,
+      .params = {}};
+  message.source = source;
+  return message;
+}
+
+class Dmx512AdapterTest : public testing::Test {
+ protected:
+  Dmx512AdapterTest() {
+    // Port 1: an Enttec Pro on universe 3, port 2: SERIAL index 1, universe 3.
+    directory_.entries = {
+        {.usb = {0x0403, 0x6001}, .serial = 0, .universe = 3, .port = pro_},
+        {.usb = {0x1FC9, 0x0094}, .serial = 1, .universe = 3, .port = max_}};
+  }
+  std::optional<wsc::ErrorCode> Submit(Message message) {
+    message.reply = sink_;
+    adapter_.Submit(std::move(message));
+    Poll();
+    const absl::Status status = sink_->results.back().status;
+    return status.ok() ? std::nullopt : wsc::GetErrorCode(status);
+  }
+
+  // poll() leaves the context stopped once it runs out of work.
+  void Poll() {
+    io_.restart();
+    io_.poll();
+  }
+
+  asio::io_context io_;
+  FakeClock clock_;
+  FakeDmxPortDirectory directory_;
+  std::shared_ptr<FakeDmxPort> pro_ = std::make_shared<FakeDmxPort>(1);
+  std::shared_ptr<FakeDmxPort> max_ = std::make_shared<FakeDmxPort>(2);
+  std::shared_ptr<FakeReplySink> sink_ = std::make_shared<FakeReplySink>();
+  UniverseStreamConfig config_{.limits = {},
+                               .merge = {},
+                               .loss_action = LossAction::kRelease,
+                               .safe_value = {}};
+  Dmx512Adapter adapter_{io_.get_executor(), clock_, directory_, config_};
+};
+
+TEST_F(Dmx512AdapterTest, TheAddressNarrowsThePortsOfTheUniverse) {
+  const std::vector<uint8_t> values = {7, 8};
+  EXPECT_EQ(Submit(Channels(3, values, wsc::AddrType::kUsb, kEnttecPro)),
+            std::nullopt);
+  ASSERT_EQ(pro_->frames.size(), 1u);
+  EXPECT_THAT(std::span(pro_->frames[0]).first(2), ElementsAre(7, 8));
+  EXPECT_TRUE(max_->frames.empty());
+
+  EXPECT_EQ(Submit(Channels(3, values, wsc::AddrType::kSerial, kSerial1)),
+            std::nullopt);
+  EXPECT_EQ(max_->frames.size(), 1u);
+
+  const std::vector<uint8_t> both = {9};
+  EXPECT_EQ(Submit(Channels(3, both, wsc::AddrType::kNone, {})), std::nullopt);
+  clock_.Advance(absl::Seconds(1));
+  Poll();
+  EXPECT_EQ(pro_->frames.size(), 2u);
+  EXPECT_EQ(max_->frames.size(), 2u);
+}
+
+TEST_F(Dmx512AdapterTest, NoPortOrAnUnpluggedPortIsNoRoute) {
+  const std::vector<uint8_t> values = {7};
+  EXPECT_EQ(Submit(Channels(4, values, wsc::AddrType::kNone, {})),
+            wsc::ErrorCode::kNoRoute);
+  pro_->online_ = false;
+  EXPECT_EQ(Submit(Channels(3, values, wsc::AddrType::kUsb, kEnttecPro)),
+            wsc::ErrorCode::kNoRoute);
+}
+
+TEST_F(Dmx512AdapterTest, ABadAddressFailsValidation) {
+  constexpr std::array<uint8_t, 6> kIpv4 = {10, 0, 0, 1, 0, 1};
+  const std::vector<uint8_t> values = {7};
+  EXPECT_EQ(Submit(Channels(3, values, wsc::AddrType::kIpv4, kIpv4)),
+            wsc::ErrorCode::kValidationFailed);
+}
+
+TEST_F(Dmx512AdapterTest, TheLastSourceLeavingReleasesThePort) {
+  const std::vector<uint8_t> values = {7};
+  ASSERT_EQ(Submit(Channels(3, values, wsc::AddrType::kUsb, kEnttecPro)),
+            std::nullopt);
+  adapter_.RemoveSource(SourceId{2});  // not a source
+  Poll();
+  EXPECT_EQ(pro_->releases, 0);
+  adapter_.RemoveSource(SourceId{1});
+  Poll();
+  EXPECT_EQ(pro_->releases, 1);
+}
+
+}  // namespace
+}  // namespace wsc_server
