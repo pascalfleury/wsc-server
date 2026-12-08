@@ -16,6 +16,7 @@
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
 #include "src/translators/sacn/sacn_to_wsc.h"
+#include "src/usb_dmx/usb_dmx_config.h"
 
 namespace wsc_server {
 
@@ -35,6 +36,9 @@ class App {
     // E1.31 input (F-30..F-33); none: no sACN input socket.
     std::vector<SacnInputRoute> sacn_input;
     std::array<uint8_t, 4> sacn_input_interface{};  // 0.0.0.0: OS default
+    // USB DMX devices and their universes (D-36); none: devices are listed
+    // but never written to.
+    usb_dmx::UsbDmxConfig usb_dmx;
   };
 
   static absl::StatusOr<std::unique_ptr<App>> Create(const Options& options);

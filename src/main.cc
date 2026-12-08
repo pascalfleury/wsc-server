@@ -23,6 +23,7 @@
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
 #include "src/translators/sacn/sacn_to_wsc.h"
+#include "src/usb_dmx/usb_dmx_config.h"
 
 ABSL_FLAG(std::string, state_dir, "",
           "Directory for persistent state (server ID, configuration). "
@@ -43,6 +44,10 @@ ABSL_FLAG(std::vector<std::string>, sacn_input, {},
           "E1.31 input routes, comma-separated: <in>:<out> sends input "
           "universe <in> on as sACN universe <out> (multicast); "
           "<in>:<out>@a.b.c.d[:port] sends it unicast.");
+ABSL_FLAG(std::vector<std::string>, usb_dmx, {},
+          "USB DMX device and its universes, "
+          "<serial|@location|key>=<kind|auto>:<universe>[+<universe>...], "
+          "e.g. EN123456=auto:3+4; see tools/usb_dmx_list");
 ABSL_FLAG(std::string, sacn_input_interface, "",
           "IPv4 address of the interface that joins the sACN input's "
           "multicast groups. Default: chosen by the OS.");
@@ -88,6 +93,17 @@ absl::StatusOr<LossAction> SacnLossAction() {
       absl::StrCat("--sacn_loss_action \"", text, "\" is not hold or release"));
 }
 
+absl::StatusOr<usb_dmx::UsbDmxConfig> UsbDmxConfig() {
+  usb_dmx::UsbDmxConfig config;
+  for (const std::string& text : absl::GetFlag(FLAGS_usb_dmx)) {
+    absl::StatusOr<usb_dmx::DeviceAssignment> assignment =
+        usb_dmx::ParseDeviceAssignment(text);
+    if (!assignment.ok()) return assignment.status();
+    config.devices.push_back(*std::move(assignment));
+  }
+  return config;
+}
+
 absl::Status Main() {
   std::filesystem::path state_dir = absl::GetFlag(FLAGS_state_dir);
   if (state_dir.empty()) {
@@ -105,6 +121,8 @@ absl::Status Main() {
   if (!merge.ok()) return merge.status();
   const absl::StatusOr<LossAction> loss = SacnLossAction();
   if (!loss.ok()) return loss.status();
+  absl::StatusOr<usb_dmx::UsbDmxConfig> usb_dmx = UsbDmxConfig();
+  if (!usb_dmx.ok()) return usb_dmx.status();
 
   const auto app =
       App::Create({.state_dir = state_dir,
@@ -113,7 +131,8 @@ absl::Status Main() {
                    .sacn_arbitration = *merge,
                    .sacn_loss_action = *loss,
                    .sacn_input = *std::move(sacn_input),
-                   .sacn_input_interface = *sacn_interface});
+                   .sacn_input_interface = *sacn_interface,
+                   .usb_dmx = *std::move(usb_dmx)});
   if (!app.ok()) return app.status();
   return RunInForeground(
       [&app](std::stop_token stop) { return (*app)->Run(stop); });

@@ -50,18 +50,18 @@ CLOSED: [2026-12-08 Tue 16:23]
 
 * TODO Phase 5 — USB DMX interfaces (F-50)
 Design: [[file:USB_DMX.org][USB_DMX.org]]. Each step ends green before the next one starts.
-- [ ] Log decisions D-33..D-36 (USB_DMX.org, decisions); add =src/usb_dmx/hal/<os>/= to CODING.org's OS-code rule
-- [ ] Extract =DmxStreams<Key>= (=UniverseBuffer= + =StreamSlot= + =Tick=) from =SacnStreams= into =src/shaping/=; sACN tests pass unchanged
-- [ ] =src/usb_dmx/= value types and policy: =usb_ids.h=, =UsbDeviceInfo= / =DeviceKey= / =AssignKeys()=, =WidgetKind= / =WidgetTraits=, =Classify()= with the rule table, =Diff()=; table-driven tests
-- [ ] Codecs: Enttec Pro framing (=EncodeMessage=, =EncodeDmx=, =ProReader= + fuzz target), DMXKing probe replies, serial-number BCD, Open DMX frame; byte-exact tests
-- [ ] HAL interfaces (=SerialPort=, =SerialPortOpener=, =DeviceScanner=) and fakes in =testing/=; targets =wsc_usb_dmx_api= and =wsc_usb_dmx=
-- [ ] Linux backend: sysfs scanner (tested on a fake tree), termios2 serial port; udev rule in =packaging/udev/=
-- [ ] =DeviceMonitor=: 1 s scan, diff, classify, probe, =DeviceTable= with versions, INFO logs on plug / unplug, WARNING for devices without a unique serial number, =IdentityWarning=s in the table; lists unrecognised USB serial ports without ports; opens only devices with a configured universe
-- [ ] =PortDriver=: thread + mailbox; Pro writer (on new frame), Open DMX writer (break, MAB, frame clock, wire-time wait); reopen and resend on replug
-- [ ] =tools/usb_dmx_list=: prints the device table, =--probe= runs the probes
-- [ ] =Dmx512Adapter= (=src/outputs/dmx512/=) on ifaces USB and SERIAL, registered in =App=; =--usb_dmx= flag mapping serial number (or USB socket) to kind and universes; =wsc-send --protocol=dmx512 --iface=usb|serial=
-- [ ] macOS backend: IOKit scanner, =IOSSIOSPEED= serial port; Open DMX break measured, libftdi1 fallback only if needed
-- [ ] Windows backend: SetupAPI scanner (=BusReportedDeviceDesc= for the product string), Win32 COM port, =timeBeginPeriod(1)= while Open DMX runs
+- [X] Log decisions D-33..D-36 (USB_DMX.org, decisions); add =src/usb_dmx/backend/<os>/= to CODING.org's OS-code rule
+- [X] =UniverseStream= (phase 4) is the per-stream shape both DMX-family adapters share; the DMX512 adapter keeps one per port
+- [X] =src/usb_dmx/= value types and policy: =usb_ids.h=, =UsbDeviceInfo= / =DeviceKey= / =AssignKeys()=, =WidgetKind= / =WidgetTraits=, =Classify()= with the rule table, =Diff()=; table-driven tests
+- [X] Codecs (=codec/=): Enttec Pro framing (=EncodeMessage=, =EncodeDmx=, =ProReader= + fuzz target), DMXKing probe replies, Open DMX frame; byte-exact tests
+- [X] =api/= and =hal/= interfaces (=DmxPort=, =DeviceTable=, =SerialPort=, =SerialPortOpener=, =DeviceScanner=) and fakes in =testing/=; one target per directory, and =wsc_usb_dmx= never links =wsc_usb_dmx_backend= (D-33)
+- [X] Linux backend (=backend/linux/=): sysfs scanner (tested on a fake tree), termios2 serial port; udev rule in =packaging/udev/=
+- [X] =DeviceMonitor=: 1 s scan, diff, classify, probe, =DeviceTable= with versions, INFO logs on plug / unplug, WARNING for devices without a unique serial number, =IdentityWarning=s in the table; lists unrecognised USB serial ports without ports; opens only devices with a configured universe
+- [X] =PortDriver=: thread + mailbox; Pro writer (on new frame), Open DMX writer (break, MAB, frame clock, wire-time wait); reopen and resend on replug
+- [X] =tools/usb_dmx_list=: prints the device table, =--probe= runs the probes
+- [X] =Dmx512Adapter= (=src/outputs/dmx512/=) on ifaces USB and SERIAL, registered in =App=; =--usb_dmx= flag mapping serial number (or USB socket) to kind and universes; =wsc-send --protocol=dmx512 --iface=usb|serial=
+- [ ] macOS backend: IOKit scanner, =IOSSIOSPEED= serial port (written, built by CI only); Open DMX break measured, libftdi1 fallback only if needed
+- [ ] Windows backend: SetupAPI scanner (=BusReportedDeviceDesc= for the product string), Win32 COM port, =timeBeginPeriod(1)= while a port is open (written, built by CI only)
 - [ ] Hardware check with a DMX analyser on each OS: Open DMX timing, Pro, Pro Mk2 port 2, ultraDMX; unplug and replug during output
 - [ ] Raise upstream: no TD address can tell two identical USB widgets apart (WSC_UPSTREAM.org)
 - Milestone: plug in an Enttec Pro and an Open DMX dongle; =usb_dmx_list= shows both; =wsc-send= drives fixtures through each, and output resumes after a replug

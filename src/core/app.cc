@@ -18,6 +18,7 @@
 #include "src/core/identity.h"
 #include "src/e131/e131.h"
 #include "src/memory/frame_pool.h"
+#include "src/outputs/dmx512/dmx512_adapter.h"
 #include "src/outputs/sacn/sacn_adapter.h"
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/outputs/udp_sender.h"
@@ -25,6 +26,8 @@
 #include "src/routing/router.h"
 #include "src/sessions/ws_server.h"
 #include "src/translators/sacn/sacn_input.h"
+#include "src/usb_dmx/backend/backend.h"
+#include "src/usb_dmx/usb_dmx_service.h"
 
 namespace wsc_server {
 namespace {
@@ -71,6 +74,19 @@ absl::Status App::Run(std::stop_token stop) {
   sacn_config.stream.loss_action = options_.sacn_loss_action;
   SacnAdapter sacn(io.get_executor(), clock, std::move(sacn_config), **udp);
   RETURN_IF_ERROR(router.Register(sacn));
+
+  // The composition root of USB DMX: the OS backend meets the logic here
+  // (D-33).
+  const std::unique_ptr<usb_dmx::DeviceScanner> scanner =
+      usb_dmx::MakeDeviceScanner();
+  const std::unique_ptr<usb_dmx::SerialPortOpener> opener =
+      usb_dmx::MakeSerialPortOpener();
+  usb_dmx::UsbDmxService usb_dmx(io.get_executor(), *scanner, *opener,
+                                 options_.usb_dmx);
+  usb_dmx.Start();
+  Dmx512Adapter dmx512(io.get_executor(), clock, usb_dmx,
+                       UniverseStreamConfig{});
+  RETURN_IF_ERROR(router.Register(dmx512));
 
   std::unique_ptr<SacnInput> sacn_input;
   if (!options_.sacn_input.empty()) {
