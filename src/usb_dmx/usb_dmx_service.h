@@ -1,0 +1,85 @@
+#ifndef WSC_SERVER_SRC_USB_DMX_USB_DMX_SERVICE_H_
+#define WSC_SERVER_SRC_USB_DMX_USB_DMX_SERVICE_H_
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <vector>
+
+#include "absl/base/thread_annotations.h"
+#include "absl/synchronization/mutex.h"
+#include "absl/time/time.h"
+#include "src/platform/asio.h"
+#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/dmx_ports.h"
+#include "src/usb_dmx/api/usb_id.h"
+#include "src/usb_dmx/device_monitor.h"
+#include "src/usb_dmx/hal/device_scanner.h"
+#include "src/usb_dmx/hal/serial_port.h"
+#include "src/usb_dmx/port_driver.h"
+#include "src/usb_dmx/usb_dmx_config.h"
+
+namespace wsc_server::usb_dmx {
+
+// Runs the DeviceMonitor on its strand: scans every second, probes on
+// short-lived threads, opens a PortDriver per configured device, and serves
+// the ports and the table to the output adapter (DmxPortDirectory). Sees the
+// hardware only through the HAL interfaces it is given (D-33). Destroy it
+// only after the io_context has stopped.
+class UsbDmxService final : public DmxPortDirectory {
+ public:
+  UsbDmxService(const asio::any_io_executor& executor, DeviceScanner& scanner,
+                SerialPortOpener& opener, UsbDmxConfig config,
+                absl::Duration scan_interval = absl::Seconds(1));
+  ~UsbDmxService() override;
+  UsbDmxService(const UsbDmxService&) = delete;
+  UsbDmxService& operator=(const UsbDmxService&) = delete;
+
+  // Scans now, then every scan_interval.
+  void Start();
+
+  // Thread-safe.
+  [[nodiscard]] std::vector<std::shared_ptr<DmxPort>> Find(
+      const PortSelector& selector) const override;
+  [[nodiscard]] DeviceTable Table() const override;
+
+ private:
+  class Port;
+  struct Route {
+    UsbId id;
+    uint16_t universe;
+    size_t serial_index;  // the n-th port in table order (TD SERIAL address)
+    std::shared_ptr<Port> port;
+  };
+
+  void Scan();
+  void Apply(const DeviceMonitor::Actions& actions);
+  void Probe(const KeyedDevice& device);
+  void OpenDevice(const DeviceMonitor::Open& open);
+  void CloseDevice(const DeviceKey& key);
+  void Publish();
+  std::shared_ptr<Port> PortFor(uint32_t port_id);
+
+  asio::strand<asio::any_io_executor> strand_;
+  asio::steady_timer timer_;
+  DeviceScanner& scanner_;
+  SerialPortOpener& opener_;
+  const absl::Duration scan_interval_;
+
+  // On the strand.
+  DeviceMonitor monitor_;
+  uint64_t published_version_ = 0;
+  std::map<uint32_t, std::shared_ptr<Port>> ports_;  // kept across replugs
+  std::map<DeviceKey, std::unique_ptr<PortDriver>> drivers_;
+  std::map<DeviceKey, std::vector<uint32_t>> device_ports_;
+  std::map<DeviceKey, std::jthread> probes_;
+
+  // What other threads see.
+  mutable absl::Mutex mu_;
+  DeviceTable table_ ABSL_GUARDED_BY(mu_);
+  std::vector<Route> routes_ ABSL_GUARDED_BY(mu_);
+};
+
+}  // namespace wsc_server::usb_dmx
+
+#endif  // WSC_SERVER_SRC_USB_DMX_USB_DMX_SERVICE_H_
