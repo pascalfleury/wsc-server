@@ -32,12 +32,14 @@ UsbDeviceInfo Usb(UsbId id, std::string product, std::string serial,
   return info;
 }
 
-const UsbDeviceInfo kPro =
-    Usb({0x0403, 0x6001}, "DMX USB PRO", "EN1", "1-1", "/dev/ttyUSB0");
+const UsbDeviceInfo kPro = Usb({.vendor = 0x0403, .product = 0x6001},
+                               "DMX USB PRO", "EN1", "1-1", "/dev/ttyUSB0");
 const UsbDeviceInfo kOpen =
-    Usb({0x0403, 0x6001}, "FT232R USB UART", "A600", "1-2", "/dev/ttyUSB1");
+    Usb({.vendor = 0x0403, .product = 0x6001}, "FT232R USB UART", "A600", "1-2",
+        "/dev/ttyUSB1");
 const UsbDeviceInfo kArduino =
-    Usb({0x2341, 0x0043}, "Arduino Uno", "7563", "1-3", "/dev/ttyACM0");
+    Usb({.vendor = 0x2341, .product = 0x0043}, "Arduino Uno", "7563", "1-3",
+        "/dev/ttyACM0");
 
 UsbDmxConfig Config(const std::vector<std::string>& assignments) {
   UsbDmxConfig config;
@@ -118,8 +120,9 @@ TEST(DeviceMonitorTest, TheOperatorCanDeclareAnUnrecognisedPort) {
 }
 
 TEST(DeviceMonitorTest, AnUnsupportedKindIsAnErrorOnItsPorts) {
-  const UsbDeviceInfo vince = Usb({0x0403, 0x6001}, "USB-DMX512 CONVERTER",
-                                  "V1", "1-4", "/dev/ttyUSB2");
+  const UsbDeviceInfo vince =
+      Usb({.vendor = 0x0403, .product = 0x6001}, "USB-DMX512 CONVERTER", "V1",
+          "1-4", "/dev/ttyUSB2");
   DeviceMonitor monitor(Config({"V1=auto:1"}));
   EXPECT_THAT(monitor.OnScan({vince}).open, IsEmpty());
   EXPECT_EQ(Device(monitor, 0).ports[0].state, PortState::kError);
@@ -155,7 +158,8 @@ TEST(DeviceMonitorTest, TheVersionChangesOnlyWithTheTable) {
 
 TEST(DeviceMonitorTest, ASocketKeyedAssignmentAlwaysWarns) {
   const UsbDeviceInfo no_serial =
-      Usb({0x0403, 0x6001}, "FT232R USB UART", "", "1-2", "/dev/ttyUSB1");
+      Usb({.vendor = 0x0403, .product = 0x6001}, "FT232R USB UART", "", "1-2",
+          "/dev/ttyUSB1");
   DeviceMonitor monitor(Config({"@1-2=open-dmx:1"}));
   ASSERT_THAT(monitor.OnScan({no_serial}).open, SizeIs(1));
   EXPECT_FALSE(Device(monitor, 0).by_serial);

@@ -77,7 +77,7 @@ absl::StatusOr<std::vector<UsbDeviceInfo>> SysfsScanner::Scan() {
         Hex(Attribute(*interface, "bInterfaceNumber"));
     if (!vendor || !product || !number) continue;
     devices.push_back({
-        .id = {*vendor, *product},
+        .id = {.vendor = *vendor, .product = *product},
         .manufacturer = Attribute(usb_device, "manufacturer"),
         .product = Attribute(usb_device, "product"),
         .serial = Attribute(usb_device, "serial"),

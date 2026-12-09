@@ -15,7 +15,7 @@ using ::testing::Field;
 UsbDeviceInfo Ftdi(const char* serial, const char* location,
                    uint8_t interface_number = 0) {
   UsbDeviceInfo info;
-  info.id = {0x0403, 0x6001};
+  info.id = {.vendor = 0x0403, .product = 0x6001};
   info.serial = serial;
   info.location = location;
   info.interface_number = interface_number;

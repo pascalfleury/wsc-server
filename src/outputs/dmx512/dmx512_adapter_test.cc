@@ -57,9 +57,14 @@ class Dmx512AdapterTest : public testing::Test {
  protected:
   Dmx512AdapterTest() {
     // Port 1: an Enttec Pro on universe 3, port 2: SERIAL index 1, universe 3.
-    directory_.entries = {
-        {.usb = {0x0403, 0x6001}, .serial = 0, .universe = 3, .port = pro_},
-        {.usb = {0x1FC9, 0x0094}, .serial = 1, .universe = 3, .port = max_}};
+    directory_.entries = {{.usb = {.vendor = 0x0403, .product = 0x6001},
+                           .serial = 0,
+                           .universe = 3,
+                           .port = pro_},
+                          {.usb = {.vendor = 0x1FC9, .product = 0x0094},
+                           .serial = 1,
+                           .universe = 3,
+                           .port = max_}};
   }
   std::optional<wsc::ErrorCode> Submit(Message message) {
     message.reply = sink_;

@@ -28,7 +28,7 @@ elseif(WIN32)
 endif()
 wsc_target_defaults(wsc_usb_dmx_backend)
 target_link_libraries(wsc_usb_dmx_backend PUBLIC wsc_usb_dmx_hal
-  PRIVATE absl::status absl::statusor absl::str_format absl::strings
+  PRIVATE absl::status absl::statusor absl::strings
   absl::time)
 
 foreach(test ${backend_tests})

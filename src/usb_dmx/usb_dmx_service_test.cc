@@ -38,8 +38,8 @@ UsbDeviceInfo Usb(UsbId id, std::string product, std::string serial,
   return info;
 }
 
-const UsbDeviceInfo kOpen =
-    Usb({0x0403, 0x6001}, "FT232R USB UART", "A600", "/dev/ttyUSB0");
+const UsbDeviceInfo kOpen = Usb({.vendor = 0x0403, .product = 0x6001},
+                                "FT232R USB UART", "A600", "/dev/ttyUSB0");
 
 class UsbDmxServiceTest : public testing::Test {
  protected:
@@ -96,8 +96,10 @@ TEST_F(UsbDmxServiceTest, AConfiguredDeviceIsOpenedAndPlaysItsUniverse) {
                               .serial = std::nullopt,
                               .universe = 7}),
               IsEmpty());
-  const auto ports = service_->Find(
-      {.usb = UsbId{0x0403, 0x6001}, .serial = 0, .universe = 7});
+  const auto ports =
+      service_->Find({.usb = UsbId{.vendor = 0x0403, .product = 0x6001},
+                      .serial = 0,
+                      .universe = 7});
   ASSERT_THAT(ports, SizeIs(1));
   ASSERT_TRUE(ports[0]->Send(kSlots).ok());
   ASSERT_TRUE(line->AwaitEvents(5));  // configure, purge, break, MAB, frame
@@ -137,7 +139,8 @@ TEST_F(UsbDmxServiceTest, UnplugTakesThePortOfflineAndReplugResendsTheFrame) {
 
 TEST_F(UsbDmxServiceTest, AProIsProbedBeforeItIsOpened) {
   auto line = opener_.Line("/dev/ttyUSB0");
-  scanner_.Set({Usb({0x0403, 0x6001}, "DMX USB PRO", "EN1", "/dev/ttyUSB0")});
+  scanner_.Set({Usb({.vendor = 0x0403, .product = 0x6001}, "DMX USB PRO", "EN1",
+                    "/dev/ttyUSB0")});
   Run({"EN1=auto:1"});
   ASSERT_TRUE(AwaitTable(PortReady));
   const DeviceEntry device = service_->Table().devices[0];

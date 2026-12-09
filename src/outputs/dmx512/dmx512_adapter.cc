@@ -98,8 +98,8 @@ absl::Status Dmx512Adapter::Apply(const Message& message) {
   bool online = false;
   for (const std::shared_ptr<usb_dmx::DmxPort>& port : ports) {
     online = online || port->online();
-    auto [it, inserted] =
-        streams_.try_emplace(port->id(), Stream{port, UniverseStream(config_)});
+    auto [it, inserted] = streams_.try_emplace(
+        port->id(), Stream{.port = port, .universe = UniverseStream(config_)});
     if (absl::Status status = it->second.universe.Apply(
             message.source, priority, channels->start_channel,
             channels->values);

@@ -115,8 +115,9 @@ class FakeSerialPort final : public SerialPort {
     return absl::OkStatus();
   }
   absl::Status SetBreak(bool on) override {
-    line_->Record(
-        {on ? SerialEvent::Kind::kBreakOn : SerialEvent::Kind::kBreakOff, {}});
+    line_->Record({.kind = on ? SerialEvent::Kind::kBreakOn
+                              : SerialEvent::Kind::kBreakOff,
+                   .bytes = {}});
     return absl::OkStatus();
   }
   absl::Status Write(std::span<const uint8_t> bytes,

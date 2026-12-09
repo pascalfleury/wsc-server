@@ -76,7 +76,7 @@ TEST_F(PortDriverTest, TheMk2EnablesItsSecondPortAndUsesLabelA9) {
 }
 
 TEST_F(PortDriverTest, ADmxKingUsesThePhysicalPortInItsLabel) {
-  auto driver = Start({WidgetKind::kDmxKingUltra, {0, 3}});
+  auto driver = Start({.kind = WidgetKind::kDmxKingUltra, .outputs = {0, 3}});
   driver->Send(1, kSlots);
   ASSERT_TRUE(line_->AwaitEvents(3));
   driver.reset();

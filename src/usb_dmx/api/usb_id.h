@@ -3,9 +3,8 @@
 
 #include <compare>
 #include <cstdint>
+#include <format>
 #include <string>
-
-#include "absl/strings/str_format.h"
 
 namespace wsc_server::usb_dmx {
 
@@ -23,7 +22,7 @@ struct UsbId {
 
 // "0403:6001".
 inline std::string ToString(UsbId id) {
-  return absl::StrFormat("%04x:%04x", id.vendor, id.product);
+  return std::format("{:04x}:{:04x}", id.vendor, id.product);
 }
 
 }  // namespace wsc_server::usb_dmx

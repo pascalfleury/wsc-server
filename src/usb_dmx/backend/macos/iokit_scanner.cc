@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <string>
 #include <utility>
@@ -14,7 +15,6 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_format.h"
 #include "src/usb_dmx/hal/usb_device_info.h"
 
 namespace wsc_server::usb_dmx {
@@ -88,7 +88,7 @@ absl::StatusOr<std::vector<UsbDeviceInfo>> IoKitScanner::Scan() {
       info.product = String(port, "USB Product Name");
       info.serial = String(port, "USB Serial Number");
       info.location =
-          absl::StrFormat("%08x", Number(port, "locationID").value_or(0));
+          std::format("{:08x}", Number(port, "locationID").value_or(0));
       info.interface_number =
           static_cast<uint8_t>(Number(port, "bInterfaceNumber").value_or(0));
       info.access = Access::kSerialPort;

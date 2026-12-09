@@ -56,7 +56,8 @@ TEST_F(ProbeTest, AnUltraDmxMaxReportsItsOutputs) {
   EXPECT_THAT(info->outputs, ElementsAre(0, 1, 3));
   EXPECT_EQ(line_->settings().baud, 250'000u);
 
-  const Classification max{WidgetKind::kDmxKingUltra, Confidence::kNeedsProbe};
+  const Classification max{.kind = WidgetKind::kDmxKingUltra,
+                           .confidence = Confidence::kNeedsProbe};
   EXPECT_EQ(ShapeAfterProbe(max, info),
             (DeviceShape{WidgetKind::kDmxKingUltra, {0, 1, 3}}));
   EXPECT_EQ(ShapeAfterProbe(max, std::nullopt),
@@ -67,14 +68,16 @@ TEST_F(ProbeTest, AnUltraDmxProIsDmxKingDevice2WithTwoOutputs) {
   AnswerAsDmxKing(0x0002);
   const std::optional<DmxKingInfo> info = ProbeDmxKing(port_);
   ASSERT_TRUE(info.has_value());
-  const Classification pro{WidgetKind::kEnttecPro, Confidence::kNeedsProbe};
+  const Classification pro{.kind = WidgetKind::kEnttecPro,
+                           .confidence = Confidence::kNeedsProbe};
   EXPECT_EQ(ShapeAfterProbe(pro, info),
             (DeviceShape{WidgetKind::kDmxKingUltra, {0, 1}}));
 }
 
 TEST_F(ProbeTest, OtherDmxKingDevicesAndSilentOnesAreEnttecPros) {
   AnswerAsDmxKing(0x0003);  // ultraDMX Micro
-  const Classification pro{WidgetKind::kEnttecPro, Confidence::kNeedsProbe};
+  const Classification pro{.kind = WidgetKind::kEnttecPro,
+                           .confidence = Confidence::kNeedsProbe};
   EXPECT_EQ(ShapeAfterProbe(pro, ProbeDmxKing(port_)),
             (DeviceShape{WidgetKind::kEnttecPro, {0}}));
 

@@ -25,7 +25,7 @@ std::optional<Classification> Of(UsbId id, std::string product = "") {
 }
 
 constexpr Classification Identified(WidgetKind kind) {
-  return {kind, Confidence::kIdentified};
+  return {.kind = kind, .confidence = Confidence::kIdentified};
 }
 
 TEST(ClassifyTest, ProductNames) {
@@ -75,8 +75,9 @@ TEST(ClassifyTest, TheOperatorsKindBeatsEveryRule) {
       Identified(WidgetKind::kOpenDmx));
   EXPECT_EQ(Classify(Device({0x1A86, 0x7523}, "", "mine"), overrides),
             Identified(WidgetKind::kOpenDmx));
-  const std::optional<Classification> other =
-      Classify(Device({0x0403, 0x6001}, "DMX USB PRO", "other"), overrides);
+  const std::optional<Classification> other = Classify(
+      Device({.vendor = 0x0403, .product = 0x6001}, "DMX USB PRO", "other"),
+      overrides);
   if (!other) FAIL() << "not classified";
   EXPECT_EQ(other->kind, WidgetKind::kEnttecPro);
 }
