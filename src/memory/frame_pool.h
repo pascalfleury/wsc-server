@@ -12,7 +12,7 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "src/core/clock.h"
-#include "src/memory/frame.h"
+#include "src/sessions/frame.h"
 
 namespace wsc_server {
 
@@ -40,7 +40,7 @@ struct FramePoolStats {
 // frame; a frame is free when the pool holds the only reference
 // (use_count() == 1). Do not keep weak_ptrs to pooled frames: locking one
 // after release would share a frame that is being reused. Thread-safe.
-class FramePool {
+class FramePool final : public FrameSource {
  public:
   explicit FramePool(const Clock& clock, FramePoolOptions options = {});
 
@@ -56,7 +56,7 @@ class FramePool {
 
   // Acquire() for `bytes.size()`, filled with a copy of `bytes`.
   absl::StatusOr<std::shared_ptr<const Frame>> AcquireCopy(
-      std::span<const uint8_t> bytes);
+      std::span<const uint8_t> bytes) override;
 
   // Frees free frames idle for longer than slot_idle_timeout. Call about once
   // a second.
@@ -65,13 +65,14 @@ class FramePool {
   FramePoolStats stats() const;
 
  private:
-  // Time since `frame` was last acquired.
-  static absl::Duration FrameAge(const Frame& frame, absl::Time now) {
-    return now - frame.last_acquired_;
-  }
-  // Bytes left unused when `frame` holds `size` bytes; needs capacity >= size.
-  static size_t FrameWaste(const Frame& frame, size_t size) {
-    return frame.capacity_ - size;
+  struct Slot {
+    std::shared_ptr<Frame> frame;
+    absl::Time last_acquired;
+  };
+
+  // Bytes left unused when `slot` holds `size` bytes; needs capacity >= size.
+  static size_t Waste(const Slot& slot, size_t size) {
+    return slot.frame->capacity() - size;
   }
 
   // Drops free frames until `size` more bytes fit under max_pool_bytes.
@@ -82,7 +83,7 @@ class FramePool {
 
   mutable absl::Mutex mutex_;
   // Recently acquired frames at the back; idle ones gather at the front.
-  std::vector<std::shared_ptr<Frame>> frames_ ABSL_GUARDED_BY(mutex_);
+  std::vector<Slot> slots_ ABSL_GUARDED_BY(mutex_);
   FramePoolStats stats_ ABSL_GUARDED_BY(mutex_);
 };
 

@@ -12,8 +12,8 @@
 #include "absl/synchronization/mutex.h"
 #include "rtc/rtc.h"
 #include "src/core/clock.h"
-#include "src/memory/frame_pool.h"
 #include "src/platform/asio.h"
+#include "src/sessions/frame.h"
 #include "src/sessions/packet_handler.h"
 #include "src/sessions/rtc_transports.h"
 #include "src/sessions/session_host.h"
@@ -36,12 +36,12 @@ class WsServer {
 
   static absl::StatusOr<std::unique_ptr<WsServer>> Create(
       const Options& options, const asio::any_io_executor& executor,
-      PacketHandlerFactory handlers, FramePool& pool, const Clock& clock);
+      PacketHandlerFactory handlers, FrameSource& frames, const Clock& clock);
 
   // Stops accepting, deletes every socket, peer connection and channel, and
   // waits for scheduled reaps. The executor must still be running. Posted
-  // session work may still run afterwards; the pool and clock must outlive
-  // it, and so must what the handlers use.
+  // session work may still run afterwards; the frame source and clock must
+  // outlive it, and so must what the handlers use.
   ~WsServer();
 
   WsServer(const WsServer&) = delete;
@@ -71,10 +71,10 @@ class WsServer {
   };
 
   WsServer(asio::any_io_executor executor, PacketHandlerFactory handlers,
-           FramePool& pool, const Clock& clock)
+           FrameSource& frames, const Clock& clock)
       : executor_(std::move(executor)),
         handlers_(std::move(handlers)),
-        pool_(pool),
+        frames_(frames),
         clock_(clock) {}
 
   // libdatachannel callbacks; `ptr` is the WsServer.
@@ -93,7 +93,8 @@ class WsServer {
   void HandleBinary(int ws, const char* data, int size);
   void HandleSignalling(int ws, std::string_view text);
   void StartPeer(int ws, const std::string& sdp);
-  // Copies a received message into a pooled Frame and hands it to `host`.
+  // Copies a received message into a Frame from the frame source and hands it
+  // to `host`.
   void Deliver(SessionHost& host, const char* data, int size);
   int SignallingSocketOf(int pc) const;
 
@@ -110,7 +111,7 @@ class WsServer {
 
   asio::any_io_executor executor_;
   const PacketHandlerFactory handlers_;
-  FramePool& pool_;
+  FrameSource& frames_;
   const Clock& clock_;
   int server_ = -1;
 

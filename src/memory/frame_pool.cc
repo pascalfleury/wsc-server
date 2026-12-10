@@ -36,35 +36,36 @@ absl::StatusOr<std::shared_ptr<Frame>> FramePool::Acquire(size_t size) {
   absl::MutexLock lock(mutex_);
 
   // Most recently acquired first, so surplus frames age out at the front.
-  auto reusable = [&](const std::shared_ptr<Frame>& frame) {
-    return frame->capacity_ >= size && IsFree(frame) &&
-           (FrameWaste(*frame, size) <= options_.max_slot_waste ||
-            FrameAge(*frame, now) > options_.slot_idle_timeout);
+  auto reusable = [&](const Slot& slot) {
+    return slot.frame->capacity() >= size && IsFree(slot.frame) &&
+           (Waste(slot, size) <= options_.max_slot_waste ||
+            now - slot.last_acquired > options_.slot_idle_timeout);
   };
   const auto found =
-      std::ranges::find_if(frames_ | std::views::reverse, reusable);
-  if (found != std::ranges::rend(frames_)) {
+      std::ranges::find_if(slots_ | std::views::reverse, reusable);
+  if (found != std::ranges::rend(slots_)) {
     const auto it = std::prev(found.base());
-    if (FrameWaste(**it, size) > options_.max_slot_waste) {
+    if (Waste(*it, size) > options_.max_slot_waste) {
       // Idle and too big: hand it out one last time, unpooled, so it is freed
       // after this use instead of staying young by being reused.
-      std::shared_ptr<Frame> last_use = std::move(*it);
-      frames_.erase(it);
-      last_use->size_ = 0;
+      std::shared_ptr<Frame> last_use = std::move(it->frame);
+      slots_.erase(it);
+      last_use->set_size(0);
       return last_use;
     }
-    std::rotate(it, it + 1, frames_.end());  // to the back, no allocation
+    std::rotate(it, it + 1, slots_.end());  // to the back, no allocation
   } else {
     if (!MakeRoom(size)) {
       return absl::ResourceExhaustedError("frame pool memory cap reached");
     }
     ++stats_.allocations;
-    frames_.push_back(std::make_shared<Frame>(size));
+    slots_.push_back(
+        {.frame = std::make_shared<Frame>(size), .last_acquired = now});
   }
-  Frame& frame = *frames_.back();
-  frame.last_acquired_ = now;
-  frame.size_ = 0;
-  return frames_.back();
+  Slot& slot = slots_.back();
+  slot.last_acquired = now;
+  slot.frame->set_size(0);
+  return slot.frame;
 }
 
 absl::StatusOr<std::shared_ptr<const Frame>> FramePool::AcquireCopy(
@@ -79,20 +80,21 @@ absl::StatusOr<std::shared_ptr<const Frame>> FramePool::AcquireCopy(
 void FramePool::Sweep() {
   const absl::Time now = clock_.Now();
   absl::MutexLock lock(mutex_);
-  stats_.idle_evictions += std::erase_if(frames_, [&](const auto& frame) {
-    return FrameAge(*frame, now) > options_.slot_idle_timeout && IsFree(frame);
+  stats_.idle_evictions += std::erase_if(slots_, [&](const Slot& slot) {
+    return now - slot.last_acquired > options_.slot_idle_timeout &&
+           IsFree(slot.frame);
   });
 }
 
 bool FramePool::MakeRoom(size_t size) {
   size_t total = 0;
-  for (const auto& frame : frames_) total += frame->capacity_;
+  for (const Slot& slot : slots_) total += slot.frame->capacity();
   // Drop free frames, least recently acquired first, until `size` fits.
-  for (auto it = frames_.begin();
-       total + size > options_.max_pool_bytes && it != frames_.end();) {
-    if (IsFree(*it)) {
-      total -= (*it)->capacity_;
-      it = frames_.erase(it);
+  for (auto it = slots_.begin();
+       total + size > options_.max_pool_bytes && it != slots_.end();) {
+    if (IsFree(it->frame)) {
+      total -= it->frame->capacity();
+      it = slots_.erase(it);
       ++stats_.cap_evictions;
     } else {
       ++it;
@@ -104,8 +106,9 @@ bool FramePool::MakeRoom(size_t size) {
 FramePoolStats FramePool::stats() const {
   absl::MutexLock lock(mutex_);
   FramePoolStats stats = stats_;
-  for (const auto& frame : frames_) {
-    (IsFree(frame) ? stats.bytes_free : stats.bytes_in_use) += frame->capacity_;
+  for (const Slot& slot : slots_) {
+    (IsFree(slot.frame) ? stats.bytes_free : stats.bytes_in_use) +=
+        slot.frame->capacity();
   }
   return stats;
 }

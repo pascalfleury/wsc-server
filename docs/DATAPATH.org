@@ -3,10 +3,10 @@
 
 * Frame memory (=src/memory/=)
 ** Frame
-Immutable after being filled (decode or encode). Shared read-only as =std::shared_ptr<const Frame>=.
+A byte buffer (=src/sessions/frame.h=), immutable after being filled (decode or encode). Shared read-only as =std::shared_ptr<const Frame>=. The sessions get theirs from a =FrameSource=; in this server that is the =FramePool=.
 
 ** FramePool (D-26)
-The pool keeps a =std::vector<std::shared_ptr<Frame>>=, starts empty and grows to fit the traffic it sees. A frame owns its buffer (=std::unique_ptr<uint8_t[]>=) and records when it was last acquired. A frame is free when the pool holds the only reference (=use_count() == 1=, followed by an acquire fence).
+The pool keeps a vector of slots, each a =std::shared_ptr<Frame>= and the time it was last acquired; it starts empty and grows to fit the traffic it sees. A frame owns its buffer (=std::unique_ptr<uint8_t[]>=). A frame is free when the pool holds the only reference (=use_count() == 1=, followed by an acquire fence).
 
 - *Acquire(n bytes):* scan from the back (most recently acquired first) for a free frame with capacity >= n that either wastes at most =max_slot_waste= (default 1 KiB) or has been idle for longer than =slot_idle_timeout=. If found, it moves to the back of the vector (=std::rotate=, no allocation); a frame picked only because it is idle (its waste is over the limit) is instead handed out one last time and removed from the vector, so it is freed after this use. Otherwise a new frame of size n is allocated (=std::make_shared=) and appended. A small request never pins a recently used big frame.
 - *Release:* nothing to do; the frame becomes free when its last user drops it.

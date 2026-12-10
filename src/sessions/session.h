@@ -10,7 +10,7 @@
 #include "absl/time/time.h"
 #include "libwsc/packet.h"
 #include "src/core/clock.h"
-#include "src/memory/frame.h"
+#include "src/sessions/frame.h"
 #include "src/sessions/packet_handler.h"
 
 namespace wsc_server {
@@ -40,7 +40,7 @@ class Session {
           const Clock& clock);
 
   // Handles one received message already placed in a Frame (the transport
-  // fills it on its own thread; FramePool is thread-safe). Packets handed to
+  // fills it on its own thread; FrameSource is thread-safe). Packets handed to
   // the handler carry `reply`, where it reports back (OnResult()).
   void OnFrame(std::shared_ptr<const Frame> frame,
                std::weak_ptr<ReplySink> reply);

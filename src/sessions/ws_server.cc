@@ -19,8 +19,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
 #include "rtc/rtc.h"
-#include "src/memory/frame.h"
 #include "src/platform/asio.h"
+#include "src/sessions/frame.h"
 #include "src/sessions/rtc_transports.h"
 #include "src/sessions/session_host.h"
 #include "src/sessions/signalling.h"
@@ -46,7 +46,7 @@ void SendText(int ws, const std::string& text) {
 
 absl::StatusOr<std::unique_ptr<WsServer>> WsServer::Create(
     const Options& options, const asio::any_io_executor& executor,
-    PacketHandlerFactory handlers, FramePool& pool, const Clock& clock) {
+    PacketHandlerFactory handlers, FrameSource& frames, const Clock& clock) {
   static absl::once_flag logger_once;
   absl::call_once(logger_once, [] {
     rtcInitLogger(RTC_LOG_WARNING, LogFromRtc);
@@ -56,7 +56,7 @@ absl::StatusOr<std::unique_ptr<WsServer>> WsServer::Create(
   });
 
   std::unique_ptr<WsServer> server(
-      new WsServer(executor, std::move(handlers), pool, clock));
+      new WsServer(executor, std::move(handlers), frames, clock));
   rtcWsServerConfiguration config{};
   config.port = options.port;
   config.bindAddress =
@@ -354,7 +354,7 @@ void WsServer::OnChannelMessage(int dc, const char* data, int size, void* ptr) {
 }
 
 void WsServer::Deliver(SessionHost& host, const char* data, int size) {
-  absl::StatusOr<std::shared_ptr<const Frame>> frame = pool_.AcquireCopy(
+  absl::StatusOr<std::shared_ptr<const Frame>> frame = frames_.AcquireCopy(
       {reinterpret_cast<const uint8_t*>(data), static_cast<size_t>(size)});
   if (!frame.ok()) {
     // shortcut: dropped and logged; DATAPATH.org wants STATE_ERROR for events

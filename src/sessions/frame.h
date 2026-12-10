@@ -1,12 +1,12 @@
-#ifndef WSC_SERVER_SRC_MEMORY_FRAME_H_
-#define WSC_SERVER_SRC_MEMORY_FRAME_H_
+#ifndef WSC_SERVER_SRC_SESSIONS_FRAME_H_
+#define WSC_SERVER_SRC_SESSIONS_FRAME_H_
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 
-#include "absl/time/time.h"
+#include "absl/status/statusor.h"
 
 namespace wsc_server {
 
@@ -32,14 +32,22 @@ class Frame {
   void set_size(size_t size) { size_ = size < capacity_ ? size : capacity_; }
 
  private:
-  friend class FramePool;
-
   std::unique_ptr<uint8_t[]> buffer_;  // NOLINT(modernize-avoid-c-arrays)
   size_t capacity_;
   size_t size_ = 0;
-  absl::Time last_acquired_ = absl::InfinitePast();  // set by FramePool
+};
+
+// Where the sessions get the Frame for each received message, so the
+// application chooses how buffers are allocated and reused. Thread-safe:
+// transports call it on their own threads.
+class FrameSource {
+ public:
+  virtual ~FrameSource() = default;
+  // A Frame holding a copy of `bytes`. On an error the message is dropped.
+  virtual absl::StatusOr<std::shared_ptr<const Frame>> AcquireCopy(
+      std::span<const uint8_t> bytes) = 0;
 };
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_SRC_MEMORY_FRAME_H_
+#endif  // WSC_SERVER_SRC_SESSIONS_FRAME_H_

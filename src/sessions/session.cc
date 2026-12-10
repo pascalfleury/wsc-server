@@ -15,7 +15,7 @@
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
 #include "libwsc/wsc_constants.h"
-#include "src/memory/frame.h"
+#include "src/sessions/frame.h"
 #include "src/sessions/packet_handler.h"
 
 namespace wsc_server {

@@ -7,8 +7,8 @@
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
 #include "src/core/clock.h"
-#include "src/memory/frame.h"
 #include "src/platform/asio.h"
+#include "src/sessions/frame.h"
 #include "src/sessions/packet_handler.h"
 #include "src/sessions/session.h"
 

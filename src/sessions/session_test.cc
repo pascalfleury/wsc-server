@@ -15,10 +15,10 @@
 #include "libwsc/packet.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
-#include "src/memory/frame_pool.h"
 #include "testing/fake_clock.h"
 #include "testing/fake_packet_handler.h"
 #include "testing/fake_reply_sink.h"
+#include "testing/heap_frame_source.h"
 #include "testing/packets.h"
 
 namespace wsc_server {
@@ -37,10 +37,10 @@ class FakeTransport final : public SessionTransport {
 
 class SessionTest : public testing::Test {
  protected:
-  // Hands `bytes` to the session in a pooled Frame, as the transports do.
+  // Hands `bytes` to the session in a Frame of its own, as the transports do.
   void Receive(std::span<const uint8_t> bytes,
                std::weak_ptr<ReplySink> reply = {}) {
-    session_.OnFrame(pool_.AcquireCopy(bytes).value(), std::move(reply));
+    session_.OnFrame(frames_.AcquireCopy(bytes).value(), std::move(reply));
   }
 
   // The n-th packet the session sent, decoded.
@@ -52,7 +52,7 @@ class SessionTest : public testing::Test {
   FakeClock clock_;
   FakeTransport transport_;
   PacketHandlerLog handled_;
-  FramePool pool_{clock_};
+  HeapFrameSource frames_;
   Session session_{transport_, std::make_unique<FakePacketHandler>(handled_),
                    clock_};
 };
@@ -67,12 +67,12 @@ TEST_F(SessionTest, AnswersKeepaliveWithSuccess) {
   EXPECT_EQ(reply.header.id, 1u);  // the session's own sequence
 }
 
-TEST_F(SessionTest, HandsPacketsOverInPooledFrames) {
+TEST_F(SessionTest, HandsPacketsOverInTheirOwnFrames) {
   Receive(Channels(3, wsc::Protocol::kSacn));
   ASSERT_EQ(handled_.packets.size(), 1u);
   const ReceivedPacket& message = handled_.packets[0];
   EXPECT_EQ(message.packet.header.id, 3u);
-  // The views point into the pooled frame, not into the transport's buffer.
+  // The views point into the frame, not into the transport's buffer.
   const auto& channels = std::get<wsc::StreamChannels>(message.packet.body);
   const std::span<const uint8_t> frame = message.frame->bytes();
   EXPECT_GE(channels.values.data(), frame.data());

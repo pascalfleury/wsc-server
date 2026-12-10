@@ -5,7 +5,7 @@
 
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
-#include "src/memory/frame.h"
+#include "src/sessions/frame.h"
 #include "src/sessions/packet_handler.h"
 #include "src/shaping/source_id.h"
 

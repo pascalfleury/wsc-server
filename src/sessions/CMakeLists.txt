@@ -1,8 +1,8 @@
 # The hooks between the sessions and the application (docs/CODEC.org,
 # Sessions): no I/O, so the policy modules may implement them.
-add_library(wsc_session_api INTERFACE packet_handler.h)
-target_link_libraries(wsc_session_api INTERFACE wsc_codec wsc_memory
-  absl::any_invocable absl::status)
+add_library(wsc_session_api INTERFACE frame.h packet_handler.h)
+target_link_libraries(wsc_session_api INTERFACE wsc_codec
+  absl::any_invocable absl::status absl::statusor)
 
 # WSC sessions and their transports (docs/CODEC.org, Sessions).
 add_library(wsc_sessions
@@ -11,7 +11,7 @@ add_library(wsc_sessions
 wsc_target_defaults(wsc_sessions)
 target_compile_definitions(wsc_sessions PRIVATE JSON_NOEXCEPTION)
 target_link_libraries(wsc_sessions PUBLIC
-  wsc_asio wsc_codec wsc_core wsc_memory wsc_session_api absl::flat_hash_map
+  wsc_asio wsc_codec wsc_core wsc_session_api absl::flat_hash_map
   absl::status absl::statusor absl::synchronization absl::time
   LibDataChannel::LibDataChannel
   PRIVATE nlohmann_json::nlohmann_json absl::base absl::log absl::strings)

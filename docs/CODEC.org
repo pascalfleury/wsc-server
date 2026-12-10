@@ -82,17 +82,18 @@ WSC 1.1.0 defines only =STATE_QUERY= type =KEEPALIVE (0x00)=, with no way to dis
 * Sessions
 ** Scope
 A =Session= is one connected WSC peer: one plain WebSocket, or one WebRTC peer connection with all its WSC data channels (D-31). It:
-- receives bytes, places them into a pooled Frame, decodes, and hands each packet it does not answer itself to its =PacketHandler=;
+- receives bytes, places them into a Frame from the application's =FrameSource=, decodes, and hands each packet it does not answer itself to its =PacketHandler=;
 - sends return-path frames (feedback, STATE_*) to the peer;
 - answers =STATE_QUERY(KEEPALIVE)= and closes after 5000 ms of silence (any message counts; for WebRTC the 5 s count from the first data channel); keeps its own outgoing packet ID counter; sends =STATE_ERROR= / ACK answers to its peer (spec 06). No version negotiation beyond the per-packet major check.
 - drops a return-path packet when the transport's send buffer is above a threshold instead of queuing it (spec 06 send-path behaviour); events that must arrive go through the FIFO shaper first.
 
 ** The application hooks
-The sessions speak the protocol; what a packet does is the application's business. =src/sessions/packet_handler.h= (target =wsc_session_api=, no I/O) holds the hooks between them:
+The sessions speak the protocol; what a packet does is the application's business. =src/sessions/packet_handler.h= and =src/sessions/frame.h= (target =wsc_session_api=, no I/O) hold the hooks between them:
+- =Frame= and =FrameSource=: the byte buffer a received message is copied into, and where the =WsServer= gets it. =FrameSource::AcquireCopy= is thread-safe; on an error the message is dropped.
 - =PacketHandler=: the application side of one session. The =WsServer= gets a =PacketHandlerFactory= and makes one handler per session; the handler is destroyed when the session ends. =OnPacket(ReceivedPacket)= returns OK when it accepted the packet, else a status with its WSC error code, which goes back at once as =STATE_ERROR=.
 - =ReceivedPacket=: the decoded packet, the Frame its views point into, and a =weak_ptr<ReplySink>=.
 - =ReplySink=: where the application reports later what became of an accepted packet; the session answers =STATE_ERROR=, or =STATE_ANSWER= when =ACK= is set.
-In this server, =RoutedSession= (=src/routing/=) is the handler: it takes a =SourceId= from the Router, routes each packet under it, and removes the source when the session ends (F-28).
+In this server, =FramePool= (=src/memory/=) is the frame source, and =RoutedSession= (=src/routing/=) is the handler: it takes a =SourceId= from the Router, routes each packet under it, and removes the source when the session ends (F-28).
 
 ** Transports
 Both share the =/ws= endpoint: a WebSocket that sends JSON text is a signalling channel, one that sends binary frames is a plain WebSocket WSC session.
