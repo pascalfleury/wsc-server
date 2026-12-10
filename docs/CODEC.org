@@ -88,9 +88,10 @@ A =Session= is one connected WSC peer: one plain WebSocket, or one WebRTC peer c
 - drops a return-path packet when the transport's send buffer is above a threshold instead of queuing it (spec 06 send-path behaviour); events that must arrive go through the FIFO shaper first.
 
 ** The application hooks
-The sessions speak the protocol; what a packet does is the application's business. =src/sessions/packet_handler.h= and =src/sessions/frame.h= (target =wsc_session_api=, no I/O) hold the hooks between them:
+The sessions speak the protocol; what a packet does is the application's business. =src/sessions/packet_handler.h=, =src/sessions/frame.h= and =src/sessions/clock.h= (target =wsc_session_api=, no I/O) hold the hooks between them:
 - =Frame= and =FrameSource=: the byte buffer a received message is copied into, and where the =WsServer= gets it. =FrameSource::AcquireCopy= is thread-safe; on an error the message is dropped.
 - =PacketHandler=: the application side of one session. The =WsServer= gets a =PacketHandlerFactory= and makes one handler per session; the handler is destroyed when the session ends. =OnPacket(ReceivedPacket)= returns OK when it accepted the packet, else a status with its WSC error code, which goes back at once as =STATE_ERROR=.
+- =Clock=: the time source for session timeouts. The application passes one, so tests can control time; =SystemClock= is monotonic.
 - =ReceivedPacket=: the decoded packet, the Frame its views point into, and a =weak_ptr<ReplySink>=.
 - =ReplySink=: where the application reports later what became of an accepted packet; the session answers =STATE_ERROR=, or =STATE_ANSWER= when =ACK= is set.
 In this server, =FramePool= (=src/memory/=) is the frame source, and =RoutedSession= (=src/routing/=) is the handler: it takes a =SourceId= from the Router, routes each packet under it, and removes the source when the session ends (F-28).

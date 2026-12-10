@@ -22,10 +22,10 @@
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "rtc/rtc.h"
-#include "src/core/clock.h"
 #include "src/memory/frame_pool.h"
 #include "src/platform/asio.h"
 #include "src/routing/router.h"
+#include "src/sessions/clock.h"
 #include "testing/packets.h"
 #include "tests/ws_harness.h"
 

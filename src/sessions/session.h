@@ -9,7 +9,7 @@
 #include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "libwsc/packet.h"
-#include "src/core/clock.h"
+#include "src/sessions/clock.h"
 #include "src/sessions/frame.h"
 #include "src/sessions/packet_handler.h"
 

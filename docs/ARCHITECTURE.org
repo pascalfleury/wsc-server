@@ -152,7 +152,7 @@ The classes that exist in the code, along the forward path.
 
 Supporting pieces:
 - =App= (=src/core/app.h=): owns the server ID (=LoadOrCreateServerId=, =core/identity.h=); =Run()= builds the =io_context= and its threads, the =FramePool= with its one-second sweep, the =Router= with the =SacnAdapter= (CID =SacnCid(server ID, "default")=), the =SacnInput= when =--sacn_input= routes are given, and the =WsServer=, and runs until its =std::stop_token= is set; =RunInForeground= (=src/platform/foreground.h=) sets it on SIGINT / SIGTERM.
-- =Clock= (=src/core/clock.h=): injected wherever time matters (=FramePool=, =SacnAdapter=); =FakeClock= in =testing/= for tests.
+- =Clock= (=src/sessions/clock.h=, part of the session hooks so the sessions need nothing from =core=): injected wherever time matters (sessions, =FramePool=, =SacnAdapter=); =FakeClock= in =testing/= for tests.
 - =EventQueue= and =ShapingFor= (=src/shaping/=): the FIFO and the delivery-model policy table, used by event adapters once they exist.
 
 * Concurrency model
@@ -170,7 +170,7 @@ src/
 ├── routing/            router (forward, stateless)
 ├── shaping/            universe_merge (arbiter), universe_stream, stream_slot, event_queue
 ├── feedback/           feedback_router, feedback_routes
-├── sessions/           session.h, websocket, webrtc
+├── sessions/           session.h, websocket, webrtc; hooks: clock, frame, packet_handler
 ├── e131/               E1.31 codec, shared by the sACN output and input
 ├── translators/        sacn/ (input, receiver, sacn_to_wsc), midi_to_wsc, osc_to_wsc, rdm_to_wsc
 ├── outputs/            output_adapter.h, registry, artnet/, sacn/, dmx512/, midi/, osc/, rdm/

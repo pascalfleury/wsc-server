@@ -2,7 +2,7 @@
 #define WSC_SERVER_TESTING_FAKE_CLOCK_H_
 
 #include "absl/time/time.h"
-#include "src/core/clock.h"
+#include "src/sessions/clock.h"
 
 namespace wsc_server {
 

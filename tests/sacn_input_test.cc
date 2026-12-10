@@ -17,7 +17,6 @@
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "src/core/clock.h"
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/memory/frame_pool.h"
@@ -26,6 +25,7 @@
 #include "src/outputs/udp_sender.h"
 #include "src/platform/asio.h"
 #include "src/routing/router.h"
+#include "src/sessions/clock.h"
 #include "src/translators/sacn/sacn_to_wsc.h"
 
 namespace wsc_server {

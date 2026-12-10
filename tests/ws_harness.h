@@ -13,11 +13,11 @@
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
 #include "libwsc/types.h"
-#include "src/core/clock.h"
 #include "src/memory/frame_pool.h"
 #include "src/platform/asio.h"
 #include "src/routing/routed_session.h"
 #include "src/routing/router.h"
+#include "src/sessions/clock.h"
 #include "src/sessions/ws_server.h"
 #include "testing/fake_output_adapter.h"
 

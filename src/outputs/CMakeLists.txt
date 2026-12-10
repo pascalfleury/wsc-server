@@ -6,7 +6,7 @@ add_library(wsc_outputs
   sacn/sacn_streams.cc sacn/sacn_streams.h)
 wsc_target_defaults(wsc_outputs)
 target_link_libraries(wsc_outputs PUBLIC
-  wsc_asio wsc_codec wsc_core wsc_e131 wsc_routing wsc_shaping
+  wsc_asio wsc_codec wsc_core wsc_e131 wsc_routing wsc_session_api wsc_shaping
   wsc_usb_dmx_api
   absl::flat_hash_map
   absl::status absl::statusor absl::time

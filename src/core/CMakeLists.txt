@@ -1,6 +1,6 @@
 # Low-level value types and services with no I/O module dependencies.
 add_library(wsc_core
-  clock.h identity.cc identity.h uuid.cc uuid.h)
+  identity.cc identity.h uuid.cc uuid.h)
 wsc_target_defaults(wsc_core)
 target_link_libraries(wsc_core PUBLIC
   absl::random_bit_gen_ref absl::random_random absl::status absl::statusor
@@ -19,7 +19,6 @@ target_link_libraries(wsc_app PUBLIC wsc_core wsc_shaping wsc_translators
   absl::log absl::memory absl::random_random absl::synchronization
   absl::time)
 
-wsc_add_test(clock_test wsc_core)
 wsc_add_test(uuid_test wsc_core)
 wsc_add_test(identity_test wsc_core)
 wsc_add_test(app_test wsc_app)

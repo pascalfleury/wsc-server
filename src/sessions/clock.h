@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_SRC_CORE_CLOCK_H_
-#define WSC_SERVER_SRC_CORE_CLOCK_H_
+#ifndef WSC_SERVER_SRC_SESSIONS_CLOCK_H_
+#define WSC_SERVER_SRC_SESSIONS_CLOCK_H_
 
 #include <chrono>
 
@@ -29,4 +29,4 @@ class SystemClock final : public Clock {
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_SRC_CORE_CLOCK_H_
+#endif  // WSC_SERVER_SRC_SESSIONS_CLOCK_H_
