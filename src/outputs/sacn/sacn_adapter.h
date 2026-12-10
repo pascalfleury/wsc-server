@@ -6,13 +6,13 @@
 
 #include "absl/time/time.h"
 #include "libwsc/types.h"
+#include "libwsc_server/asio.h"
+#include "libwsc_server/clock.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/sacn/sacn_streams.h"
-#include "src/platform/asio.h"
 #include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
-#include "src/sessions/clock.h"
 #include "src/shaping/policy.h"
 
 namespace wsc_server {

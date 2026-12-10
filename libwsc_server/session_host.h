@@ -1,16 +1,16 @@
-#ifndef WSC_SERVER_SRC_SESSIONS_SESSION_HOST_H_
-#define WSC_SERVER_SRC_SESSIONS_SESSION_HOST_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_SESSION_HOST_H_
+#define WSC_SERVER_LIBWSC_SERVER_SESSION_HOST_H_
 
 #include <atomic>
 #include <memory>
 
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
-#include "src/platform/asio.h"
-#include "src/sessions/clock.h"
-#include "src/sessions/frame.h"
-#include "src/sessions/packet_handler.h"
-#include "src/sessions/session.h"
+#include "libwsc_server/asio.h"
+#include "libwsc_server/clock.h"
+#include "libwsc_server/frame.h"
+#include "libwsc_server/packet_handler.h"
+#include "libwsc_server/session.h"
 
 namespace wsc_server {
 
@@ -46,4 +46,4 @@ class SessionHost final : public ReplySink,
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_SRC_SESSIONS_SESSION_HOST_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_SESSION_HOST_H_

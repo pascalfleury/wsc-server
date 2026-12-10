@@ -40,7 +40,7 @@ See [[file:FUNCTIONAL.org][FUNCTIONAL.org]] for what it does, this file for how 
 | Router            | =src/routing/=     | Forward routing from Transport Descriptor to output stream                                                        | [[file:DATAPATH.org][DATAPATH.org]] |
 | RateShaper        | =src/shaping/=     | Arbitration and source loss per stream; min/max rate, double-buffered slots, FIFO, transactions by delivery model | [[file:DATAPATH.org][DATAPATH.org]] |
 | Feedback          | =src/feedback/=    | Feedback routes, return routing to sessions                                                                       | [[file:DATAPATH.org][DATAPATH.org]] |
-| Sessions          | =src/sessions/=    | WSC transports (WebSocket, WebRTC), session lifecycle                                                             | [[file:CODEC.org][CODEC.org]]    |
+| Sessions          | =libwsc_server/=   | WSC transports (WebSocket, WebRTC), session lifecycle                                                             | [[file:CODEC.org][CODEC.org]]    |
 | Output adapters   | =src/outputs/=     | Forward sinks: Art-Net, sACN, MIDI, OSC; RDM module (both ways)                                                   | [[file:ADAPTERS.org][ADAPTERS.org]] |
 | USB DMX           | =src/usb_dmx/=     | USB DMX interfaces: hot-plug scan, widget detection, device table, port drivers; the only package with USB/serial hardware code | [[file:USB_DMX.org][USB_DMX.org]] |
 | Input translators | =src/translators/= | Other protocol -> WSC frames (sACN in, MIDI/OSC feedback)                                                         | [[file:ADAPTERS.org][ADAPTERS.org]] |
@@ -86,12 +86,12 @@ The classes that exist in the code, along the forward path.
             ▼
  ┌───────────────────────┐   SessionHost: the Session on its own strand,
  │ SessionHost           │   1 s timeout check; owns the transport:
- │ src/sessions/         │   WebSocketTransport or PeerTransport
+ │ libwsc_server/        │   WebSocketTransport or PeerTransport
  └──────────┬────────────┘   (reply on WSC!DC:<type>, else last channel)
             ▼
  ┌───────────────────────┐   «interface» SessionTransport: Send(), Close()
  │ Session               │   answers KEEPALIVE itself; STATE_ERROR with the
- │ src/sessions/         │   offending id; handler result -> STATE_ERROR, or
+ │ libwsc_server/        │   offending id; handler result -> STATE_ERROR, or
  └──────────┬────────────┘   STATE_ANSWER on ACK; closes after 5 s of silence
             │ frame bytes
             ▼
@@ -103,7 +103,7 @@ The classes that exist in the code, along the forward path.
             │ ReceivedPacket = { shared_ptr<const Frame>, wsc::Packet,
             │                    weak_ptr<ReplySink> (the SessionHost) }
             ▼
- ┌───────────────────────┐   «interface» PacketHandler (src/sessions/
+ ┌───────────────────────┐   «interface» PacketHandler (libwsc_server/
  │ RoutedSession         │   packet_handler.h): one per session, from the
  │ src/routing/          │   WsServer's factory; adds the session's SourceId;
  └──────────┬────────────┘   its destructor removes the source (F-28)
@@ -152,7 +152,7 @@ The classes that exist in the code, along the forward path.
 
 Supporting pieces:
 - =App= (=src/core/app.h=): owns the server ID (=LoadOrCreateServerId=, =core/identity.h=); =Run()= builds the =io_context= and its threads, the =FramePool= with its one-second sweep, the =Router= with the =SacnAdapter= (CID =SacnCid(server ID, "default")=), the =SacnInput= when =--sacn_input= routes are given, and the =WsServer=, and runs until its =std::stop_token= is set; =RunInForeground= (=src/platform/foreground.h=) sets it on SIGINT / SIGTERM.
-- =Clock= (=src/sessions/clock.h=, part of the session hooks so the sessions need nothing from =core=): injected wherever time matters (sessions, =FramePool=, =SacnAdapter=); =FakeClock= in =testing/= for tests.
+- =Clock= (=libwsc_server/clock.h=, one of the session hooks): injected wherever time matters (sessions, =FramePool=, =SacnAdapter=); =FakeClock= in =testing/= for tests.
 - =EventQueue= and =ShapingFor= (=src/shaping/=): the FIFO and the delivery-model policy table, used by event adapters once they exist.
 
 * Concurrency model
@@ -164,13 +164,14 @@ Supporting pieces:
 * Repository layout
 #+begin_example
 libwsc/                 codec (static lib, no I/O); testing/: encoded packets for tests
+libwsc_server/          sessions, WebSocket and WebRTC transports, asio.h; hooks: clock, frame,
+                        packet_handler
 src/
 ├── core/               app, identity, config_store, enums
 ├── memory/             frame_pool
 ├── routing/            router (forward, stateless)
 ├── shaping/            universe_merge (arbiter), universe_stream, stream_slot, event_queue
 ├── feedback/           feedback_router, feedback_routes
-├── sessions/           session.h, websocket, webrtc; hooks: clock, frame, packet_handler
 ├── e131/               E1.31 codec, shared by the sACN output and input
 ├── translators/        sacn/ (input, receiver, sacn_to_wsc), midi_to_wsc, osc_to_wsc, rdm_to_wsc
 ├── outputs/            output_adapter.h, registry, artnet/, sacn/, dmx512/, midi/, osc/, rdm/

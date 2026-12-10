@@ -21,13 +21,13 @@
 #include "libwsc/testing/packets.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
+#include "libwsc_server/asio.h"
+#include "libwsc_server/clock.h"
+#include "libwsc_server/ws_server.h"
 #include "nlohmann/json.hpp"
 #include "rtc/rtc.h"
 #include "src/memory/frame_pool.h"
-#include "src/platform/asio.h"
 #include "src/routing/router.h"
-#include "src/sessions/clock.h"
-#include "src/sessions/ws_server.h"
 #include "tests/ws_harness.h"
 
 namespace wsc_server {

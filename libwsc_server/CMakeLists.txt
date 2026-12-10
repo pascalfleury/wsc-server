@@ -1,3 +1,19 @@
+# WSC server library: sessions and their transports on top of the codec
+# (docs/CODEC.org, Sessions). Depends on libwsc, Abseil, Asio and
+# libdatachannel, nothing else in this repository.
+
+# Asio without exceptions; include it only through libwsc_server/asio.h.
+add_library(wsc_asio INTERFACE asio.h)
+target_link_libraries(wsc_asio INTERFACE asio::asio absl::any_invocable
+  absl::log absl::time)
+target_compile_definitions(wsc_asio INTERFACE
+  ASIO_STANDALONE ASIO_NO_EXCEPTIONS ASIO_NO_TYPEID
+  ASIO_DISABLE_STD_SOURCE_LOCATION ASIO_DISABLE_STD_EXPERIMENTAL_SOURCE_LOCATION)
+if(WIN32)
+  # Target Windows 10; Asio otherwise assumes Windows 7 and says so.
+  target_compile_definitions(wsc_asio INTERFACE _WIN32_WINNT=0x0A00)
+endif()
+
 # The hooks between the sessions and the application (docs/CODEC.org,
 # Sessions): no I/O, so the policy modules may implement them.
 add_library(wsc_session_api INTERFACE clock.h frame.h packet_handler.h)
@@ -20,3 +36,4 @@ wsc_add_test(clock_test wsc_session_api)
 wsc_add_test(session_test wsc_sessions wsc_testing)
 wsc_add_test(signalling_test wsc_sessions nlohmann_json::nlohmann_json)
 target_compile_definitions(signalling_test PRIVATE JSON_NOEXCEPTION)
+

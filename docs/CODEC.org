@@ -80,6 +80,8 @@ WSC 1.1.0 defines only =STATE_QUERY= type =KEEPALIVE (0x00)=, with no way to dis
 - [ ] Spec and SDK issues to raise upstream (index ambiguity, wrong length bytes in two examples, =TS= format, RDM/discovery query types, =TARGET= param, version bytes, SDK bugs): see [[file:WSC_UPSTREAM.org][WSC_UPSTREAM.org]].
 
 * Sessions
+The sessions are the server library, =libwsc_server/=: the sessions, their WebSocket and WebRTC transports, and the hooks an application plugs into. It depends on =libwsc=, Abseil, Asio, libdatachannel and nlohmann_json, and on nothing under =src/=.
+
 ** Scope
 A =Session= is one connected WSC peer: one plain WebSocket, or one WebRTC peer connection with all its WSC data channels (D-31). It:
 - receives bytes, places them into a Frame from the application's =FrameSource=, decodes, and hands each packet it does not answer itself to its =PacketHandler=;
@@ -88,7 +90,7 @@ A =Session= is one connected WSC peer: one plain WebSocket, or one WebRTC peer c
 - drops a return-path packet when the transport's send buffer is above a threshold instead of queuing it (spec 06 send-path behaviour); events that must arrive go through the FIFO shaper first.
 
 ** The application hooks
-The sessions speak the protocol; what a packet does is the application's business. =src/sessions/packet_handler.h=, =src/sessions/frame.h= and =src/sessions/clock.h= (target =wsc_session_api=, no I/O) hold the hooks between them:
+The sessions speak the protocol; what a packet does is the application's business. =libwsc_server/packet_handler.h=, =libwsc_server/frame.h= and =libwsc_server/clock.h= (target =wsc_session_api=, no I/O) hold the hooks between them:
 - =Frame= and =FrameSource=: the byte buffer a received message is copied into, and where the =WsServer= gets it. =FrameSource::AcquireCopy= is thread-safe; on an error the message is dropped.
 - =PacketHandler=: the application side of one session. The =WsServer= gets a =PacketHandlerFactory= and makes one handler per session; the handler is destroyed when the session ends. =OnPacket(ReceivedPacket)= returns OK when it accepted the packet, else a status with its WSC error code, which goes back at once as =STATE_ERROR=.
 - =Clock=: the time source for session timeouts. The application passes one, so tests can control time; =SystemClock= is monotonic.

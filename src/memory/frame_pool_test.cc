@@ -13,7 +13,7 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
-#include "src/sessions/frame.h"
+#include "libwsc_server/frame.h"
 #include "testing/fake_clock.h"
 
 // Counts global allocations for the steady-traffic test (N-01). Not under

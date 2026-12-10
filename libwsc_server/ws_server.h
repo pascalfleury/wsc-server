@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_SRC_SESSIONS_WS_SERVER_H_
-#define WSC_SERVER_SRC_SESSIONS_WS_SERVER_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_WS_SERVER_H_
+#define WSC_SERVER_LIBWSC_SERVER_WS_SERVER_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -10,13 +10,13 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
+#include "libwsc_server/asio.h"
+#include "libwsc_server/clock.h"
+#include "libwsc_server/frame.h"
+#include "libwsc_server/packet_handler.h"
+#include "libwsc_server/rtc_transports.h"
+#include "libwsc_server/session_host.h"
 #include "rtc/rtc.h"
-#include "src/platform/asio.h"
-#include "src/sessions/clock.h"
-#include "src/sessions/frame.h"
-#include "src/sessions/packet_handler.h"
-#include "src/sessions/rtc_transports.h"
-#include "src/sessions/session_host.h"
 
 namespace wsc_server {
 
@@ -125,4 +125,4 @@ class WsServer {
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_SRC_SESSIONS_WS_SERVER_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_WS_SERVER_H_

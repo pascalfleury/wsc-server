@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "absl/status/status.h"
-#include "src/sessions/packet_handler.h"
+#include "libwsc_server/packet_handler.h"
 
 namespace wsc_server {
 

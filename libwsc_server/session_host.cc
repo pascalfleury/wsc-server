@@ -1,10 +1,10 @@
-#include "src/sessions/session_host.h"
+#include "libwsc_server/session_host.h"
 
 #include <memory>
 #include <utility>
 
 #include "absl/time/time.h"
-#include "src/platform/asio.h"
+#include "libwsc_server/asio.h"
 
 namespace wsc_server {
 namespace {

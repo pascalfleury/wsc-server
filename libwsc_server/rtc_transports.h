@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_SRC_SESSIONS_RTC_TRANSPORTS_H_
-#define WSC_SERVER_SRC_SESSIONS_RTC_TRANSPORTS_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_RTC_TRANSPORTS_H_
+#define WSC_SERVER_LIBWSC_SERVER_RTC_TRANSPORTS_H_
 
 #include <cstdint>
 #include <span>
@@ -9,7 +9,7 @@
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/synchronization/mutex.h"
-#include "src/sessions/session.h"
+#include "libwsc_server/session.h"
 
 // SessionTransports over libdatachannel objects (C API ids).
 namespace wsc_server {
@@ -53,4 +53,4 @@ class PeerTransport final : public SessionTransport {
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_SRC_SESSIONS_RTC_TRANSPORTS_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_RTC_TRANSPORTS_H_

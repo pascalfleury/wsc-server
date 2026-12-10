@@ -1,6 +1,6 @@
 // The WebSocket endpoint over loopback, with libdatachannel's client
 // (CODING.org: real sockets only in tests/).
-#include "src/sessions/ws_server.h"
+#include "libwsc_server/ws_server.h"
 
 #include <array>
 #include <cstdint>
@@ -22,11 +22,11 @@
 #include "libwsc/testing/packets.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
+#include "libwsc_server/asio.h"
+#include "libwsc_server/clock.h"
 #include "rtc/rtc.h"
 #include "src/memory/frame_pool.h"
-#include "src/platform/asio.h"
 #include "src/routing/router.h"
-#include "src/sessions/clock.h"
 #include "tests/ws_harness.h"
 
 namespace wsc_server {

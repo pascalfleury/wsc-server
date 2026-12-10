@@ -17,15 +17,15 @@
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "libwsc_server/asio.h"
+#include "libwsc_server/clock.h"
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/memory/frame_pool.h"
 #include "src/outputs/sacn/sacn_adapter.h"
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/outputs/udp_sender.h"
-#include "src/platform/asio.h"
 #include "src/routing/router.h"
-#include "src/sessions/clock.h"
 #include "src/translators/sacn/sacn_to_wsc.h"
 
 namespace wsc_server {

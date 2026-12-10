@@ -18,9 +18,9 @@
 #include "libwsc/packet.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
+#include "libwsc_server/frame.h"
 #include "src/e131/e131.h"
 #include "src/routing/message.h"
-#include "src/sessions/frame.h"
 
 namespace wsc_server {
 namespace {

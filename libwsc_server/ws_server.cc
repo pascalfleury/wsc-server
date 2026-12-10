@@ -1,4 +1,4 @@
-#include "src/sessions/ws_server.h"
+#include "libwsc_server/ws_server.h"
 
 #include <array>
 #include <cstddef>
@@ -18,12 +18,12 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
+#include "libwsc_server/asio.h"
+#include "libwsc_server/frame.h"
+#include "libwsc_server/rtc_transports.h"
+#include "libwsc_server/session_host.h"
+#include "libwsc_server/signalling.h"
 #include "rtc/rtc.h"
-#include "src/platform/asio.h"
-#include "src/sessions/frame.h"
-#include "src/sessions/rtc_transports.h"
-#include "src/sessions/session_host.h"
-#include "src/sessions/signalling.h"
 
 namespace wsc_server {
 namespace {

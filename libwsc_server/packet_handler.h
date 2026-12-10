@@ -1,12 +1,12 @@
-#ifndef WSC_SERVER_SRC_SESSIONS_PACKET_HANDLER_H_
-#define WSC_SERVER_SRC_SESSIONS_PACKET_HANDLER_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_PACKET_HANDLER_H_
+#define WSC_SERVER_LIBWSC_SERVER_PACKET_HANDLER_H_
 
 #include <memory>
 
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
-#include "src/sessions/frame.h"
+#include "libwsc_server/frame.h"
 
 namespace wsc_server {
 
@@ -53,4 +53,4 @@ using PacketHandlerFactory =
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_SRC_SESSIONS_PACKET_HANDLER_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_PACKET_HANDLER_H_

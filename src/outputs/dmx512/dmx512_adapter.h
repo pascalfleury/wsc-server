@@ -9,11 +9,11 @@
 
 #include "absl/status/status.h"
 #include "libwsc/types.h"
-#include "src/platform/asio.h"
+#include "libwsc_server/asio.h"
+#include "libwsc_server/clock.h"
 #include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
-#include "src/sessions/clock.h"
 #include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_stream.h"

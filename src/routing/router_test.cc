@@ -15,9 +15,9 @@
 #include "libwsc/error.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
+#include "libwsc_server/frame.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
-#include "src/sessions/frame.h"
 #include "testing/fake_output_adapter.h"
 
 namespace wsc_server {

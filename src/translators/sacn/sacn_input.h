@@ -9,13 +9,13 @@
 
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/statusor.h"
+#include "libwsc_server/asio.h"
+#include "libwsc_server/clock.h"
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/memory/frame_pool.h"
-#include "src/platform/asio.h"
 #include "src/platform/deadline_timer.h"
 #include "src/routing/router.h"
-#include "src/sessions/clock.h"
 #include "src/translators/sacn/sacn_receiver.h"
 #include "src/translators/sacn/sacn_to_wsc.h"
 

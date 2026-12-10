@@ -12,7 +12,7 @@
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "src/platform/asio.h"
+#include "libwsc_server/asio.h"
 #include "src/usb_dmx/api/device_table.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 #include "src/usb_dmx/usb_dmx_config.h"

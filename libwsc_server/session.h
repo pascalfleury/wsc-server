@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_SRC_SESSIONS_SESSION_H_
-#define WSC_SERVER_SRC_SESSIONS_SESSION_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_SESSION_H_
+#define WSC_SERVER_LIBWSC_SERVER_SESSION_H_
 
 #include <array>
 #include <cstdint>
@@ -9,9 +9,9 @@
 #include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "libwsc/packet.h"
-#include "src/sessions/clock.h"
-#include "src/sessions/frame.h"
-#include "src/sessions/packet_handler.h"
+#include "libwsc_server/clock.h"
+#include "libwsc_server/frame.h"
+#include "libwsc_server/packet_handler.h"
 
 namespace wsc_server {
 
@@ -79,4 +79,4 @@ class Session {
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_SRC_SESSIONS_SESSION_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_SESSION_H_

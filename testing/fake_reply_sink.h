@@ -7,7 +7,7 @@
 
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
-#include "src/sessions/packet_handler.h"
+#include "libwsc_server/packet_handler.h"
 
 namespace wsc_server {
 

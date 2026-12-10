@@ -4,8 +4,8 @@
 #include <utility>
 
 #include "absl/status/status.h"
+#include "libwsc_server/packet_handler.h"
 #include "src/routing/router.h"
-#include "src/sessions/packet_handler.h"
 #include "src/shaping/source_id.h"
 
 namespace wsc_server {

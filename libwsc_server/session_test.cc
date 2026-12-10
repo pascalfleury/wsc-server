@@ -1,4 +1,4 @@
-#include "src/sessions/session.h"
+#include "libwsc_server/session.h"
 
 #include <array>
 #include <cstdint>

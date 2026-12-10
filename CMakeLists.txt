@@ -26,6 +26,7 @@ include(GoogleTest)
 
 add_subdirectory(testing)
 add_subdirectory(libwsc)
+add_subdirectory(libwsc_server)
 add_subdirectory(src)
 add_subdirectory(tests)
 add_subdirectory(tools/usb_dmx_list)

@@ -7,8 +7,8 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "libwsc_server/asio.h"
 #include "src/outputs/datagram_sender.h"
-#include "src/platform/asio.h"
 
 namespace wsc_server {
 

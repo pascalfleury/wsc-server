@@ -85,15 +85,15 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
 - Threading: a class is either confined to one strand (the default, documented in its header) or explicitly thread-safe. It is never "sometimes locked".
 
 * Modules
-- Each directory under =src/= is one CMake library target with its dependencies declared; =libwsc/= depends only on the standard library and Abseil.
+- Each directory under =src/= is one CMake library target with its dependencies declared; =libwsc/= depends only on the standard library and Abseil, and =libwsc_server/= only on =libwsc=, Abseil, Asio, libdatachannel and nlohmann_json.
 - Dependencies point one way, no cycles (D-32):
   #+begin_example
   libwsc, memory, core/enums,             (no project dependencies beyond these)
-  sessions/clock.h, sessions/frame.h, sessions/packet_handler.h
+  libwsc_server hooks: clock.h, frame.h, packet_handler.h
      ^
   shaping, routing, feedback              (policies: no sockets, no OS calls)
      ^
-  sessions, outputs, translators, discovery, api, platform   (I/O)
+  libwsc_server sessions, outputs, translators, discovery, api, platform   (I/O)
      ^
   core/app                                (wires everything; the only place that knows all modules)
   #+end_example

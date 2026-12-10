@@ -27,5 +27,5 @@ done < <(find "$build" -type f -name '*_test' -perm -u+x | sort)
   "${objects[@]}" > "$build/coverage.json"
 
 python3 tools/check_coverage.py "$build/coverage.json" --root . \
-  --min libwsc/=90 --min src/=80 \
+  --min libwsc/=90 --min libwsc_server/=80 --min src/=80 \
   --exclude src/platform/ --exclude src/discovery/

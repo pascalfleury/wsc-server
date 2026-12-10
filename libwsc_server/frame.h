@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_SRC_SESSIONS_FRAME_H_
-#define WSC_SERVER_SRC_SESSIONS_FRAME_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_FRAME_H_
+#define WSC_SERVER_LIBWSC_SERVER_FRAME_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -50,4 +50,4 @@ class FrameSource {
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_SRC_SESSIONS_FRAME_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_FRAME_H_

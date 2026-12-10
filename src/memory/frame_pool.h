@@ -11,8 +11,8 @@
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
-#include "src/sessions/clock.h"
-#include "src/sessions/frame.h"
+#include "libwsc_server/clock.h"
+#include "libwsc_server/frame.h"
 
 namespace wsc_server {
 

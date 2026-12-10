@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_SRC_PLATFORM_ASIO_H_
-#define WSC_SERVER_SRC_PLATFORM_ASIO_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_ASIO_H_
+#define WSC_SERVER_LIBWSC_SERVER_ASIO_H_
 
 // The only way project code includes Asio. Link the `wsc_asio` CMake target,
 // which sets ASIO_NO_EXCEPTIONS; Asio then expects the application to define
@@ -30,4 +30,4 @@ ASIO_INLINE_NAMESPACE_END
 
 #include "asio.hpp"  // NOLINT(build/include_order): needs the definition above
 
-#endif  // WSC_SERVER_SRC_PLATFORM_ASIO_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_ASIO_H_

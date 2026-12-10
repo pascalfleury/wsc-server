@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_SRC_SESSIONS_SIGNALLING_H_
-#define WSC_SERVER_SRC_SESSIONS_SIGNALLING_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_SIGNALLING_H_
+#define WSC_SERVER_LIBWSC_SERVER_SIGNALLING_H_
 
 #include <optional>
 #include <string>
@@ -35,4 +35,4 @@ std::string CandidateJson(std::string_view candidate, std::string_view mid);
 
 }  // namespace wsc_server::signalling
 
-#endif  // WSC_SERVER_SRC_SESSIONS_SIGNALLING_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_SIGNALLING_H_

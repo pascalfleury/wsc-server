@@ -5,8 +5,8 @@
 
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
-#include "src/sessions/frame.h"
-#include "src/sessions/packet_handler.h"
+#include "libwsc_server/frame.h"
+#include "libwsc_server/packet_handler.h"
 #include "src/shaping/source_id.h"
 
 namespace wsc_server {

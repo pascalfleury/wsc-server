@@ -1,4 +1,4 @@
-#include "src/sessions/session.h"
+#include "libwsc_server/session.h"
 
 #include <cstdint>
 #include <memory>
@@ -15,8 +15,8 @@
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
 #include "libwsc/wsc_constants.h"
-#include "src/sessions/frame.h"
-#include "src/sessions/packet_handler.h"
+#include "libwsc_server/frame.h"
+#include "libwsc_server/packet_handler.h"
 
 namespace wsc_server {
 namespace {

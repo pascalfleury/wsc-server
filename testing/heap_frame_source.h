@@ -7,7 +7,7 @@
 #include <span>
 
 #include "absl/status/statusor.h"
-#include "src/sessions/frame.h"
+#include "libwsc_server/frame.h"
 
 namespace wsc_server {
 
