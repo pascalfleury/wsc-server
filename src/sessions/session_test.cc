@@ -13,13 +13,13 @@
 #include "gtest/gtest.h"
 #include "libwsc/error.h"
 #include "libwsc/packet.h"
+#include "libwsc/testing/packets.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "testing/fake_clock.h"
 #include "testing/fake_packet_handler.h"
 #include "testing/fake_reply_sink.h"
 #include "testing/heap_frame_source.h"
-#include "testing/packets.h"
 
 namespace wsc_server {
 namespace {

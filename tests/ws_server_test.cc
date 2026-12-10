@@ -19,6 +19,7 @@
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
 #include "libwsc/packet.h"
+#include "libwsc/testing/packets.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "rtc/rtc.h"
@@ -26,7 +27,6 @@
 #include "src/platform/asio.h"
 #include "src/routing/router.h"
 #include "src/sessions/clock.h"
-#include "testing/packets.h"
 #include "tests/ws_harness.h"
 
 namespace wsc_server {

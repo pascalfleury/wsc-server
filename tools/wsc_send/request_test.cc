@@ -11,9 +11,9 @@
 #include "gtest/gtest.h"
 #include "libwsc/error.h"
 #include "libwsc/packet.h"
+#include "libwsc/testing/packets.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
-#include "testing/packets.h"
 
 namespace wsc_server::wsc_send {
 namespace {

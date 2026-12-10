@@ -13,9 +13,9 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "libwsc/error.h"
+#include "libwsc/testing/packets.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
-#include "testing/packets.h"
 
 namespace wsc {
 namespace {

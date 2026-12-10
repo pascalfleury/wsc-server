@@ -9,11 +9,11 @@
 #include "gtest/gtest.h"
 #include "libwsc/error.h"
 #include "libwsc/packet.h"
+#include "libwsc/testing/packets.h"
 #include "libwsc/types.h"
 #include "src/routing/router.h"
 #include "testing/fake_output_adapter.h"
 #include "testing/fake_reply_sink.h"
-#include "testing/packets.h"
 
 namespace wsc_server {
 namespace {

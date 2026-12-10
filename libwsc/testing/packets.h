@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_TESTING_PACKETS_H_
-#define WSC_SERVER_TESTING_PACKETS_H_
+#ifndef WSC_SERVER_LIBWSC_TESTING_PACKETS_H_
+#define WSC_SERVER_LIBWSC_TESTING_PACKETS_H_
 
 #include <array>
 #include <cstdint>
@@ -56,4 +56,4 @@ inline std::vector<uint8_t> Channels(
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_TESTING_PACKETS_H_
+#endif  // WSC_SERVER_LIBWSC_TESTING_PACKETS_H_
