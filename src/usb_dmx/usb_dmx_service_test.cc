@@ -188,7 +188,7 @@ TEST_F(UsbDmxServiceTest, AReplacedProbesAnswerIsIgnored) {
   line->ReplyTo(Request(0x4D), Reply(0x4D, {0x6B, 0x6A, 'D', 'M', 'X'}));
   line->ReplyTo(Request(0x4E), Reply(0x4E, {0x09, 0x00, 'u'}));
   line->ReplyTo(Request(0x63), Reply(0x63, {1}));
-  line->ReplyTo(Request(0x71), Reply(0x71, {0}));
+  line->ReplyTo(Request(0x71), Reply(0x71, {0, 0, 0, 0}));
   opener_.HoldOpens(true);
   scanner_.Set({first});
   Run({"MAX1=auto:1"});
