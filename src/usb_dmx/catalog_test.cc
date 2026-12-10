@@ -1,5 +1,7 @@
 #include "src/usb_dmx/catalog.h"
 
+#include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
 
@@ -52,7 +54,8 @@ TEST(ClassifyTest, UsbIds) {
 }
 
 TEST(ClassifyTest, AGenericFtdiChipIsOnlyAnOpenDmxCandidate) {
-  for (const uint16_t product : {0x6001, 0x6010, 0x6011}) {
+  for (const uint16_t product :
+       std::initializer_list<uint16_t>{0x6001, 0x6010, 0x6011}) {
     EXPECT_EQ(Of({0x0403, product}, "FT232R USB UART"),
               (Classification{WidgetKind::kOpenDmx, Confidence::kCandidate}));
   }
