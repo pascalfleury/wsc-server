@@ -20,6 +20,12 @@ class FakeDeviceScanner final : public DeviceScanner {
   void Set(std::vector<UsbDeviceInfo> devices) {
     const absl::MutexLock lock(mu_);
     devices_ = std::move(devices);
+    served_ = false;
+  }
+  // Blocks until a scan has returned what was last Set(), or 5 s have passed.
+  bool AwaitServed() {
+    const absl::MutexLock lock(mu_);
+    return mu_.AwaitWithTimeout(absl::Condition(&served_), absl::Seconds(5));
   }
   void Fail(absl::Status status) {
     const absl::MutexLock lock(mu_);
@@ -29,6 +35,7 @@ class FakeDeviceScanner final : public DeviceScanner {
   absl::StatusOr<std::vector<UsbDeviceInfo>> Scan() override {
     const absl::MutexLock lock(mu_);
     if (!status_.ok()) return status_;
+    served_ = true;
     return devices_;
   }
 
@@ -36,6 +43,7 @@ class FakeDeviceScanner final : public DeviceScanner {
   absl::Mutex mu_;
   std::vector<UsbDeviceInfo> devices_ ABSL_GUARDED_BY(mu_);
   absl::Status status_ ABSL_GUARDED_BY(mu_);
+  bool served_ ABSL_GUARDED_BY(mu_) = false;
 };
 
 }  // namespace wsc_server::usb_dmx

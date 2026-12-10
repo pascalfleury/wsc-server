@@ -70,9 +70,20 @@ class UsbDmxService final : public DmxPortDirectory {
   DeviceMonitor monitor_;
   uint64_t published_version_ = 0;
   std::map<uint32_t, std::shared_ptr<Port>> ports_;  // kept across replugs
-  std::map<DeviceKey, std::unique_ptr<PortDriver>> drivers_;
+  // Stamps each probe and driver, so that the answer or error of one that was
+  // replaced is ignored (thread ids and addresses are reused).
+  uint64_t generation_ = 0;
+  struct Driver {
+    uint64_t generation;
+    std::unique_ptr<PortDriver> driver;
+  };
+  std::map<DeviceKey, Driver> drivers_;
   std::map<DeviceKey, std::vector<uint32_t>> device_ports_;
-  std::map<DeviceKey, std::jthread> probes_;
+  struct ProbeThread {
+    uint64_t generation;
+    std::jthread thread;
+  };
+  std::map<DeviceKey, ProbeThread> probes_;
 
   // What other threads see.
   mutable absl::Mutex mu_;

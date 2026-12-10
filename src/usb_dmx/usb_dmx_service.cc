@@ -114,22 +114,26 @@ void UsbDmxService::Apply(const DeviceMonitor::Actions& actions) {
 
 void UsbDmxService::Probe(const KeyedDevice& device) {
   probes_.erase(device.key);  // a probe of an earlier plug-in: wait for it
-  probes_[device.key] = std::jthread([this, device] {
-    std::optional<DmxKingInfo> info;
-    if (absl::StatusOr<std::unique_ptr<SerialPort>> port =
-            opener_.Open(device.info.port_path);
-        port.ok()) {
-      info = ProbeDmxKing(**port);
-    }
-    asio::post(strand_, [this, key = device.key, info = std::move(info),
-                         id = std::this_thread::get_id()] {
-      // A probe replaced by a replug's: its answer is about the old plug-in.
-      const auto it = probes_.find(key);
-      if (it == probes_.end() || it->second.get_id() != id) return;
-      probes_.erase(it);
-      Apply(monitor_.OnProbed(key, info));
-    });
-  });
+  const uint64_t generation = ++generation_;
+  probes_[device.key] = {
+      .generation = generation,
+      .thread = std::jthread([this, device, generation] {
+        std::optional<DmxKingInfo> info;
+        if (absl::StatusOr<std::unique_ptr<SerialPort>> port =
+                opener_.Open(device.info.port_path);
+            port.ok()) {
+          info = ProbeDmxKing(**port);
+        }
+        asio::post(strand_, [this, key = device.key, info = std::move(info),
+                             generation] {
+          const auto it = probes_.find(key);
+          if (it == probes_.end() || it->second.generation != generation) {
+            return;  // replaced by a replug's probe
+          }
+          probes_.erase(it);
+          Apply(monitor_.OnProbed(key, info));
+        });
+      })};
 }
 
 void UsbDmxService::OpenDevice(const DeviceMonitor::Open& open) {
@@ -139,20 +143,26 @@ void UsbDmxService::OpenDevice(const DeviceMonitor::Open& open) {
     monitor_.OnOpened(open.key, port.status());
     return;
   }
+  const uint64_t generation = ++generation_;
   auto driver = std::make_unique<PortDriver>(
       open.shape, *std::move(port),
-      [this, key = open.key](absl::Status status) {
-        asio::post(strand_, [this, key, status = std::move(status)] {
-          CloseDevice(key);
-          monitor_.OnFailed(key, status);
-          Publish();
-        });
+      [this, key = open.key, generation](absl::Status status) {
+        asio::post(
+            strand_, [this, key, generation, status = std::move(status)] {
+              const auto it = drivers_.find(key);
+              if (it == drivers_.end() || it->second.generation != generation) {
+                return;  // closed already, maybe replaced by a replug's driver
+              }
+              CloseDevice(key);
+              monitor_.OnFailed(key, status);
+              Publish();
+            });
       });
   for (size_t i = 0; i < open.port_ids.size(); ++i) {
     PortFor(open.port_ids[i])->Attach(driver.get(), i);
   }
   device_ports_[open.key] = open.port_ids;
-  drivers_[open.key] = std::move(driver);
+  drivers_[open.key] = {.generation = generation, .driver = std::move(driver)};
   monitor_.OnOpened(open.key, absl::OkStatus());
 }
 

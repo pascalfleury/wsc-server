@@ -41,6 +41,18 @@ UsbDeviceInfo Usb(UsbId id, std::string product, std::string serial,
 const UsbDeviceInfo kOpen = Usb({.vendor = 0x0403, .product = 0x6001},
                                 "FT232R USB UART", "A600", "/dev/ttyUSB0");
 
+std::vector<uint8_t> Request(uint8_t label) {
+  return {0x7E, label, 0x00, 0x00, 0xE7};
+}
+
+std::vector<uint8_t> Reply(uint8_t label, std::vector<uint8_t> data) {
+  std::vector<uint8_t> message = {0x7E, label,
+                                  static_cast<uint8_t>(data.size()), 0x00};
+  message.insert(message.end(), data.begin(), data.end());
+  message.push_back(0xE7);
+  return message;
+}
+
 class UsbDmxServiceTest : public testing::Test {
  protected:
   void Run(const std::vector<std::string>& assignments) {
@@ -163,6 +175,55 @@ TEST_F(UsbDmxServiceTest, AWriteErrorShowsOnThePort) {
     return table.devices[0].ports[0].state == PortState::kError;
   }));
   EXPECT_EQ(service_->Table().devices[0].ports[0].error, "fake write failure");
+}
+
+TEST_F(UsbDmxServiceTest, AReplacedProbesAnswerIsIgnored) {
+  // The first plug-in never answers; the replug, on a new path, does.
+  const UsbDeviceInfo first = Usb({.vendor = 0x1FC9, .product = 0x0094},
+                                  "ultraDMX MAX", "MAX1", "/dev/ttyACM0");
+  UsbDeviceInfo replugged = first;
+  replugged.port_path = "/dev/ttyACM1";
+  opener_.Line(first.port_path);
+  auto line = opener_.Line(replugged.port_path);
+  line->ReplyTo(Request(0x4D), Reply(0x4D, {0x6B, 0x6A, 'D', 'M', 'X'}));
+  line->ReplyTo(Request(0x4E), Reply(0x4E, {0x09, 0x00, 'u'}));
+  line->ReplyTo(Request(0x63), Reply(0x63, {1}));
+  line->ReplyTo(Request(0x71), Reply(0x71, {0}));
+  opener_.HoldOpens(true);
+  scanner_.Set({first});
+  Run({"MAX1=auto:1"});
+  ASSERT_TRUE(opener_.AwaitHeldOpen());
+
+  // The replug's scan replaces the first probe, which answers meanwhile.
+  scanner_.Set({replugged});
+  ASSERT_TRUE(scanner_.AwaitServed());
+  opener_.HoldOpens(false);
+  EXPECT_TRUE(AwaitTable(PortReady));
+}
+
+TEST_F(UsbDmxServiceTest, AReplacedDriversErrorLeavesItsSuccessorAlone) {
+  auto first = opener_.Line("/dev/ttyUSB0");
+  scanner_.Set({kOpen});
+  Run({"A600=open-dmx:7"});
+  ASSERT_TRUE(AwaitTable(PortReady));
+  const auto ports = service_->Find(
+      {.usb = std::nullopt, .serial = std::nullopt, .universe = 7});
+  ASSERT_THAT(ports, SizeIs(1));
+  first->HoldWrites(true);
+  ASSERT_TRUE(ports[0]->Send(kSlots).ok());
+  ASSERT_TRUE(first->AwaitEvents(4));  // configure, purge, break, MAB
+
+  // The replug's scan closes the first driver, whose write then fails.
+  UsbDeviceInfo replugged = kOpen;
+  replugged.port_path = "/dev/ttyUSB3";
+  auto line = opener_.Line(replugged.port_path);
+  scanner_.Set({replugged});
+  ASSERT_TRUE(scanner_.AwaitServed());
+  first->FailWrites(true);
+  first->HoldWrites(false);
+  ASSERT_TRUE(line->AwaitEvents(5));
+  absl::SleepFor(absl::Milliseconds(50));  // time for a stale error to land
+  EXPECT_TRUE(PortReady(service_->Table()));
 }
 
 }  // namespace

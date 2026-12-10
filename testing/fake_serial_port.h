@@ -43,6 +43,11 @@ class FakeSerialLine {
     const absl::MutexLock lock(mu_);
     fail_writes_ = fail;
   }
+  // While held, Write() blocks: the writer is caught mid-frame.
+  void HoldWrites(bool hold) {
+    const absl::MutexLock lock(mu_);
+    writes_open_ = !hold;
+  }
   std::vector<SerialEvent> events() const {
     const absl::MutexLock lock(mu_);
     return events_;
@@ -72,6 +77,7 @@ class FakeSerialLine {
   }
   absl::Status Write(std::span<const uint8_t> bytes) {
     const absl::MutexLock lock(mu_);
+    mu_.Await(absl::Condition(&writes_open_));
     if (fail_writes_) return absl::UnavailableError("fake write failure");
     std::vector<uint8_t> written(bytes.begin(), bytes.end());
     if (const auto it = replies_.find(written); it != replies_.end()) {
@@ -102,6 +108,7 @@ class FakeSerialLine {
   std::deque<uint8_t> pending_ ABSL_GUARDED_BY(mu_);
   SerialSettings settings_ ABSL_GUARDED_BY(mu_);
   bool fail_writes_ ABSL_GUARDED_BY(mu_) = false;
+  bool writes_open_ ABSL_GUARDED_BY(mu_) = true;
 };
 
 // Reads never wait: what the device has not answered yet reads as 0 bytes.
@@ -154,6 +161,17 @@ class FakeSerialPortOpener final : public SerialPortOpener {
     const absl::MutexLock lock(mu_);
     open_errors_[path] = std::move(status);
   }
+  // While held, Open() blocks: a prober is caught before it starts.
+  void HoldOpens(bool hold) {
+    const absl::MutexLock lock(mu_);
+    opens_open_ = !hold;
+  }
+  // Blocks until an Open() waits on HoldOpens(), or 5 s have passed.
+  bool AwaitHeldOpen() const {
+    const absl::MutexLock lock(mu_);
+    return mu_.AwaitWithTimeout(absl::Condition(&open_waiting_),
+                                absl::Seconds(5));
+  }
   int opens() const {
     const absl::MutexLock lock(mu_);
     return opens_;
@@ -162,6 +180,9 @@ class FakeSerialPortOpener final : public SerialPortOpener {
   absl::StatusOr<std::unique_ptr<SerialPort>> Open(
       std::string_view port_path) override {
     const absl::MutexLock lock(mu_);
+    open_waiting_ = !opens_open_;
+    mu_.Await(absl::Condition(&opens_open_));
+    open_waiting_ = false;
     if (const auto it = open_errors_.find(port_path);
         it != open_errors_.end()) {
       return it->second;
@@ -179,6 +200,8 @@ class FakeSerialPortOpener final : public SerialPortOpener {
   absl::flat_hash_map<std::string, absl::Status> open_errors_
       ABSL_GUARDED_BY(mu_);
   int opens_ ABSL_GUARDED_BY(mu_) = 0;
+  bool opens_open_ ABSL_GUARDED_BY(mu_) = true;
+  bool open_waiting_ ABSL_GUARDED_BY(mu_) = false;
 };
 
 }  // namespace wsc_server::usb_dmx
