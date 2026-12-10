@@ -16,7 +16,7 @@
 #include "libwsc/types.h"
 #include "libwsc/wsc_constants.h"
 #include "src/memory/frame.h"
-#include "src/routing/message.h"
+#include "src/sessions/packet_handler.h"
 
 namespace wsc_server {
 namespace {
@@ -33,23 +33,20 @@ uint32_t RawId(std::span<const uint8_t> bytes) {
 
 }  // namespace
 
-Session::Session(SessionTransport& transport, const Router& router,
-                 const Clock& clock)
+Session::Session(SessionTransport& transport,
+                 std::unique_ptr<PacketHandler> handler, const Clock& clock)
     : transport_(transport),
-      router_(router),
+      handler_(std::move(handler)),
       clock_(clock),
-      source_(router.AddSource()),
       last_received_(clock.Now()) {}
 
 void Session::OnFrame(std::shared_ptr<const Frame> frame,
                       std::weak_ptr<ReplySink> reply) {
-  if (closed_) return;
+  if (!handler_) return;
   last_received_ = clock_.Now();
-  Message message{.frame = std::move(frame),
-                  .packet = {},
-                  .reply = std::move(reply),
-                  .source = source_};
-  const std::span<const uint8_t> bytes = message.frame->bytes();
+  ReceivedPacket received{
+      .frame = std::move(frame), .packet = {}, .reply = std::move(reply)};
+  const std::span<const uint8_t> bytes = received.frame->bytes();
 
   absl::StatusOr<wsc::Packet> packet = wsc::Decode(bytes);
   if (!packet.ok()) {
@@ -58,12 +55,12 @@ void Session::OnFrame(std::shared_ptr<const Frame> frame,
     }
     return;
   }
-  message.packet = *std::move(packet);
-  Handle(std::move(message));
+  received.packet = *std::move(packet);
+  Handle(std::move(received));
 }
 
-void Session::Handle(Message message) {
-  const wsc::Packet& packet = message.packet;
+void Session::Handle(ReceivedPacket received) {
+  const wsc::Packet& packet = received.packet;
   const uint32_t id = packet.header.id;
   if (const auto* query = std::get_if<wsc::StateQuery>(&packet.body)) {
     SendAnswer(id, query->type == wsc::QueryType::kKeepalive
@@ -75,14 +72,15 @@ void Session::Handle(Message message) {
       std::holds_alternative<wsc::StateError>(packet.body)) {
     return;  // nothing of ours is waiting for answers yet
   }
-  // On success the adapter reports later, through OnResult().
-  if (absl::Status status = router_.Route(std::move(message)); !status.ok()) {
+  // On success the handler reports later, through OnResult().
+  if (absl::Status status = handler_->OnPacket(std::move(received));
+      !status.ok()) {
     SendError(id, status);
   }
 }
 
 void Session::OnResult(const wsc::Header& header, const absl::Status& status) {
-  if (closed_) return;
+  if (!handler_) return;
   if (!status.ok()) {
     SendError(header.id, status);
   } else if ((header.flags & wsc::flags::kAck) != 0) {
@@ -91,17 +89,13 @@ void Session::OnResult(const wsc::Header& header, const absl::Status& status) {
 }
 
 bool Session::CloseIfTimedOut() {
-  if (closed_ || clock_.Now() - last_received_ <= kTimeout) return false;
+  if (!handler_ || clock_.Now() - last_received_ <= kTimeout) return false;
   End();
   transport_.Close();
   return true;
 }
 
-void Session::End() {
-  if (closed_) return;
-  closed_ = true;
-  router_.RemoveSource(source_);
-}
+void Session::End() { handler_.reset(); }
 
 void Session::SendAnswer(uint32_t query_id, wsc::AnswerStatus status) {
   SendPacket({.flags = 0, .id = NextId()},

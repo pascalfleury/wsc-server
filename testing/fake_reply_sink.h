@@ -7,7 +7,7 @@
 
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
-#include "src/routing/message.h"
+#include "src/sessions/packet_handler.h"
 
 namespace wsc_server {
 

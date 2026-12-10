@@ -23,6 +23,7 @@
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/outputs/udp_sender.h"
 #include "src/platform/asio.h"
+#include "src/routing/routed_session.h"
 #include "src/routing/router.h"
 #include "src/sessions/ws_server.h"
 #include "src/translators/sacn/sacn_input.h"
@@ -121,7 +122,9 @@ absl::Status App::Run(std::stop_token stop) {
 
   absl::StatusOr<std::unique_ptr<WsServer>> ws = WsServer::Create(
       {.port = options_.port, .bind_address = options_.bind_address},
-      io.get_executor(), router, pool, clock);
+      io.get_executor(),
+      [&router] { return std::make_unique<RoutedSession>(router); }, pool,
+      clock);
   if (!ws.ok()) {
     stop_threads();
     return ws.status();

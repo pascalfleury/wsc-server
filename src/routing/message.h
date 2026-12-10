@@ -6,21 +6,10 @@
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
 #include "src/memory/frame.h"
+#include "src/sessions/packet_handler.h"
 #include "src/shaping/source_id.h"
 
 namespace wsc_server {
-
-// Where an output adapter reports what it did with a message (F-15, F-16):
-// the session that received it. Called on the adapter's strand; the sink
-// moves the result to its own.
-class ReplySink {
- public:
-  virtual ~ReplySink() = default;
-  // OK when the adapter accepted the packet; otherwise a status carrying the
-  // WSC error code (libwsc/error.h).
-  virtual void OnResult(const wsc::Header& header,
-                        const absl::Status& status) = 0;
-};
 
 // A decoded packet with the Frame its views point into, its source, and the
 // sink for its result. Copies share the Frame (zero-copy fan-out, N-02).

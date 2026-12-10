@@ -91,7 +91,7 @@ The classes that exist in the code, along the forward path.
             ▼
  ┌───────────────────────┐   «interface» SessionTransport: Send(), Close()
  │ Session               │   answers KEEPALIVE itself; STATE_ERROR with the
- │ src/sessions/         │   offending id; adapter result -> STATE_ERROR, or
+ │ src/sessions/         │   offending id; handler result -> STATE_ERROR, or
  └──────────┬────────────┘   STATE_ANSWER on ACK; closes after 5 s of silence
             │ frame bytes
             ▼
@@ -100,8 +100,15 @@ The classes that exist in the code, along the forward path.
  │ libwsc/packet.h       │
  └──────────┬────────────┘   wsc::Packet = Header + optional<TransportDescriptor>
             │                              + Body (variant of 8 message types)
+            │ ReceivedPacket = { shared_ptr<const Frame>, wsc::Packet,
+            │                    weak_ptr<ReplySink> (the SessionHost) }
+            ▼
+ ┌───────────────────────┐   «interface» PacketHandler (src/sessions/
+ │ RoutedSession         │   packet_handler.h): one per session, from the
+ │ src/routing/          │   WsServer's factory; adds the session's SourceId;
+ └──────────┬────────────┘   its destructor removes the source (F-28)
             │ Message = { shared_ptr<const Frame>, wsc::Packet,
-            │             weak_ptr<ReplySink> (the SessionHost), SourceId }
+            │             weak_ptr<ReplySink>, SourceId }
             ▼
  ┌───────────────────────┐   1. wsc::Validate (libwsc/validate.h):
  │ Router                │      flag invariants, (protocol, iface),

@@ -16,6 +16,7 @@
 #include "src/core/clock.h"
 #include "src/memory/frame_pool.h"
 #include "src/platform/asio.h"
+#include "src/routing/routed_session.h"
 #include "src/routing/router.h"
 #include "src/sessions/ws_server.h"
 #include "testing/fake_output_adapter.h"
@@ -37,9 +38,10 @@ class Harness {
   Harness() {
     EXPECT_TRUE(router_.Register(sacn_).ok());
     for (int i = 0; i < 2; ++i) threads_.emplace_back([this] { io_.run(); });
-    absl::StatusOr<std::unique_ptr<WsServer>> server =
-        WsServer::Create({.port = 0, .bind_address = "127.0.0.1"},
-                         io_.get_executor(), router_, pool_, clock_);
+    absl::StatusOr<std::unique_ptr<WsServer>> server = WsServer::Create(
+        {.port = 0, .bind_address = "127.0.0.1"}, io_.get_executor(),
+        [this] { return std::make_unique<RoutedSession>(router_); }, pool_,
+        clock_);
     EXPECT_TRUE(server.ok()) << server.status();
     if (server.ok()) server_ = *std::move(server);
   }

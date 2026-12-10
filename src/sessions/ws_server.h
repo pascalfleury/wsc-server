@@ -14,7 +14,7 @@
 #include "src/core/clock.h"
 #include "src/memory/frame_pool.h"
 #include "src/platform/asio.h"
-#include "src/routing/router.h"
+#include "src/sessions/packet_handler.h"
 #include "src/sessions/rtc_transports.h"
 #include "src/sessions/session_host.h"
 
@@ -24,8 +24,9 @@ namespace wsc_server {
 // WebSocket that sends binary messages is a plain WebSocket session (one WSC
 // packet per message). One that sends text is WebRTC signalling (spec 06):
 // the client's offer creates a peer connection, whose WSC data channels
-// together form one session. libdatachannel calls in from its own threads;
-// each session runs on its own strand (SessionHost).
+// together form one session. Each session gets its own PacketHandler from
+// the factory. libdatachannel calls in from its own threads; each session
+// runs on its own strand (SessionHost).
 class WsServer {
  public:
   struct Options {
@@ -35,12 +36,12 @@ class WsServer {
 
   static absl::StatusOr<std::unique_ptr<WsServer>> Create(
       const Options& options, const asio::any_io_executor& executor,
-      const Router& router, FramePool& pool, const Clock& clock);
+      PacketHandlerFactory handlers, FramePool& pool, const Clock& clock);
 
   // Stops accepting, deletes every socket, peer connection and channel, and
   // waits for scheduled reaps. The executor must still be running. Posted
-  // session work may still run afterwards; the router, pool and clock must
-  // outlive it.
+  // session work may still run afterwards; the pool and clock must outlive
+  // it, and so must what the handlers use.
   ~WsServer();
 
   WsServer(const WsServer&) = delete;
@@ -69,10 +70,10 @@ class WsServer {
     bool closing = false;  // a reap is scheduled
   };
 
-  WsServer(asio::any_io_executor executor, const Router& router,
+  WsServer(asio::any_io_executor executor, PacketHandlerFactory handlers,
            FramePool& pool, const Clock& clock)
       : executor_(std::move(executor)),
-        router_(router),
+        handlers_(std::move(handlers)),
         pool_(pool),
         clock_(clock) {}
 
@@ -108,7 +109,7 @@ class WsServer {
   void DeleteObject(int id, const Entry& entry);
 
   asio::any_io_executor executor_;
-  const Router& router_;
+  const PacketHandlerFactory handlers_;
   FramePool& pool_;
   const Clock& clock_;
   int server_ = -1;

@@ -88,7 +88,8 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
 - Each directory under =src/= is one CMake library target with its dependencies declared; =libwsc/= depends only on the standard library and Abseil.
 - Dependencies point one way, no cycles (D-32):
   #+begin_example
-  libwsc, memory, core/enums              (no project dependencies beyond these)
+  libwsc, memory, core/enums,             (no project dependencies beyond these)
+  sessions/packet_handler.h
      ^
   shaping, routing, feedback              (policies: no sockets, no OS calls)
      ^
@@ -96,7 +97,7 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
      ^
   core/app                                (wires everything; the only place that knows all modules)
   #+end_example
-- Modules talk through the interface headers (=OutputAdapter=, =InputTranslator=, =Session=, =FrameSink=). No module includes another module's implementation headers.
+- Modules talk through the interface headers (=OutputAdapter=, =InputTranslator=, =PacketHandler=, =FrameSink=). No module includes another module's implementation headers.
 - OS-specific code lives only in =src/platform/=, the =src/discovery/= backends and =src/usb_dmx/backend/<os>/= (D-33); =#ifdef= on the OS is not allowed elsewhere.
 
 * Testing

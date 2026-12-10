@@ -46,7 +46,7 @@ void SendText(int ws, const std::string& text) {
 
 absl::StatusOr<std::unique_ptr<WsServer>> WsServer::Create(
     const Options& options, const asio::any_io_executor& executor,
-    const Router& router, FramePool& pool, const Clock& clock) {
+    PacketHandlerFactory handlers, FramePool& pool, const Clock& clock) {
   static absl::once_flag logger_once;
   absl::call_once(logger_once, [] {
     rtcInitLogger(RTC_LOG_WARNING, LogFromRtc);
@@ -55,7 +55,8 @@ absl::StatusOr<std::unique_ptr<WsServer>> WsServer::Create(
     rtcPreload();
   });
 
-  std::unique_ptr<WsServer> server(new WsServer(executor, router, pool, clock));
+  std::unique_ptr<WsServer> server(
+      new WsServer(executor, std::move(handlers), pool, clock));
   rtcWsServerConfiguration config{};
   config.port = options.port;
   config.bindAddress =
@@ -200,7 +201,8 @@ void WsServer::HandleBinary(int ws, const char* data, int size) {
     if (it == entries_.end()) return;
     if (!it->second.host) {
       it->second.host = std::make_shared<SessionHost>(
-          std::make_unique<WebSocketTransport>(ws), executor_, router_, clock_);
+          std::make_unique<WebSocketTransport>(ws), handlers_(), executor_,
+          clock_);
       created = true;
     }
     host = it->second.host;
@@ -253,8 +255,8 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
   }
   auto transport = std::make_unique<PeerTransport>(pc);
   PeerTransport* peer = transport.get();
-  auto host = std::make_shared<SessionHost>(std::move(transport), executor_,
-                                            router_, clock_);
+  auto host = std::make_shared<SessionHost>(std::move(transport), handlers_(),
+                                            executor_, clock_);
   {
     absl::MutexLock lock(mutex_);
     entries_.emplace(pc, Entry{.kind = Entry::Kind::kPeerConnection,

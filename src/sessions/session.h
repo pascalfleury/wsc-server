@@ -11,8 +11,7 @@
 #include "libwsc/packet.h"
 #include "src/core/clock.h"
 #include "src/memory/frame.h"
-#include "src/routing/message.h"
-#include "src/routing/router.h"
+#include "src/sessions/packet_handler.h"
 
 namespace wsc_server {
 
@@ -26,9 +25,10 @@ class SessionTransport {
 };
 
 // One connected WSC peer (CODEC.org, Sessions; spec 06). Decodes each
-// received Frame, answers keepalives itself and routes everything else; errors
-// go back as STATE_ERROR with the offending packet's id (F-15), ACK requests
-// are answered with STATE_ANSWER once the adapter accepted the packet (F-16).
+// received Frame, answers keepalives itself and hands everything else to its
+// PacketHandler; errors go back as STATE_ERROR with the offending packet's id
+// (F-15), ACK requests are answered with STATE_ANSWER once the handler
+// reported the packet accepted (F-16).
 // Transport agnostic and not thread-safe: the transport calls it from one
 // strand.
 class Session {
@@ -36,16 +36,16 @@ class Session {
   // A session silent for longer than this is closed (spec 06, F-12).
   static constexpr absl::Duration kTimeout = absl::Seconds(5);
 
-  Session(SessionTransport& transport, const Router& router,
+  Session(SessionTransport& transport, std::unique_ptr<PacketHandler> handler,
           const Clock& clock);
 
   // Handles one received message already placed in a Frame (the transport
-  // fills it on its own thread; FramePool is thread-safe). Routed messages
-  // carry `reply`, where their adapter reports back (OnResult()).
+  // fills it on its own thread; FramePool is thread-safe). Packets handed to
+  // the handler carry `reply`, where it reports back (OnResult()).
   void OnFrame(std::shared_ptr<const Frame> frame,
                std::weak_ptr<ReplySink> reply);
 
-  // An adapter's result for a routed packet: STATE_ERROR with its id when it
+  // The handler's result for a packet: STATE_ERROR with its id when it
   // failed, else STATE_ANSWER(SUCCESS) when it asked for ACK (F-15, F-16).
   void OnResult(const wsc::Header& header, const absl::Status& status);
 
@@ -58,13 +58,11 @@ class Session {
   bool CloseIfTimedOut();
 
   // The transport is gone: the session ignores what still arrives, and its
-  // source leaves the merges (F-28). Idempotent.
+  // handler is destroyed. Idempotent.
   void End();
 
-  [[nodiscard]] SourceId source() const { return source_; }
-
  private:
-  void Handle(Message message);
+  void Handle(ReceivedPacket received);
   void SendAnswer(uint32_t query_id, wsc::AnswerStatus status);
   // STATE_ERROR for a failed status that carries a WSC error code.
   void SendError(uint32_t offending_id, const absl::Status& status);
@@ -72,12 +70,10 @@ class Session {
   uint32_t NextId();
 
   SessionTransport& transport_;
-  const Router& router_;
+  std::unique_ptr<PacketHandler> handler_;  // null once the session ended
   const Clock& clock_;
-  const SourceId source_;
   absl::Time last_received_;
   uint32_t last_id_ = 0;
-  bool closed_ = false;
   std::array<uint8_t, 512> out_{};  // replies are small (no data payloads)
 };
 

@@ -16,9 +16,8 @@
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "src/memory/frame_pool.h"
-#include "src/routing/router.h"
 #include "testing/fake_clock.h"
-#include "testing/fake_output_adapter.h"
+#include "testing/fake_packet_handler.h"
 #include "testing/fake_reply_sink.h"
 #include "testing/packets.h"
 
@@ -38,8 +37,6 @@ class FakeTransport final : public SessionTransport {
 
 class SessionTest : public testing::Test {
  protected:
-  SessionTest() { EXPECT_TRUE(router_.Register(sacn_).ok()); }
-
   // Hands `bytes` to the session in a pooled Frame, as the transports do.
   void Receive(std::span<const uint8_t> bytes,
                std::weak_ptr<ReplySink> reply = {}) {
@@ -54,10 +51,10 @@ class SessionTest : public testing::Test {
 
   FakeClock clock_;
   FakeTransport transport_;
-  FakeOutputAdapter sacn_{wsc::Protocol::kSacn, {wsc::Iface::kUdp}};
-  Router router_;
+  PacketHandlerLog handled_;
   FramePool pool_{clock_};
-  Session session_{transport_, router_, clock_};
+  Session session_{transport_, std::make_unique<FakePacketHandler>(handled_),
+                   clock_};
 };
 
 TEST_F(SessionTest, AnswersKeepaliveWithSuccess) {
@@ -70,10 +67,10 @@ TEST_F(SessionTest, AnswersKeepaliveWithSuccess) {
   EXPECT_EQ(reply.header.id, 1u);  // the session's own sequence
 }
 
-TEST_F(SessionTest, RoutesForwardedPacketsIntoPooledFrames) {
+TEST_F(SessionTest, HandsPacketsOverInPooledFrames) {
   Receive(Channels(3, wsc::Protocol::kSacn));
-  ASSERT_EQ(sacn_.submitted.size(), 1u);
-  const Message& message = sacn_.submitted[0];
+  ASSERT_EQ(handled_.packets.size(), 1u);
+  const ReceivedPacket& message = handled_.packets[0];
   EXPECT_EQ(message.packet.header.id, 3u);
   // The views point into the pooled frame, not into the transport's buffer.
   const auto& channels = std::get<wsc::StreamChannels>(message.packet.body);
@@ -87,14 +84,14 @@ TEST_F(SessionTest, RoutesForwardedPacketsIntoPooledFrames) {
 TEST_F(SessionTest, PassesItsReplySinkWithEachMessage) {
   const auto sink = std::make_shared<FakeReplySink>();
   Receive(Channels(4, wsc::Protocol::kSacn), sink);
-  ASSERT_EQ(sacn_.submitted.size(), 1u);
-  EXPECT_EQ(sacn_.submitted[0].reply.lock(), sink);
+  ASSERT_EQ(handled_.packets.size(), 1u);
+  EXPECT_EQ(handled_.packets[0].reply.lock(), sink);
 }
 
-TEST_F(SessionTest, AnswersAckOnlyOnceTheAdapterAcceptedThePacket) {
+TEST_F(SessionTest, AnswersAckOnlyOnceTheHandlerAcceptedThePacket) {
   Receive(Channels(9, wsc::Protocol::kSacn, wsc::flags::kAck));
-  EXPECT_TRUE(transport_.sent.empty());  // routed, adapter not done yet
-  session_.OnResult(sacn_.submitted.at(0).packet.header, absl::OkStatus());
+  EXPECT_TRUE(transport_.sent.empty());  // handed over, result not in yet
+  session_.OnResult(handled_.packets.at(0).packet.header, absl::OkStatus());
   ASSERT_EQ(transport_.sent.size(), 1u);
   const wsc::Packet reply = Sent(0);
   const auto& answer = std::get<wsc::StateAnswer>(reply.body);
@@ -104,17 +101,17 @@ TEST_F(SessionTest, AnswersAckOnlyOnceTheAdapterAcceptedThePacket) {
 
 TEST_F(SessionTest, AcceptedPacketsWithoutAckGetNoAnswer) {
   Receive(Channels(10, wsc::Protocol::kSacn));
-  session_.OnResult(sacn_.submitted.at(0).packet.header, absl::OkStatus());
+  session_.OnResult(handled_.packets.at(0).packet.header, absl::OkStatus());
   EXPECT_TRUE(transport_.sent.empty());
 }
 
-TEST_F(SessionTest, RepliesStateErrorWhenTheAdapterRejectsThePacket) {
+TEST_F(SessionTest, RepliesStateErrorWhenTheHandlerRejectsThePacketLater) {
   for (const uint16_t ack : {uint16_t{0}, wsc::flags::kAck}) {
     transport_.sent.clear();
-    sacn_.submitted.clear();
+    handled_.packets.clear();
     Receive(Channels(12, wsc::Protocol::kSacn, ack));
     session_.OnResult(
-        sacn_.submitted.at(0).packet.header,
+        handled_.packets.at(0).packet.header,
         wsc::Error(wsc::ErrorCode::kValidationFailed, "priority 250"));
     ASSERT_EQ(transport_.sent.size(), 1u) << "ack " << ack;
     const wsc::Packet reply = Sent(0);
@@ -129,11 +126,12 @@ TEST_F(SessionTest, IgnoresResultsAfterClosing) {
   Receive(Channels(13, wsc::Protocol::kSacn, wsc::flags::kAck));
   clock_.Advance(absl::Seconds(6));
   ASSERT_TRUE(session_.CloseIfTimedOut());
-  session_.OnResult(sacn_.submitted.at(0).packet.header, absl::OkStatus());
+  session_.OnResult(handled_.packets.at(0).packet.header, absl::OkStatus());
   EXPECT_TRUE(transport_.sent.empty());
 }
 
 TEST_F(SessionTest, RepliesStateErrorWithTheOffendingId) {
+  handled_.status = wsc::Error(wsc::ErrorCode::kNoRoute, "no adapter");
   Receive(Channels(11, wsc::Protocol::kArtNet, wsc::flags::kAck));
   ASSERT_EQ(transport_.sent.size(), 1u);  // STATE_ERROR only, no ACK answer
   const wsc::Packet reply = Sent(0);
@@ -172,26 +170,19 @@ TEST_F(SessionTest, ClosesAfterFiveSecondsOfSilence) {
   EXPECT_EQ(transport_.sent.size(), 1u);
 }
 
-TEST_F(SessionTest, RoutedMessagesCarryTheSessionSource) {
-  Receive(Channels(3, wsc::Protocol::kSacn));
-  ASSERT_EQ(sacn_.submitted.size(), 1u);
-  EXPECT_NE(session_.source(), SourceId::kNone);
-  EXPECT_EQ(sacn_.submitted[0].source, session_.source());
-}
-
-TEST_F(SessionTest, TimeoutRemovesTheSourceOnce) {
+TEST_F(SessionTest, TimeoutEndsTheHandlerOnce) {
   clock_.Advance(absl::Seconds(6));
   ASSERT_TRUE(session_.CloseIfTimedOut());
   session_.End();
-  EXPECT_THAT(sacn_.removed, ::testing::ElementsAre(session_.source()));
+  EXPECT_EQ(handled_.destroyed, 1);
 }
 
-TEST_F(SessionTest, EndRemovesTheSourceAndIgnoresLaterPackets) {
+TEST_F(SessionTest, EndEndsTheHandlerAndIgnoresLaterPackets) {
   session_.End();
   session_.End();
-  EXPECT_THAT(sacn_.removed, ::testing::ElementsAre(session_.source()));
+  EXPECT_EQ(handled_.destroyed, 1);
   Receive(Channels(3, wsc::Protocol::kSacn));
-  EXPECT_TRUE(sacn_.submitted.empty());
+  EXPECT_TRUE(handled_.packets.empty());
   EXPECT_FALSE(transport_.closed);  // the transport closed itself
 }
 

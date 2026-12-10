@@ -9,8 +9,7 @@
 #include "src/core/clock.h"
 #include "src/memory/frame.h"
 #include "src/platform/asio.h"
-#include "src/routing/message.h"
-#include "src/routing/router.h"
+#include "src/sessions/packet_handler.h"
 #include "src/sessions/session.h"
 
 namespace wsc_server {
@@ -22,8 +21,8 @@ class SessionHost final : public ReplySink,
                           public std::enable_shared_from_this<SessionHost> {
  public:
   SessionHost(std::unique_ptr<SessionTransport> transport,
-              const asio::any_io_executor& executor, const Router& router,
-              const Clock& clock);
+              std::unique_ptr<PacketHandler> handler,
+              const asio::any_io_executor& executor, const Clock& clock);
 
   // Starts the timeout checks; later calls do nothing.
   void Start();
