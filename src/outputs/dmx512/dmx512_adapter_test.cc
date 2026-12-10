@@ -15,13 +15,13 @@
 #include "libwsc/types.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/frame.h"
+#include "libwsc_server/testing/fake_clock.h"
+#include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/routing/message.h"
 #include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_stream.h"
-#include "testing/fake_clock.h"
 #include "testing/fake_dmx_ports.h"
-#include "testing/fake_reply_sink.h"
 
 namespace wsc_server {
 namespace {

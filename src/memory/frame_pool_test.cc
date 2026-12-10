@@ -14,7 +14,7 @@
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
 #include "libwsc_server/frame.h"
-#include "testing/fake_clock.h"
+#include "libwsc_server/testing/fake_clock.h"
 
 // Counts global allocations for the steady-traffic test (N-01). Not under
 // ThreadSanitizer, whose runtime defines operator new/delete itself.

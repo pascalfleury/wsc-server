@@ -17,11 +17,11 @@
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
 #include "libwsc_server/frame.h"
+#include "libwsc_server/testing/fake_clock.h"
+#include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/core/uuid.h"
 #include "src/routing/message.h"
-#include "testing/fake_clock.h"
 #include "testing/fake_datagram_sender.h"
-#include "testing/fake_reply_sink.h"
 
 namespace wsc_server {
 namespace {

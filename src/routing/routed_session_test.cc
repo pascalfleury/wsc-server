@@ -11,9 +11,9 @@
 #include "libwsc/packet.h"
 #include "libwsc/testing/packets.h"
 #include "libwsc/types.h"
+#include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/routing/router.h"
 #include "testing/fake_output_adapter.h"
-#include "testing/fake_reply_sink.h"
 
 namespace wsc_server {
 namespace {

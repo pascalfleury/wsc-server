@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_TESTING_HEAP_FRAME_SOURCE_H_
-#define WSC_SERVER_TESTING_HEAP_FRAME_SOURCE_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_TESTING_HEAP_FRAME_SOURCE_H_
+#define WSC_SERVER_LIBWSC_SERVER_TESTING_HEAP_FRAME_SOURCE_H_
 
 #include <algorithm>
 #include <cstdint>
@@ -25,4 +25,4 @@ class HeapFrameSource final : public FrameSource {
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_TESTING_HEAP_FRAME_SOURCE_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_TESTING_HEAP_FRAME_SOURCE_H_

@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_TESTING_FAKE_REPLY_SINK_H_
-#define WSC_SERVER_TESTING_FAKE_REPLY_SINK_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_TESTING_FAKE_REPLY_SINK_H_
+#define WSC_SERVER_LIBWSC_SERVER_TESTING_FAKE_REPLY_SINK_H_
 
 #include <cstdint>
 #include <utility>
@@ -29,4 +29,4 @@ class FakeReplySink final : public ReplySink {
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_TESTING_FAKE_REPLY_SINK_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_TESTING_FAKE_REPLY_SINK_H_

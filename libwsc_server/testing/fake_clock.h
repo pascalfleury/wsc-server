@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_TESTING_FAKE_CLOCK_H_
-#define WSC_SERVER_TESTING_FAKE_CLOCK_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_TESTING_FAKE_CLOCK_H_
+#define WSC_SERVER_LIBWSC_SERVER_TESTING_FAKE_CLOCK_H_
 
 #include "absl/time/time.h"
 #include "libwsc_server/clock.h"
@@ -20,4 +20,4 @@ class FakeClock final : public Clock {
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_TESTING_FAKE_CLOCK_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_TESTING_FAKE_CLOCK_H_

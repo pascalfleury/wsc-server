@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_TESTING_FAKE_PACKET_HANDLER_H_
-#define WSC_SERVER_TESTING_FAKE_PACKET_HANDLER_H_
+#ifndef WSC_SERVER_LIBWSC_SERVER_TESTING_FAKE_PACKET_HANDLER_H_
+#define WSC_SERVER_LIBWSC_SERVER_TESTING_FAKE_PACKET_HANDLER_H_
 
 #include <utility>
 #include <vector>
@@ -36,4 +36,4 @@ class FakePacketHandler final : public PacketHandler {
 
 }  // namespace wsc_server
 
-#endif  // WSC_SERVER_TESTING_FAKE_PACKET_HANDLER_H_
+#endif  // WSC_SERVER_LIBWSC_SERVER_TESTING_FAKE_PACKET_HANDLER_H_

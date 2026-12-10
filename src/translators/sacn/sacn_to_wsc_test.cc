@@ -10,10 +10,10 @@
 #include "gtest/gtest.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
+#include "libwsc_server/testing/fake_clock.h"
 #include "src/memory/frame_pool.h"
 #include "src/routing/message.h"
 #include "src/routing/router.h"
-#include "testing/fake_clock.h"
 #include "testing/fake_output_adapter.h"
 
 namespace wsc_server {

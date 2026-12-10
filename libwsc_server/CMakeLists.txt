@@ -32,8 +32,20 @@ target_link_libraries(wsc_sessions PUBLIC
   LibDataChannel::LibDataChannel
   PRIVATE nlohmann_json::nlohmann_json absl::base absl::log absl::strings)
 
+# Fakes for tests of the library and of the handlers built on it.
+add_library(wsc_server_testing INTERFACE
+  testing/fake_clock.h testing/fake_packet_handler.h testing/fake_reply_sink.h
+  testing/heap_frame_source.h)
+target_link_libraries(wsc_server_testing INTERFACE wsc_codec_testing
+  wsc_session_api absl::statusor absl::time GTest::gtest)
+
 wsc_add_test(clock_test wsc_session_api)
-wsc_add_test(session_test wsc_sessions wsc_testing)
+wsc_add_test(session_test wsc_sessions wsc_server_testing)
 wsc_add_test(signalling_test wsc_sessions nlohmann_json::nlohmann_json)
 target_compile_definitions(signalling_test PRIVATE JSON_NOEXCEPTION)
 
+add_executable(fake_clock_test testing/fake_clock_test.cc)
+wsc_target_defaults(fake_clock_test)
+target_link_libraries(fake_clock_test PRIVATE wsc_server_testing
+  GTest::gmock_main)
+gtest_discover_tests(fake_clock_test)

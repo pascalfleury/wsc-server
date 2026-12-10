@@ -80,7 +80,7 @@ WSC 1.1.0 defines only =STATE_QUERY= type =KEEPALIVE (0x00)=, with no way to dis
 - [ ] Spec and SDK issues to raise upstream (index ambiguity, wrong length bytes in two examples, =TS= format, RDM/discovery query types, =TARGET= param, version bytes, SDK bugs): see [[file:WSC_UPSTREAM.org][WSC_UPSTREAM.org]].
 
 * Sessions
-The sessions are the server library, =libwsc_server/=: the sessions, their WebSocket and WebRTC transports, and the hooks an application plugs into. It depends on =libwsc=, Abseil, Asio, libdatachannel and nlohmann_json, and on nothing under =src/=.
+The sessions are the server library, =libwsc_server/=: the sessions, their WebSocket and WebRTC transports, and the hooks an application plugs into. It depends on =libwsc=, Abseil, Asio, libdatachannel and nlohmann_json, and on nothing under =src/=. Its fakes for tests are in =libwsc_server/testing/= (target =wsc_server_testing=); the codec's packet builders for tests are in =libwsc/testing/= (=wsc_codec_testing=).
 
 ** Scope
 A =Session= is one connected WSC peer: one plain WebSocket, or one WebRTC peer connection with all its WSC data channels (D-31). It:

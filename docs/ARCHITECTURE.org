@@ -165,7 +165,7 @@ Supporting pieces:
 #+begin_example
 libwsc/                 codec (static lib, no I/O); testing/: encoded packets for tests
 libwsc_server/          sessions, WebSocket and WebRTC transports, asio.h; hooks: clock, frame,
-                        packet_handler
+                        packet_handler; testing/: fakes for the hooks
 src/
 ├── core/               app, identity, config_store, enums
 ├── memory/             frame_pool
