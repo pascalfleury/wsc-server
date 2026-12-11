@@ -38,7 +38,9 @@ def load_targets(build_dir):
         with open(os.path.join(reply, ref["jsonFile"])) as f:
             target = json.load(f)
         targets[target["name"]] = {
-            "sources": [s["path"].replace(os.sep, "/") for s in target.get("sources", [])],
+            # Generated sources live in the build tree, not the repo.
+            "sources": [s["path"].replace(os.sep, "/") for s in target.get("sources", [])
+                        if not s.get("isGenerated")],
             "links": {names[d["id"]] for d in target.get("dependencies", [])},
         }
     return targets

@@ -8,6 +8,18 @@ target_link_libraries(wsc_core PUBLIC
   PRIVATE absl::algorithm_container absl::check cppitertools::cppitertools
   OpenSSL::Crypto)
 
+# The version, regenerated at each build so that it names the commit.
+add_custom_target(wsc_version_source
+  BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/version.cc
+  COMMAND ${CMAKE_COMMAND} -DVERSION=${PROJECT_VERSION}
+    -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/version.cc
+    -P ${PROJECT_SOURCE_DIR}/cmake/WriteVersion.cmake
+  VERBATIM)
+add_library(wsc_version ${CMAKE_CURRENT_BINARY_DIR}/version.cc version.h)
+wsc_target_defaults(wsc_version)
+add_dependencies(wsc_version wsc_version_source)
+
 # The application object: the only target that may depend on every module.
 add_library(wsc_app app.cc app.h)
 wsc_target_defaults(wsc_app)
