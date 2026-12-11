@@ -13,6 +13,19 @@ option(WSC_FUZZ "Build the libFuzzer targets in fuzz/ (Clang only)" OFF)
 
 include(cmake/ProjectOptions.cmake)
 
+# Faster local builds when the tools are installed; builds without them are
+# unchanged. Paths relative to the source tree, so worktrees share the cache.
+find_program(WSC_CCACHE ccache)
+if(WSC_CCACHE AND NOT DEFINED CMAKE_CXX_COMPILER_LAUNCHER)
+  set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env
+    CCACHE_BASEDIR=${CMAKE_SOURCE_DIR} CCACHE_NOHASHDIR=1 ${WSC_CCACHE})
+endif()
+find_program(WSC_MOLD mold)
+if(WSC_MOLD AND NOT DEFINED CMAKE_LINKER_TYPE
+   AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(CMAKE_LINKER_TYPE MOLD)
+endif()
+
 find_package(absl CONFIG REQUIRED)
 find_package(asio CONFIG REQUIRED)
 find_package(cppitertools CONFIG REQUIRED)
