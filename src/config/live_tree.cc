@@ -51,6 +51,16 @@ absl::StatusOr<Json> LiveTree::Get(std::string_view path) const {
   return NotFound(path);
 }
 
+std::vector<std::pair<std::string, Json>> LiveTree::Values() const {
+  const absl::ReaderMutexLock lock(mutex_);
+  std::vector<std::pair<std::string, Json>> values;
+  values.reserve(entries_.size());
+  for (const Entry& entry : entries_) {
+    values.emplace_back(entry.node.path, entry.node.get());
+  }
+  return values;
+}
+
 absl::StatusOr<Json> LiveTree::Schema(std::string_view path) const {
   const absl::StatusOr<Pointer> tokens = ParsePointer(path);
   if (!tokens.ok()) return NotFound(path);

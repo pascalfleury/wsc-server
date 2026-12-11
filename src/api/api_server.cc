@@ -1,10 +1,16 @@
 #include "src/api/api_server.h"
 
+#include <array>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -22,11 +28,14 @@
 #include "absl/time/time.h"
 #include "httplib.h"
 #include "src/config/config_error.h"
+#include "src/config/merge_patch.h"
 
 namespace wsc_server {
 
 using config::ConfigStore;
 using config::Json;
+using config::LiveTree;
+using config::MergeDiff;
 
 // The change stream's recent events. A reader that falls further behind
 // than kKeep events has missed some and must reload (CONFIG.org).
@@ -54,6 +63,10 @@ class EventLog {
   void Leave() ABSL_LOCKS_EXCLUDED(mutex_) {
     const absl::MutexLock lock(mutex_);
     --readers_;
+  }
+  [[nodiscard]] int readers() const ABSL_LOCKS_EXCLUDED(mutex_) {
+    const absl::MutexLock lock(mutex_);
+    return readers_;
   }
 
   // Wakes every reader and ends their streams.
@@ -167,6 +180,55 @@ std::optional<uint64_t> IfMatch(const httplib::Request& req) {
     return 0;  // revisions start at 1
   }
   return revision;
+}
+
+// Every kCoalesce while a client follows the stream, sends a merge patch for
+// each state and info node whose value changed (CONFIG.org, "Change
+// stream"). A node that appears sends its value, one that goes sends null.
+void WatchTrees(const std::stop_token& stop, const LiveTree& state,
+                const LiveTree& info, EventLog& events) {
+  constexpr auto kCoalesce = std::chrono::milliseconds(100);
+  const std::array<std::pair<std::string_view, const LiveTree*>, 2> trees = {
+      {{"state", &state}, {"info", &info}}};
+  std::array<std::map<std::string, Json>, 2> last;
+  bool watching = false;  // last holds the values the readers know
+  std::mutex mutex;
+  std::condition_variable_any never;
+  std::unique_lock lock(mutex);
+  while (!never.wait_for(lock, stop, kCoalesce, [] { return false; }) &&
+         !stop.stop_requested()) {
+    if (events.readers() == 0) {
+      watching = false;
+      continue;
+    }
+    for (size_t i = 0; i < trees.size(); ++i) {
+      const auto& [name, tree] = trees[i];
+      std::map<std::string, Json> now;
+      for (auto& [path, value] : tree->Values()) {
+        now.emplace(std::move(path), std::move(value));
+      }
+      if (watching) {
+        const auto send = [&events, name](const std::string& path,
+                                          const Json& patch) {
+          events.Append(
+              Json({{"tree", name}, {"path", path}, {"patch", patch}}).dump());
+        };
+        for (const auto& [path, value] : last[i]) {
+          if (!now.contains(path)) send(path, nullptr);
+        }
+        for (const auto& [path, value] : now) {
+          const auto old = last[i].find(path);
+          if (old == last[i].end()) {
+            send(path, value);
+          } else if (old->second != value) {
+            send(path, MergeDiff(old->second, value));
+          }
+        }
+      }
+      last[i] = std::move(now);
+    }
+    watching = true;
+  }
 }
 
 std::string Event(std::string_view tree, const ConfigStore::Change& change) {
@@ -340,13 +402,12 @@ absl::StatusOr<std::unique_ptr<ApiServer>> ApiServer::Start(
     if (!s->listen_after_bind()) LOG(ERROR) << "the API stopped listening";
   });
   api->server_->wait_until_ready();
+  api->watcher_ =
+      std::jthread([&state = trees.state, &info = trees.info,
+                    events = api->events_](const std::stop_token& stop) {
+        WatchTrees(stop, state, info, *events);
+      });
   return api;
-}
-
-void ApiServer::Publish(std::string_view tree, std::string_view path,
-                        const Json& patch) {
-  events_->Append(
-      Json({{"tree", tree}, {"path", path}, {"patch", patch}}).dump());
 }
 
 ApiServer::~ApiServer() {

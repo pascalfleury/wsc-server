@@ -95,7 +95,8 @@ Each step ends green before the next one starts.
 - [X] REST API (cpp-httplib) on its own port (=api_port=, default 4516): GET and merge-patch PATCH per tree and path, layers, schemas, machine-readable errors
 - [X] Restart-only values (=x-restart=): saved, listed in =/info/config/pending_restart=; ports accept 0 (any free port)
 - [X] Change stream: server-sent events with merge patches for =cfg=
-- [ ] =state= and =info= change events, coalesced to 100 ms; =state= patch handlers
+- [X] =state= and =info= change events, coalesced to 100 ms
+- [ ] =state= patch handlers
 - [ ] Channel ranges per DMX-family universe (D-23): merge mode and loss action per range, exclusive ranges with their owner and operator release, F-29 check when a table is saved; expanded into per-channel arrays for =UniverseMerge= / =UniverseStream=
 - [X] USB DMX assignments in the ConfigStore (kind and universes per serial number or socket, set by the operator) (USB_DMX.org)
 - [ ] Metrics

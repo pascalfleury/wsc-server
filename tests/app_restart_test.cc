@@ -66,5 +66,33 @@ TEST_F(AppRestartTest, RestartsWithSessionsOpen) {
   EXPECT_TRUE(result.ok()) << result;
 }
 
+// The change stream sends a node when its value differs: a node must read
+// the same while nothing changes.
+TEST_F(AppRestartTest, InfoReadsTheSameWhileNothingChanges) {
+  const auto app = App::Create(
+      {.state_dir = dir_,
+       .cfg_flags = {
+           {"server",
+            {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}}}});
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  absl::Status result;
+  std::thread runner([&] { result = (*app)->Run(stop.get_token()); });
+  ASSERT_TRUE(WaitForGeneration(**app, 1));
+  const auto port = (*app)->info().Get("/server/port").value().get<int>();
+  Client client(absl::StrCat("ws://127.0.0.1:", port, "/ws"));
+  ASSERT_TRUE(client.WaitOpen());
+  client.Send(Keepalive(1));
+  ASSERT_TRUE(client.WaitReceived(1));
+
+  const config::Json first = (*app)->info().Get("/sessions").value();
+  absl::SleepFor(absl::Milliseconds(50));
+  EXPECT_EQ((*app)->info().Get("/sessions").value(), first);
+  EXPECT_EQ(first.size(), 1u);
+  stop.request_stop();
+  runner.join();
+  EXPECT_TRUE(result.ok()) << result;
+}
+
 }  // namespace
 }  // namespace wsc_server

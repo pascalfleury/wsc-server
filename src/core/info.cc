@@ -33,11 +33,6 @@ std::string Dotted(const std::array<uint8_t, 4>& a) {
   return absl::StrCat(a[0], ".", a[1], ".", a[2], ".", a[3]);
 }
 
-// The wall clock time of `t`, a time of `clock` that is `now` at this call.
-absl::Time ToWall(absl::Time t, absl::Time now) {
-  return absl::Now() - (now - t);
-}
-
 std::string Timestamp(absl::Time t) {
   return absl::FormatTime(absl::RFC3339_full, t, absl::UTCTimeZone());
 }
@@ -235,17 +230,17 @@ absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
 
 absl::Status RegisterGenerationInfo(config::LiveTree& info,
                                     GenerationInfo sources) {
-  RETURN_IF_ERROR(info.Register(
-      {.path = "/sessions",
-       .schema = kArray,
-       .get = [&ws = sources.ws, &clock = sources.clock] {
-         std::vector<WsServer::SessionInfo> sessions = ws.Sessions();
-         const absl::Time now = clock.Now();
-         for (auto& s : sessions) {
-           s.since = ToWall(s.since, now);
-         }
-         return SessionsJson(sessions);
-       }}));
+  // Monotonic clock time + to_wall = wall clock time. Fixed, so a time reads
+  // the same every time and the change stream sees no change.
+  const absl::Duration to_wall = absl::Now() - sources.clock.Now();
+  RETURN_IF_ERROR(info.Register({.path = "/sessions",
+                                 .schema = kArray,
+                                 .get = [&ws = sources.ws, to_wall] {
+                                   std::vector<WsServer::SessionInfo> sessions =
+                                       ws.Sessions();
+                                   for (auto& s : sessions) s.since += to_wall;
+                                   return SessionsJson(sessions);
+                                 }}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/usb_dmx",
        .schema = Object({{"devices", kArray}, {"warnings", kArray}}),
@@ -256,19 +251,17 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
       {.path = "/artnet",
        .schema = Object({{"devices", kArray}, {"broadcast", kArray}}),
        .get = [&artnet = sources.artnet,
-               broadcast = std::move(sources.artnet_broadcast)] {
+               broadcast = std::move(sources.artnet_broadcast), to_wall] {
          // The nodes live on the output's strand. Shared: the post may run
          // after a timed-out wait.
          auto promise = std::make_shared<std::promise<Json>>();
          std::future<Json> result = promise->get_future();
-         artnet.Post(
-             [promise, broadcast](ArtNetStreams& streams, absl::Time now) {
-               std::vector<ArtNetStreams::SeenNode> nodes = streams.Nodes(now);
-               for (auto& seen : nodes) {
-                 seen.last_seen = ToWall(seen.last_seen, now);
-               }
-               promise->set_value(ArtNetJson(nodes, broadcast));
-             });
+         artnet.Post([promise, broadcast, to_wall](ArtNetStreams& streams,
+                                                   absl::Time now) {
+           std::vector<ArtNetStreams::SeenNode> nodes = streams.Nodes(now);
+           for (auto& seen : nodes) seen.last_seen += to_wall;
+           promise->set_value(ArtNetJson(nodes, broadcast));
+         });
          if (result.wait_for(kStrandWait) != std::future_status::ready) {
            return Json();
          }

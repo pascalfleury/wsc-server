@@ -194,7 +194,17 @@ TEST_F(ApiServerTest, StreamsCfgChanges) {
   EXPECT_GE(event["revision"], 2);
 }
 
-TEST_F(ApiServerTest, StreamsPublishedInfoChanges) {
+TEST_F(ApiServerTest, StreamsInfoChanges) {
+  std::atomic<int> count = 0;
+  ASSERT_TRUE(info_
+                  .Register({.path = "/count",
+                             .schema = {{"type", "object"}},
+                             .get =
+                                 [&count] {
+                                   return Json(
+                                       {{"n", count.load()}, {"same", 1}});
+                                 }})
+                  .ok());
   httplib::Client stream_client("127.0.0.1", api_->port());
   std::string received;  // the reader's until it is done
   std::atomic<bool> done = false;
@@ -206,15 +216,17 @@ TEST_F(ApiServerTest, StreamsPublishedInfoChanges) {
     done = true;
   });
   for (int i = 0; i < 100 && !done; ++i) {
-    api_->Publish("info", "/server", {{"generation", 2}});
+    ++count;
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
   reader.join();
+  info_.Unregister("/count");
   ASSERT_TRUE(received.starts_with("data: ")) << received;
-  EXPECT_EQ(Json::parse(received.substr(6, received.find("\n\n") - 6)),
-            Json({{"tree", "info"},
-                  {"path", "/server"},
-                  {"patch", {{"generation", 2}}}}));
+  const Json event = Json::parse(received.substr(6, received.find("\n\n") - 6));
+  EXPECT_EQ(event["tree"], "info");
+  EXPECT_EQ(event["path"], "/count");
+  EXPECT_EQ(event["patch"].size(), 1u) << event;  // only what changed
+  EXPECT_TRUE(event["patch"]["n"].is_number()) << event;
 }
 
 TEST_F(ApiServerTest, LimitsTheOpenChangeStreams) {

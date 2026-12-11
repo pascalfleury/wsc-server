@@ -343,8 +343,6 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   store_->SetRunning(cfg_);
   status_.Started(status_.generation() + 1, (*ws)->port(), api_->port(),
                   !fallback_);
-  // Clients that follow the stream learn of the restart.
-  api_->Publish("info", "/server", status_.ToJson());
   LOG(INFO) << "wsc-server " << Version() << " \""
             << store_->Get("/server/name").value().get<std::string>() << "\" "
             << server_id_.ToString() << " generation " << status_.generation()

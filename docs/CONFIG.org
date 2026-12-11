@@ -43,7 +43,7 @@ The JSON API itself restarts only when a value it runs with changed: =/server/ap
 
 ={"generation": 4, "api_restart": false}=
 
-If the new settings cannot start (a port in use, a missing interface), the server starts again with the last settings that worked and reports the error in =/info/server/last_restart= as ={"error": …, "at": …}=, null again after a restart that started what it was asked to; a remote server cannot be locked out by a bad value. =/info/server= gives the =generation= (1 at process start, +1 per restart) and =started= (UTC), so a client that sees either change knows the server restarted; the change stream sends them as an =info= event at =/server= when a generation starts.
+If the new settings cannot start (a port in use, a missing interface), the server starts again with the last settings that worked and reports the error in =/info/server/last_restart= as ={"error": …, "at": …}=, null again after a restart that started what it was asked to; a remote server cannot be locked out by a bad value. =/info/server= gives the =generation= (1 at process start, +1 per restart) and =started= (UTC), so a client that sees either change knows the server restarted; the change stream sends them as an =info= event at =/server=.
 
 =port= and =api_port= accept 0: the OS picks a free port at each start, =/info/server= reports the port in use, and mDNS announces it (F-60), so clients find the server without a fixed port.
 
@@ -135,7 +135,7 @@ Detail codes are the JSON Schema keyword the value broke, so a client can check 
 
 At most =/server/max_event_streams= clients (default 4) follow the stream at once, since each holds one API thread; one more gets =too_many_streams=. A client that disconnects frees its place when the server next writes to it: at the next event, or at the keep-alive comment sent every 15 s.
 
-=patch= is a merge patch at =path= that turns the previous tree into the new one, so a client that loaded a tree keeps it current by applying each event. =state= and =info= events are coalesced per path to at most one every 100 ms; =cfg= events are sent as they happen. After a reconnect (or a revision gap) a client reloads the trees it shows.
+=patch= is a merge patch at =path= that turns the previous tree into the new one, so a client that loaded a tree keeps it current by applying each event. =cfg= events are sent as they happen. =state= and =info= events are coalesced per node to at most one every 100 ms: while a client follows the stream, the server reads every =state= and =info= node every 100 ms and sends a patch for each node whose value changed (a node that appears sends its value, one that goes sends null). A null value inside a node shows as a removed key, the only way a merge patch can say it. After a reconnect (or a revision gap) a client reloads the trees it shows.
 
 * Open points
 - [ ] Authentication (F-72): bind address only for now; later work.

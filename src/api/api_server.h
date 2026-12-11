@@ -5,7 +5,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <thread>
 
 #include "absl/status/statusor.h"
@@ -51,11 +50,6 @@ class ApiServer {
 
   [[nodiscard]] uint16_t port() const { return port_; }
 
-  // Sends a change of the state or info tree on the change stream: `patch`
-  // is a merge patch at `path`. Thread-safe.
-  void Publish(std::string_view tree, std::string_view path,
-               const config::Json& patch);
-
  private:
   ApiServer(std::unique_ptr<httplib::Server> server,
             std::shared_ptr<EventLog> events);
@@ -64,6 +58,9 @@ class ApiServer {
   std::shared_ptr<EventLog> events_;
   uint16_t port_ = 0;
   std::thread thread_;
+  // Sends the changes of the state and info trees while a client follows
+  // the change stream.
+  std::jthread watcher_;
 };
 
 }  // namespace wsc_server

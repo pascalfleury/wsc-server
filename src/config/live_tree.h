@@ -4,6 +4,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/base/thread_annotations.h"
@@ -37,6 +38,10 @@ class LiveTree {
   // The value at `path`, asking only the nodes at, above or below it;
   // not_found when `path` is not in the tree.
   [[nodiscard]] absl::StatusOr<Json> Get(std::string_view path) const
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // Each node's path and current value.
+  [[nodiscard]] std::vector<std::pair<std::string, Json>> Values() const
       ABSL_LOCKS_EXCLUDED(mutex_);
 
   // The JSON Schema of the value at `path`; not_found when it has none.
