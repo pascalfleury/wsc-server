@@ -10,6 +10,7 @@
 #include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "libwsc/packet.h"
+#include "libwsc/types.h"
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/outputs/datagram_sender.h"
@@ -42,6 +43,9 @@ Uuid SacnCid(const Uuid& server_id, std::string_view output_id);
 // lives on a strand.
 class SacnStreams {
  public:
+  using Config = SacnConfig;
+  static constexpr wsc::Protocol kProtocol = wsc::Protocol::kSacn;
+
   SacnStreams(SacnConfig config, DatagramSender& sender)
       : config_(std::move(config)), sender_(sender) {}
 
