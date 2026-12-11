@@ -20,10 +20,15 @@ namespace {
 using config::Json;
 using config::ValueError;
 
-// shortcut: every value applies at the next start (x-restart); the outputs
-// and the input take live changes once they can be reconfigured running.
+// Applies at the next restart (D-40).
 Json Restart(Json schema) {
   schema["x-restart"] = true;
+  return schema;
+}
+
+// Applies at the next restart, which then also restarts the JSON API.
+Json RestartsApi(Json schema) {
+  schema["x-restart-api"] = true;
   return schema;
 }
 
@@ -131,20 +136,22 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                "Display name of the server; clients identify servers by "
                "ID, not by name."}}},
             {"max_event_streams",
-             Restart({{"type", "integer"},
-                      {"minimum", 0},
-                      {"maximum", 64},
-                      {"description",
-                       "How many clients may follow the change stream "
-                       "/api/v1/events at once; each holds one API thread."}})},
+             RestartsApi(
+                 {{"type", "integer"},
+                  {"minimum", 0},
+                  {"maximum", 64},
+                  {"description",
+                   "How many clients may follow the change stream "
+                   "/api/v1/events at once; each holds one API thread."}})},
             {"port", Port("Port of the WebSocket endpoint ws://host:port/ws; "
                           "0: any free port.")},
-            {"api_port", Port("Port of the JSON API; 0: any free port.")},
+            {"api_port",
+             RestartsApi(Port("Port of the JSON API; 0: any free port."))},
             {"bind_address",
-             Restart({{"type", "string"},
-                      {"maxLength", 45},
-                      {"description",
-                       "Address to listen on; empty: all interfaces."}})}}),
+             RestartsApi({{"type", "string"},
+                          {"maxLength", 45},
+                          {"description",
+                           "Address to listen on; empty: all interfaces."}})}}),
        .defaults = {{"name", HostName()},
                     {"max_event_streams", defaults.max_event_streams},
                     {"port", defaults.port},
@@ -210,13 +217,11 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
   return absl::OkStatus();
 }
 
-absl::StatusOr<Settings> ReadSettings(const config::ConfigStore& store) {
-  const absl::StatusOr<Json> cfg = store.Get("");
-  if (!cfg.ok()) return cfg.status();
-  const Json& server = (*cfg)["server"];
-  const Json& sacn = (*cfg)["outputs"]["sacn"];
-  const Json& artnet = (*cfg)["outputs"]["artnet"];
-  const Json& input = (*cfg)["inputs"]["sacn"];
+absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
+  const Json& server = cfg["server"];
+  const Json& sacn = cfg["outputs"]["sacn"];
+  const Json& artnet = cfg["outputs"]["artnet"];
+  const Json& input = cfg["inputs"]["sacn"];
   Settings settings{
       .port = server["port"].get<uint16_t>(),
       .api_port = server["api_port"].get<uint16_t>(),

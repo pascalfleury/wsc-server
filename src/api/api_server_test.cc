@@ -50,7 +50,14 @@ class ApiServerTest : public testing::Test {
                                .get = [] { return Json({{"version", "1"}}); }})
                     .ok());
     absl::StatusOr<std::unique_ptr<ApiServer>> api = ApiServer::Start(
-        {.port = 0, .bind_address = "127.0.0.1", .max_event_streams = 1},
+        {.port = 0,
+         .bind_address = "127.0.0.1",
+         .max_event_streams = 1,
+         .restart =
+             [this] {
+               ++restarts_;
+               return Json({{"generation", 2}, {"api_restart", false}});
+             }},
         {.cfg = *store_, .state = state_, .info = info_});
     ASSERT_TRUE(api.ok()) << api.status();
     api_ = *std::move(api);
@@ -77,6 +84,7 @@ class ApiServerTest : public testing::Test {
   config::LiveTree info_;
   std::unique_ptr<ApiServer> api_;
   std::unique_ptr<httplib::Client> client_;
+  std::atomic<int> restarts_ = 0;
 };
 
 TEST_F(ApiServerTest, ReadsTreesLayersAndSchemas) {
@@ -175,6 +183,29 @@ TEST_F(ApiServerTest, StreamsCfgChanges) {
   EXPECT_GE(event["revision"], 2);
 }
 
+TEST_F(ApiServerTest, StreamsPublishedInfoChanges) {
+  httplib::Client stream_client("127.0.0.1", api_->port());
+  std::string received;  // the reader's until it is done
+  std::atomic<bool> done = false;
+  std::thread reader([&] {
+    stream_client.Get("/api/v1/events", [&](const char* data, size_t size) {
+      received.append(data, size);
+      return received.find("\n\n") == std::string::npos;
+    });
+    done = true;
+  });
+  for (int i = 0; i < 100 && !done; ++i) {
+    api_->Publish("info", "/server", {{"generation", 2}});
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  reader.join();
+  ASSERT_TRUE(received.starts_with("data: ")) << received;
+  EXPECT_EQ(Json::parse(received.substr(6, received.find("\n\n") - 6)),
+            Json({{"tree", "info"},
+                  {"path", "/server"},
+                  {"patch", {{"generation", 2}}}}));
+}
+
 TEST_F(ApiServerTest, LimitsTheOpenChangeStreams) {
   httplib::Client first("127.0.0.1", api_->port());
   std::atomic<bool> streaming = false;
@@ -214,6 +245,15 @@ TEST_F(ApiServerTest, LimitsTheOpenChangeStreams) {
         [](const char* /*data*/, size_t /*size*/) { return false; });
   }
   EXPECT_EQ(status, 200);
+}
+
+TEST_F(ApiServerTest, RestartAnswersBeforeRestarting) {
+  httplib::Result result = client_->Post("/api/v1/restart");
+  ASSERT_TRUE(result);
+  EXPECT_EQ(result->status, 202);
+  EXPECT_EQ(Body(result), Json({{"generation", 2}, {"api_restart", false}}));
+  EXPECT_EQ(restarts_, 1);
+  EXPECT_EQ(client_->Get("/api/v1/restart")->status, 404);  // POST only
 }
 
 }  // namespace

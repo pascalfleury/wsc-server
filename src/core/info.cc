@@ -1,0 +1,279 @@
+#include "src/core/info.h"
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <future>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/synchronization/mutex.h"
+#include "absl/time/time.h"
+#include "libwsc/status_macros.h"
+#include "src/core/version.h"
+#include "src/platform/net_interfaces.h"
+#include "src/usb_dmx/api/usb_id.h"
+
+namespace wsc_server {
+namespace {
+
+using config::Json;
+using usb_dmx::DeviceState;
+using usb_dmx::IdentityWarningKind;
+using usb_dmx::PortState;
+
+constexpr auto kStrandWait = std::chrono::seconds(1);
+
+std::string Dotted(const std::array<uint8_t, 4>& a) {
+  return absl::StrCat(a[0], ".", a[1], ".", a[2], ".", a[3]);
+}
+
+// The wall clock time of `t`, a time of `clock` that is `now` at this call.
+absl::Time ToWall(absl::Time t, absl::Time now) {
+  return absl::Now() - (now - t);
+}
+
+std::string Timestamp(absl::Time t) {
+  return absl::FormatTime(absl::RFC3339_full, t, absl::UTCTimeZone());
+}
+
+// Stable names: clients key their own texts on them.
+const char* Name(DeviceState state) {
+  switch (state) {
+    case DeviceState::kPresent:
+      return "present";
+    case DeviceState::kProbing:
+      return "probing";
+    case DeviceState::kGone:
+      return "gone";
+    case DeviceState::kNoAccess:
+      return "no_access";
+  }
+  return "unknown";
+}
+
+const char* Name(PortState state) {
+  switch (state) {
+    case PortState::kUnassigned:
+      return "unassigned";
+    case PortState::kReady:
+      return "ready";
+    case PortState::kOffline:
+      return "offline";
+    case PortState::kError:
+      return "error";
+  }
+  return "unknown";
+}
+
+const char* Name(IdentityWarningKind kind) {
+  switch (kind) {
+    case IdentityWarningKind::kSocketKeyed:
+      return "socket_keyed";
+    case IdentityWarningKind::kMaybeMoved:
+      return "maybe_moved";
+    case IdentityWarningKind::kSerialShared:
+      return "serial_shared";
+  }
+  return "unknown";
+}
+
+Json Object(Json properties) {
+  return {{"type", "object"}, {"properties", std::move(properties)}};
+}
+
+const Json kString = {{"type", "string"}};
+const Json kInteger = {{"type", "integer"}};
+const Json kArray = {{"type", "array"}};
+
+}  // namespace
+
+Json SessionsJson(const std::vector<WsServer::SessionInfo>& sessions) {
+  Json list = Json::array();
+  for (const WsServer::SessionInfo& s : sessions) {
+    list.push_back({{"transport",
+                     s.transport == WsServer::SessionInfo::Transport::kWebSocket
+                         ? "websocket"
+                         : "webrtc"},
+                    {"peer", s.peer},
+                    {"since", Timestamp(s.since)}});
+  }
+  return list;
+}
+
+Json UsbDmxJson(const usb_dmx::DeviceTable& table) {
+  Json devices = Json::array();
+  for (const usb_dmx::DeviceEntry& d : table.devices) {
+    Json ports = Json::array();
+    for (const usb_dmx::DmxPortEntry& p : d.ports) {
+      ports.push_back({{"port_id", p.port_id},
+                       {"index", p.index},
+                       {"universe", p.universe ? Json(*p.universe) : Json()},
+                       {"state", Name(p.state)},
+                       {"error", p.error}});
+    }
+    devices.push_back({{"key", d.key},
+                       {"by_serial", d.by_serial},
+                       {"usb_id", ToString(d.id)},
+                       {"manufacturer", d.manufacturer},
+                       {"product", d.product},
+                       {"serial", d.serial},
+                       {"port_path", d.port_path},
+                       {"kind", d.kind},
+                       {"confidence", d.confidence},
+                       {"state", Name(d.state)},
+                       {"error", d.error},
+                       {"ports", std::move(ports)}});
+  }
+  Json warnings = Json::array();
+  for (const usb_dmx::IdentityWarning& w : table.warnings) {
+    warnings.push_back({{"kind", Name(w.kind)},
+                        {"devices", w.devices},
+                        {"message", w.message}});
+  }
+  return {{"devices", std::move(devices)}, {"warnings", std::move(warnings)}};
+}
+
+Json ArtNetJson(const std::vector<ArtNetStreams::SeenNode>& nodes,
+                const std::vector<Ipv4Endpoint>& broadcast) {
+  Json devices = Json::array();
+  for (const ArtNetStreams::SeenNode& seen : nodes) {
+    devices.push_back({{"ip", Dotted(seen.node.ip)},
+                       {"bind_index", seen.node.bind_index},
+                       {"port_addresses", seen.node.port_addresses},
+                       {"last_seen", Timestamp(seen.last_seen)}});
+  }
+  Json addresses = Json::array();
+  for (const Ipv4Endpoint& to : broadcast) {
+    addresses.push_back(Dotted(to.address));
+  }
+  return {{"devices", std::move(devices)}, {"broadcast", std::move(addresses)}};
+}
+
+void ServerStatus::Started(uint64_t generation, uint16_t ws_port,
+                           uint16_t api_port, bool as_asked) {
+  const absl::MutexLock lock(mutex_);
+  if (as_asked) last_restart_ = nullptr;
+  generation_ = generation;
+  started_ = absl::Now();
+  ws_port_ = ws_port;
+  api_port_ = api_port;
+}
+
+void ServerStatus::Failed(const absl::Status& error) {
+  const absl::MutexLock lock(mutex_);
+  last_restart_ = {{"error", std::string(error.message())},
+                   {"at", Timestamp(absl::Now())}};
+}
+
+uint64_t ServerStatus::generation() const {
+  const absl::MutexLock lock(mutex_);
+  return generation_;
+}
+
+Json ServerStatus::ToJson() const {
+  const absl::MutexLock lock(mutex_);
+  return {{"generation", generation_},
+          {"started", Timestamp(started_)},
+          {"port", ws_port_},
+          {"api_port", api_port_},
+          {"last_restart", last_restart_}};
+}
+
+absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
+                                 const config::ConfigStore& store,
+                                 const ServerStatus& status) {
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/server",
+       .schema = Object({{"id", kString},
+                         {"name", kString},
+                         {"version", kString},
+                         {"generation", kInteger},
+                         {"started", kString},
+                         {"port", kInteger},
+                         {"api_port", kInteger},
+                         {"last_restart", {{"type", {"object", "null"}}}}}),
+       .get = [id = server_id.ToString(), &store, &status] {
+         Json server = status.ToJson();
+         server["id"] = id;
+         server["name"] = store.Get("/server/name").value();
+         server["version"] = Version();
+         return server;
+       }}));
+  RETURN_IF_ERROR(
+      info.Register({.path = "/config",
+                     .schema = Object({{"pending_restart", kArray},
+                                       {"api_restart", {{"type", "boolean"}}}}),
+                     .get = [&store] {
+                       Json pending = store.PendingRestart();
+                       bool api = false;
+                       for (const Json& value : pending) {
+                         api = api || value["api"] == true;
+                       }
+                       return Json({{"pending_restart", std::move(pending)},
+                                    {"api_restart", api}});
+                     }}));
+  return info.Register(
+      {.path = "/interfaces", .schema = kArray, .get = [] {
+         Json list = Json::array();
+         const absl::StatusOr<std::vector<Ipv4Interface>> interfaces =
+             ListBroadcastInterfaces();
+         if (!interfaces.ok()) return list;
+         for (const Ipv4Interface& iface : *interfaces) {
+           list.push_back({{"name", iface.name},
+                           {"address", Dotted(iface.address)},
+                           {"netmask", Dotted(iface.netmask)}});
+         }
+         return list;
+       }});
+}
+
+absl::Status RegisterGenerationInfo(config::LiveTree& info,
+                                    GenerationInfo sources) {
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/sessions",
+       .schema = kArray,
+       .get = [&ws = sources.ws, &clock = sources.clock] {
+         std::vector<WsServer::SessionInfo> sessions = ws.Sessions();
+         const absl::Time now = clock.Now();
+         for (auto& s : sessions) {
+           s.since = ToWall(s.since, now);
+         }
+         return SessionsJson(sessions);
+       }}));
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/usb_dmx",
+       .schema = Object({{"devices", kArray}, {"warnings", kArray}}),
+       .get = [&usb_dmx = sources.usb_dmx] {
+         return UsbDmxJson(usb_dmx.Table());
+       }}));
+  return info.Register(
+      {.path = "/artnet",
+       .schema = Object({{"devices", kArray}, {"broadcast", kArray}}),
+       .get = [&artnet = sources.artnet,
+               broadcast = std::move(sources.artnet_broadcast)] {
+         // The nodes live on the output's strand. Shared: the post may run
+         // after a timed-out wait.
+         auto promise = std::make_shared<std::promise<Json>>();
+         std::future<Json> result = promise->get_future();
+         artnet.Post(
+             [promise, broadcast](ArtNetStreams& streams, absl::Time now) {
+               std::vector<ArtNetStreams::SeenNode> nodes = streams.Nodes(now);
+               for (auto& seen : nodes) {
+                 seen.last_seen = ToWall(seen.last_seen, now);
+               }
+               promise->set_value(ArtNetJson(nodes, broadcast));
+             });
+         if (result.wait_for(kStrandWait) != std::future_status::ready) {
+           return Json();
+         }
+         return result.get();
+       }});
+}
+
+}  // namespace wsc_server

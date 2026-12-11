@@ -42,8 +42,9 @@ struct Settings {
 absl::Status RegisterSettings(config::ConfigStore& store,
                               const config::Json& flags);
 
-// The effective values of the nodes RegisterSettings added.
-absl::StatusOr<Settings> ReadSettings(const config::ConfigStore& store);
+// The values of the nodes RegisterSettings added, from `cfg`, an effective
+// cfg tree.
+absl::StatusOr<Settings> ReadSettings(const config::Json& cfg);
 
 }  // namespace wsc_server
 

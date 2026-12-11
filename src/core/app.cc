@@ -24,6 +24,7 @@
 #include "src/api/api_server.h"
 #include "src/config/live_tree.h"
 #include "src/core/identity.h"
+#include "src/core/info.h"
 #include "src/core/version.h"
 #include "src/e131/e131.h"
 #include "src/memory/frame_pool.h"
@@ -83,52 +84,6 @@ void SweepPeriodically(asio::steady_timer& timer, FramePool& pool) {
   });
 }
 
-// The info nodes App owns (CONFIG.org, "Node map").
-absl::Status RegisterInfo(config::LiveTree& info, const Uuid& server_id,
-                          uint16_t ws_port,
-                          const std::atomic<uint16_t>& api_port,
-                          const config::ConfigStore& store) {
-  RETURN_IF_ERROR(info.Register(
-      {.path = "/server",
-       .schema = {{"type", "object"},
-                  {"properties",
-                   {{"id", {{"type", "string"}}},
-                    {"name", {{"type", "string"}}},
-                    {"version", {{"type", "string"}}},
-                    {"port", {{"type", "integer"}}},
-                    {"api_port", {{"type", "integer"}}}}}},
-       .get = [id = server_id.ToString(), ws_port, &api_port, &store] {
-         return config::Json({{"id", id},
-                              {"name", store.Get("/server/name").value()},
-                              {"version", Version()},
-                              {"port", ws_port},
-                              {"api_port", api_port.load()}});
-       }}));
-  RETURN_IF_ERROR(info.Register(
-      {.path = "/config",
-       .schema = {{"type", "object"},
-                  {"properties", {{"pending_restart", {{"type", "array"}}}}}},
-       .get = [&store] {
-         return config::Json({{"pending_restart", store.PendingRestart()}});
-       }}));
-  return info.Register(
-      {.path = "/interfaces", .schema = {{"type", "array"}}, .get = [] {
-         config::Json list = config::Json::array();
-         const absl::StatusOr<std::vector<Ipv4Interface>> interfaces =
-             ListBroadcastInterfaces();
-         if (!interfaces.ok()) return list;
-         const auto dotted = [](const std::array<uint8_t, 4>& a) {
-           return absl::StrCat(a[0], ".", a[1], ".", a[2], ".", a[3]);
-         };
-         for (const Ipv4Interface& iface : *interfaces) {
-           list.push_back({{"name", iface.name},
-                           {"address", dotted(iface.address)},
-                           {"netmask", dotted(iface.netmask)}});
-         }
-         return list;
-       }});
-}
-
 unsigned ThreadCount() {
   return std::clamp(std::thread::hardware_concurrency(), 2u, 4u);
 }
@@ -143,13 +98,109 @@ absl::StatusOr<std::unique_ptr<App>> App::Create(const Options& options) {
       config::ConfigStore::Open(options.state_dir / "config.json");
   if (!store.ok()) return store.status();
   RETURN_IF_ERROR(RegisterSettings(**store, options.cfg_flags));
-  absl::StatusOr<Settings> settings = ReadSettings(**store);
+  absl::StatusOr<config::Json> cfg = (*store)->Get("");
+  if (!cfg.ok()) return cfg.status();
+  absl::StatusOr<Settings> settings = ReadSettings(*cfg);
   if (!settings.ok()) return settings.status();
-  return absl::WrapUnique(
-      new App(*server_id, options, *std::move(store), *std::move(settings)));
+  return absl::WrapUnique(new App(*server_id, options, *std::move(store),
+                                  *std::move(cfg), *std::move(settings)));
+}
+
+App::App(const Uuid& server_id, Options options,
+         std::unique_ptr<config::ConfigStore> store, config::Json cfg,
+         Settings settings)
+    : server_id_(server_id),
+      options_(std::move(options)),
+      store_(std::move(store)),
+      cfg_(std::move(cfg)),
+      settings_(std::move(settings)) {}
+
+App::~App() = default;
+
+config::Json App::RequestRestart() {
+  bool api = false;
+  for (const config::Json& value : store_->PendingRestart()) {
+    api = api || value["api"] == true;
+  }
+  {
+    const absl::MutexLock lock(mutex_);
+    restart_requested_ = true;
+  }
+  return {{"generation", status_.generation() + 1}, {"api_restart", api}};
+}
+
+App::Outcome App::WaitForStopOrRestart() {
+  const absl::MutexLock lock(mutex_);
+  mutex_.Await(absl::Condition(
+      +[](App* app) ABSL_EXCLUSIVE_LOCKS_REQUIRED(app->mutex_) {
+        return app->stopped_ || app->restart_requested_;
+      },
+      this));
+  if (stopped_) return Outcome::kStop;
+  restart_requested_ = false;
+  return Outcome::kRestart;
+}
+
+absl::Status App::EnsureApi(const ApiServer::Options& options) {
+  if (api_ != nullptr && options.port == api_options_.port &&
+      options.bind_address == api_options_.bind_address &&
+      options.max_event_streams == api_options_.max_event_streams) {
+    return absl::OkStatus();
+  }
+  api_.reset();  // its clients reconnect
+  absl::StatusOr<std::unique_ptr<ApiServer>> api = ApiServer::Start(
+      options, {.cfg = *store_, .state = state_, .info = info_});
+  if (!api.ok()) return api.status();
+  api_ = *std::move(api);
+  api_options_ = options;
+  return absl::OkStatus();
 }
 
 absl::Status App::Run(std::stop_token stop) {
+  const std::stop_callback on_stop(stop, [this] {
+    const absl::MutexLock lock(mutex_);
+    stopped_ = true;
+  });
+  RETURN_IF_ERROR(RegisterProcessInfo(info_, server_id_, *store_, status_));
+
+  // Starts a generation from `cfg`, an effective cfg tree.
+  const auto run_from = [this](config::Json cfg) -> absl::StatusOr<Outcome> {
+    absl::StatusOr<Settings> settings = ReadSettings(cfg);
+    if (!settings.ok()) return settings.status();
+    cfg_ = std::move(cfg);
+    settings_ = *std::move(settings);
+    return RunGeneration();
+  };
+  std::optional<config::Json> last_good;
+  absl::Status result = absl::OkStatus();
+  for (bool first = true;; first = false) {
+    absl::StatusOr<config::Json> next = first ? cfg_ : store_->Get("");
+    absl::StatusOr<Outcome> outcome =
+        next.ok() ? run_from(*std::move(next)) : next.status();
+    if (!outcome.ok() && last_good) {
+      LOG(ERROR) << "restart failed, starting the last settings that "
+                    "worked again: "
+                 << outcome.status();
+      status_.Failed(outcome.status());
+      fallback_ = true;
+      outcome = run_from(*last_good);
+      fallback_ = false;
+    }
+    if (!outcome.ok()) {
+      result = outcome.status();
+      break;
+    }
+    last_good = cfg_;
+    if (*outcome == Outcome::kStop) break;
+    LOG(INFO) << "restarting";
+  }
+  api_.reset();
+  WsServer::ShutdownLibrary();
+  LOG(INFO) << "wsc-server stopped";
+  return result;
+}
+
+absl::StatusOr<App::Outcome> App::RunGeneration() {
   // Declaration order is teardown order in reverse: the threads are joined
   // before the components their posted work refers to are destroyed.
   asio::io_context io;
@@ -246,6 +297,12 @@ absl::Status App::Run(std::stop_token stop) {
     work.reset();
     io.stop();
     threads.clear();  // joins
+    // Run what stop() left queued while the components exist: the last
+    // work of a closed session releases it, and its destructor calls the
+    // Router and the adapters. Dropped with the io_context instead, it
+    // would run after them.
+    io.restart();
+    io.poll();
   };
 
   absl::StatusOr<std::unique_ptr<WsServer>> ws = WsServer::Create(
@@ -258,48 +315,45 @@ absl::Status App::Run(std::stop_token stop) {
     return ws.status();
   }
 
-  const uint16_t ws_port = (*ws)->port();
-  config::LiveTree state;
-  config::LiveTree info;
-  std::atomic<uint16_t> api_port = 0;  // known once the API listens
-  const absl::Status info_status =
-      RegisterInfo(info, server_id_, ws_port, api_port, *store_);
-  absl::StatusOr<std::unique_ptr<ApiServer>> api =
-      info_status.ok()
-          ? ApiServer::Start({.port = settings_.api_port,
-                              .bind_address = settings_.bind_address,
-                              .max_event_streams = settings_.max_event_streams},
-                             {.cfg = *store_, .state = state, .info = info})
-          : info_status;
-  if (!api.ok()) {
+  const auto remove_info = [this] {
+    for (const std::string_view path : kGenerationInfoPaths) {
+      info_.Unregister(path);  // waits for reads in progress
+    }
+  };
+  absl::Status started =
+      RegisterGenerationInfo(info_, {.ws = **ws,
+                                     .usb_dmx = usb_dmx,
+                                     .artnet = artnet,
+                                     .clock = clock,
+                                     .artnet_broadcast = artnet_broadcasts});
+  if (started.ok()) {
+    started = EnsureApi({.port = settings_.api_port,
+                         .bind_address = settings_.bind_address,
+                         .max_event_streams = settings_.max_event_streams,
+                         .restart = [this] { return RequestRestart(); }});
+  }
+  if (!started.ok()) {
+    remove_info();
     ws->reset();
     stop_threads();
-    WsServer::ShutdownLibrary();
-    return api.status();
+    return started;
   }
 
-  api_port = (*api)->port();
+  store_->SetRunning(cfg_);
+  status_.Started(status_.generation() + 1, (*ws)->port(), api_->port(),
+                  !fallback_);
+  // Clients that follow the stream learn of the restart.
+  api_->Publish("info", "/server", status_.ToJson());
   LOG(INFO) << "wsc-server " << Version() << " \""
             << store_->Get("/server/name").value().get<std::string>() << "\" "
-            << server_id_.ToString() << " running, WebSocket on port "
-            << ws_port << " /ws, JSON API on port " << (*api)->port()
-            << " /api/v1";
-  {
-    absl::Mutex mutex;
-    bool stopped = false;
-    const std::stop_callback on_stop(stop, [&] {
-      absl::MutexLock lock(mutex);
-      stopped = true;
-    });
-    absl::MutexLock lock(mutex);
-    mutex.Await(absl::Condition(&stopped));
-  }
-  api->reset();
+            << server_id_.ToString() << " generation " << status_.generation()
+            << " running, WebSocket on port " << (*ws)->port()
+            << " /ws, JSON API on port " << api_->port() << " /api/v1";
+  const Outcome outcome = WaitForStopOrRestart();
+  remove_info();
   ws->reset();  // closes the connections first
   stop_threads();
-  WsServer::ShutdownLibrary();
-  LOG(INFO) << "wsc-server stopped";
-  return absl::OkStatus();
+  return outcome;
 }
 
 }  // namespace wsc_server

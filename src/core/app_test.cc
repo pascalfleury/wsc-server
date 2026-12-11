@@ -8,7 +8,10 @@
 #include <thread>
 
 #include "absl/status/status.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
 #include "gtest/gtest.h"
+#include "src/config/config_store.h"
 
 namespace wsc_server {
 namespace {
@@ -80,6 +83,75 @@ TEST_F(AppTest, RunReturnsWhenStopIsRequestedFromAnotherThread) {
   std::stop_source stop;
   std::jthread stopper([&stop] { stop.request_stop(); });
   EXPECT_TRUE((*app)->Run(stop.get_token()).ok());
+}
+
+// Runs the app on a thread until the test ends.
+class RunningApp {
+ public:
+  explicit RunningApp(App& app)
+      : app_(app), thread_([this] { result_ = app_.Run(stop_.get_token()); }) {}
+  ~RunningApp() { Stop().IgnoreError(); }
+
+  absl::Status Stop() {
+    stop_.request_stop();
+    if (thread_.joinable()) thread_.join();
+    return result_;
+  }
+
+  // Waits up to 10 s for generation `n`.
+  bool WaitForGeneration(uint64_t n) {
+    for (int i = 0; i < 1000 && app_.generation() < n; ++i) {
+      absl::SleepFor(absl::Milliseconds(10));
+    }
+    return app_.generation() >= n;
+  }
+
+ private:
+  App& app_;
+  std::stop_source stop_;
+  absl::Status result_;
+  std::thread thread_;
+};
+
+TEST_F(AppTest, RestartBuildsANewGenerationFromTheSavedSettings) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+
+  ASSERT_TRUE((*app)->store().Patch("/outputs/artnet/sync", true).ok());
+  EXPECT_EQ((*app)->info().Get("/config/pending_restart").value().size(), 1u);
+  EXPECT_EQ((*app)->RequestRestart(),
+            config::Json({{"generation", 2}, {"api_restart", false}}));
+  ASSERT_TRUE(running.WaitForGeneration(2));
+
+  EXPECT_TRUE((*app)->info().Get("/config/pending_restart").value().empty());
+  EXPECT_EQ((*app)->info().Get("/server/last_restart").value(), nullptr);
+  EXPECT_TRUE((*app)->info().Get("/sessions").ok());  // the new generation's
+  EXPECT_TRUE(running.Stop().ok());
+}
+
+TEST_F(AppTest, SettingsThatCannotStartFallBackToTheLastThatWorked) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+
+  // TEST-NET-1: no interface has it, so nothing can listen there.
+  ASSERT_TRUE((*app)->store().Patch("/server/bind_address", "192.0.2.1").ok());
+  EXPECT_EQ((*app)->RequestRestart()["api_restart"], true);
+  ASSERT_TRUE(running.WaitForGeneration(2));
+
+  const config::Json server = (*app)->info().Get("/server").value();
+  ASSERT_TRUE(server["last_restart"].is_object()) << server.dump();
+  EXPECT_FALSE(server["last_restart"]["error"].get<std::string>().empty());
+  // Still the old address, so the saved one is still pending.
+  const config::Json pending =
+      (*app)->info().Get("/config/pending_restart").value();
+  ASSERT_EQ(pending.size(), 1u);
+  EXPECT_EQ(pending[0]["running"], "127.0.0.1");
+  EXPECT_EQ((*app)->info().Get("/config/api_restart").value(), true);
+  EXPECT_TRUE(running.Stop().ok());
 }
 
 }  // namespace

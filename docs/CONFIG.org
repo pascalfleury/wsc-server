@@ -17,25 +17,33 @@ A component that changes a =cfg= value at runtime does not write =cfg=: =cfg= on
 * Node map
 The paths each component owns:
 
-| Tree    | Path                     | Keys                                                            | Owner           |
-|---------+--------------------------+-----------------------------------------------------------------+-----------------|
-| =cfg=   | =/server=                | =name=, =port=, =api_port=, =bind_address=, =max_event_streams= | =App=           |
-| =cfg=   | =/outputs/sacn=          | =merge=, =loss_action=                                          | sACN output     |
-| =cfg=   | =/outputs/artnet=        | =merge=, =loss_action=, =sync=, =strict=                        | Art-Net output  |
-| =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                           | E1.31 input     |
-| =cfg=   | =/usb_dmx/devices/{key}= | =kind=, =universes=                                             | USB DMX service |
-| =info=  | =/server=                | =id=, =name=, =version=, =port=, =api_port= (the ones in use)   | =App=           |
-| =info=  | =/config=                | =pending_restart=                                               | =ConfigStore=   |
-| =info=  | =/interfaces=            | per interface: name, address, netmask                           | platform        |
-| =info=  | =/sessions=              | per session: transport, peer, since                             | WSC server      |
-| =info=  | =/usb_dmx/devices=       | the device table                                                | USB DMX service |
-| =info=  | =/artnet/devices=        | =nodes= (from ArtPollReply), =broadcast=                        | Art-Net output  |
-| =state= | (empty)                  | channel-range release comes with D-23                           |                 |
+| Tree    | Path                     | Keys                                                                                 | Owner           |
+|---------+--------------------------+--------------------------------------------------------------------------------------+-----------------|
+| =cfg=   | =/server=                | =name=, =port=, =api_port=, =bind_address=, =max_event_streams=                      | =App=           |
+| =cfg=   | =/outputs/sacn=          | =merge=, =loss_action=                                                               | sACN output     |
+| =cfg=   | =/outputs/artnet=        | =merge=, =loss_action=, =sync=, =strict=                                             | Art-Net output  |
+| =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                                                | E1.31 input     |
+| =cfg=   | =/usb_dmx/devices/{key}= | =kind=, =universes=                                                                  | USB DMX service |
+| =info=  | =/server=                | =id=, =name=, =version=, =port=, =api_port=, =generation=, =started=, =last_restart= | =App=           |
+| =info=  | =/config=                | =pending_restart=, =api_restart=                                                     | =ConfigStore=   |
+| =info=  | =/interfaces=            | per interface: name, address, netmask                                                | platform        |
+| =info=  | =/sessions=              | per session: transport (websocket, webrtc), peer address, since (UTC)                | WSC server      |
+| =info=  | =/usb_dmx=               | =devices= (the device table), =warnings= (=IdentityWarning=s)                        | USB DMX service |
+| =info=  | =/artnet=                | =devices= (nodes heard in the last 5.5 s), =broadcast=                               | Art-Net output  |
+| =state= | (empty)                  | channel-range release comes with D-23                                                |                 |
 
-=/usb_dmx/devices/{key}= is a collection node: =/usb_dmx= hands =devices= to it, and =key= is the device's serial number or USB socket. Device tables live in =info= at =/{protocol}/devices= (F-54).
+=/usb_dmx/devices/{key}= is a collection node: =/usb_dmx= hands =devices= to it, and =key= is the device's serial number or USB socket. Device tables live in =info= at =/{protocol}/devices= (F-54). Times in =info= are UTC wall clock times (RFC 3339); state names are stable lowercase words (=no_access=, =unassigned=, ...) that clients may key their own texts on.
 
-* Values that need a restart
-Some =cfg= values cannot change while the server runs: =/server/port=, =/server/api_port=, =/server/bind_address= and =/server/max_event_streams=. Their schema marks them =x-restart: true=. The store accepts and saves them like any value; the running server keeps the old ones, and =/info/config/pending_restart= lists the paths whose saved value differs from the running one, each with both values, until the next start.
+* Restart
+Most =cfg= values apply at the next restart: their schema marks them =x-restart: true=. The store accepts and saves them like any value; the running server keeps the old ones, and =/info/config/pending_restart= lists each path whose saved value differs from the running one, with both values. A client edits any number of values, then applies them all at once with a restart. Values without =x-restart= (=/server/name=) apply at once.
+
+=POST /api/v1/restart= restarts the server in its process (D-40). The server answers first, then tears down every component it built from the settings and builds them again from the current ones: outputs, inputs, USB DMX, the WSC endpoint and its sessions. The server ID, the config store and the change stream stay. WSC clients lose their connection and reconnect; outputs stop and start again, which shows as a short change in the lighting. Nothing carries levels across the restart.
+
+The JSON API itself restarts only when a value it runs with changed: =/server/api_port=, =/server/bind_address= or =/server/max_event_streams=, marked =x-restart-api: true=. Then its clients reconnect too. Each =pending_restart= entry says =api: true= for those values, =/info/config/api_restart= is true while any is pending, and the =POST= answer repeats it, so a UI can warn before the API goes away:
+
+={"generation": 4, "api_restart": false}=
+
+If the new settings cannot start (a port in use, a missing interface), the server starts again with the last settings that worked and reports the error in =/info/server/last_restart= as ={"error": …, "at": …}=, null again after a restart that started what it was asked to; a remote server cannot be locked out by a bad value. =/info/server= gives the =generation= (1 at process start, +1 per restart) and =started= (UTC), so a client that sees either change knows the server restarted; the change stream sends them as an =info= event at =/server= when a generation starts.
 
 =port= and =api_port= accept 0: the OS picks a free port at each start, =/info/server= reports the port in use, and mDNS announces it (F-60), so clients find the server without a fixed port.
 
@@ -80,6 +88,7 @@ Served by cpp-httplib (D-11) under =/api/v1=.
 | =PATCH /api/v1/{tree}[/{path}]=           | applies a merge patch (=application/merge-patch+json=); not on =info=    |
 | =GET /api/v1/schema/{tree}[/{path}]=      | the JSON Schema of the subtree                                           |
 | =GET /api/v1/events=                      | the change stream (below)                                                |
+| =POST /api/v1/restart=                    | restarts the server in its process (see Restart)                         |
 
 The API listens on its own port, =api_port= (default 4516), next to the WSC port (4515): libdatachannel's WebSocket server owns that one.
 
@@ -119,6 +128,8 @@ Detail codes are the JSON Schema keyword the value broke, so a client can check 
 =GET /api/v1/events= is a server-sent events stream. Each change of any tree sends one event:
 
 ={"tree": "cfg", "path": "/outputs/artnet", "patch": {"strict": true}, "revision": 42}=
+
+=revision= is the =cfg= revision; =state= and =info= events have none.
 
 At most =/server/max_event_streams= clients (default 4) follow the stream at once, since each holds one API thread; one more gets =too_many_streams=. A client that disconnects frees its place when the server next writes to it: at the next event, or at the keep-alive comment sent every 15 s.
 

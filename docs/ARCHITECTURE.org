@@ -169,7 +169,7 @@ libwsc/                 codec (static lib, no I/O); testing/: encoded packets fo
 libwsc_server/          sessions, WebSocket and WebRTC transports, asio.h; hooks: clock, frame,
                         packet_handler; testing/: fakes for the hooks
 src/
-├── core/               app, settings (the App's cfg nodes), identity, atomic_file, enums
+├── core/               app, settings (the App's cfg nodes), info (its info nodes), identity, atomic_file, version, enums
 ├── config/             config_store (cfg layers, validation, persistence), live_tree (state, info), schema_check, json_pointer, config_error
 ├── memory/             frame_pool
 ├── routing/            router (forward, stateless)

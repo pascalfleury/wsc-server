@@ -81,7 +81,9 @@ absl::StatusOr<std::unique_ptr<WsServer>> WsServer::Create(
   server->server_ = rtcCreateWebSocketServer(&config, &WsServer::OnClient);
   if (server->server_ < 0) {
     return absl::UnavailableError(
-        absl::StrCat("cannot listen for WebSockets on port ", options.port));
+        absl::StrCat("cannot listen for WebSockets on ",
+                     options.bind_address.empty() ? "*" : options.bind_address,
+                     ":", options.port));
   }
   rtcSetUserPointer(server->server_, server.get());
   return server;

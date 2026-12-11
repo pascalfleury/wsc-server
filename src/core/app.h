@@ -6,9 +6,14 @@
 #include <stop_token>
 #include <utility>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/synchronization/mutex.h"
+#include "src/api/api_server.h"
 #include "src/config/config_store.h"
+#include "src/config/live_tree.h"
+#include "src/core/info.h"
 #include "src/core/settings.h"
 #include "src/core/uuid.h"
 #include "src/usb_dmx/usb_dmx_config.h"
@@ -33,25 +38,56 @@ class App {
 
   App(const App&) = delete;
   App& operator=(const App&) = delete;
+  ~App();
 
-  // Blocks until `stop` is requested.
+  // Runs generations until `stop` is requested: each is built from the
+  // current settings and runs until a restart is requested (CONFIG.org,
+  // "Restart", D-40). Fails when the first one cannot start.
   absl::Status Run(std::stop_token stop);
 
+  // Asks Run to restart; returns the answer to POST /api/v1/restart.
+  // Thread-safe; does not wait.
+  config::Json RequestRestart() ABSL_LOCKS_EXCLUDED(mutex_);
+
   [[nodiscard]] const Uuid& server_id() const { return server_id_; }
+  // The settings of the generation that runs, or will run first.
   [[nodiscard]] const Settings& settings() const { return settings_; }
+  // 0 before the first generation runs. Thread-safe.
+  [[nodiscard]] uint64_t generation() const { return status_.generation(); }
+  // What the JSON API serves; thread-safe.
+  [[nodiscard]] config::ConfigStore& store() { return *store_; }
+  [[nodiscard]] const config::LiveTree& info() const { return info_; }
 
  private:
+  enum class Outcome : uint8_t { kStop, kRestart };
+
   App(const Uuid& server_id, Options options,
-      std::unique_ptr<config::ConfigStore> store, Settings settings)
-      : server_id_(server_id),
-        options_(std::move(options)),
-        store_(std::move(store)),
-        settings_(std::move(settings)) {}
+      std::unique_ptr<config::ConfigStore> store, config::Json cfg,
+      Settings settings);
+
+  // Builds the components from settings_, runs them until a stop or
+  // restart request, and tears them down again. Fails, having torn down
+  // what it built, when they cannot start.
+  absl::StatusOr<Outcome> RunGeneration();
+  // Starts the JSON API, or starts it again when its options changed.
+  absl::Status EnsureApi(const ApiServer::Options& options);
+  Outcome WaitForStopOrRestart() ABSL_LOCKS_EXCLUDED(mutex_);
 
   Uuid server_id_;
   Options options_;
   std::unique_ptr<config::ConfigStore> store_;
-  Settings settings_;  // as the server started
+  config::Json cfg_;   // the effective cfg settings_ came from
+  Settings settings_;  // what the current generation runs with
+  config::LiveTree state_;
+  config::LiveTree info_;
+  ServerStatus status_;
+  std::unique_ptr<ApiServer> api_;
+  ApiServer::Options api_options_;  // what api_ runs with
+  bool fallback_ = false;  // RunGeneration runs the last settings that worked
+
+  absl::Mutex mutex_;
+  bool stopped_ ABSL_GUARDED_BY(mutex_) = false;
+  bool restart_requested_ ABSL_GUARDED_BY(mutex_) = false;
 };
 
 }  // namespace wsc_server

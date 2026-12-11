@@ -177,8 +177,10 @@ std::string Event(std::string_view tree, const ConfigStore::Change& change) {
       .dump();
 }
 
-void AddRoutes(httplib::Server& server, ApiServer::Trees trees,
-               const std::shared_ptr<EventLog>& events, int max_streams) {
+void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
+               ApiServer::Trees trees,
+               const std::shared_ptr<EventLog>& events) {
+  const int max_streams = options.max_event_streams;
   const auto live = [trees](std::string_view tree) -> const config::LiveTree& {
     return tree == "state" ? trees.state : trees.info;
   };
@@ -277,6 +279,15 @@ void AddRoutes(httplib::Server& server, ApiServer::Trees trees,
             [events](bool /*success*/) { events->Leave(); });
       });
 
+  if (options.restart) {
+    server.Post("/api/v1/restart",
+                [restart = options.restart](const httplib::Request& /*req*/,
+                                            httplib::Response& res) {
+                  res.status = 202;  // the restart follows the answer
+                  res.set_content(restart().dump(), std::string(kJson));
+                });
+  }
+
   server.set_error_handler([](const httplib::Request& req,
                               httplib::Response& res) {
     if (res.status == 404 && res.body.empty()) {
@@ -304,7 +315,7 @@ absl::StatusOr<std::unique_ptr<ApiServer>> ApiServer::Start(
 
   auto server = std::make_unique<httplib::Server>();
   server->set_payload_max_length(kMaxBody);
-  AddRoutes(*server, trees, events, options.max_event_streams);
+  AddRoutes(*server, options, trees, events);
 
   const std::string host =
       options.bind_address.empty() ? "0.0.0.0" : options.bind_address;
@@ -327,6 +338,12 @@ absl::StatusOr<std::unique_ptr<ApiServer>> ApiServer::Start(
   });
   api->server_->wait_until_ready();
   return api;
+}
+
+void ApiServer::Publish(std::string_view tree, std::string_view path,
+                        const Json& patch) {
+  events_->Append(
+      Json({{"tree", tree}, {"path", path}, {"patch", patch}}).dump());
 }
 
 ApiServer::~ApiServer() {

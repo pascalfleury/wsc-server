@@ -253,3 +253,10 @@ Art-Net 4 forbids broadcasting ArtDmx: a controller unicasts each universe to th
 :STATUS: confirmed
 :END:
 The server exposes =cfg= (settings, persisted), =state= (runtime, writable) and =info= (read-only), as WLED does. Each component owns nodes at paths in these trees and may hand a key to another node. Clients read any subtree and write partial trees as JSON Merge Patch (RFC 7386); a =cfg= patch applies fully or not at all. Stored settings override command-line flags, which override defaults; each layer stays readable so a client can show where a flag differs. Clients get changes pushed as server-sent events, each a merge patch with the tree's revision. The API takes no shape from the planned web UI. Design: CONFIG.org.
+
+* D-40 Settings apply by restarting the server in its process
+:PROPERTIES:
+:DATE: 2026-12-11
+:STATUS: confirmed
+:END:
+Components are not reconfigured while they run. =POST /api/v1/restart= tears down everything built from the settings and builds it again from the current =cfg=, in the same process: the server ID, the config store and the change stream stay, and the JSON API restarts only when its own settings changed, which the API says beforehand. A client edits several values, then applies them in one step. WSC clients reconnect, and the lighting shows a short change: no levels, sequence numbers or streams carry across, which keeps that state out of the components; a hand-over can be added later if a blip must not show. Settings that fail to start fall back to the last ones that worked. Design: CONFIG.org.
