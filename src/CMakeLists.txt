@@ -1,4 +1,5 @@
 add_subdirectory(artnet)
+add_subdirectory(config)
 add_subdirectory(core)
 add_subdirectory(e131)
 add_subdirectory(translators)

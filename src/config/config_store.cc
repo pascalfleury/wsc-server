@@ -1,0 +1,353 @@
+#include "src/config/config_store.h"
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "src/config/config_error.h"
+#include "src/config/json_pointer.h"
+#include "src/config/schema_check.h"
+#include "src/core/atomic_file.h"
+
+namespace wsc_server::config {
+namespace {
+
+// Removes members whose value is an empty object: in merge-patch terms
+// they set nothing, and the stored layer stays minimal.
+void Prune(Json& tree) {
+  if (!tree.is_object()) return;
+  for (auto it = tree.begin(); it != tree.end();) {
+    Prune(*it);
+    if (it->is_object() && it->empty()) {
+      it = tree.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+// Applies `patch` as a JSON Merge Patch to the member of `tree` at `path`.
+void MergeAt(Json& tree, const Pointer& path, const Json& patch) {
+  if (path.empty()) {
+    tree.merge_patch(patch);
+    if (!tree.is_object()) tree = Json::object();
+    return;
+  }
+  Json& parent = Make(tree, std::span(path).first(path.size() - 1));
+  if (!parent.is_object()) parent = Json::object();
+  if (patch.is_null()) {
+    parent.erase(path.back());
+  } else if (patch.is_object()) {
+    Json& target = parent[path.back()];
+    if (!target.is_object()) target = Json::object();
+    target.merge_patch(patch);
+  } else {
+    parent[path.back()] = patch;
+  }
+}
+
+absl::Status NotFound(std::string_view path) {
+  return Error(kNotFound, absl::StrCat("no such path: \"", path, "\""),
+               {{"path", path}});
+}
+
+}  // namespace
+
+absl::StatusOr<std::unique_ptr<ConfigStore>> ConfigStore::Open(
+    std::filesystem::path file) {
+  Json stored = Json::object();
+  std::error_code ec;
+  if (std::filesystem::exists(file, ec)) {
+    std::ifstream in(file, std::ios::binary);
+    std::stringstream text;
+    text << in.rdbuf();
+    stored = Json::parse(text.str(), nullptr, false);
+    if (!in || !stored.is_object()) {
+      return absl::DataLossError(absl::StrCat(
+          "\"", file.string(), "\" is not a JSON object; fix or remove it"));
+    }
+  } else if (ec) {
+    return absl::UnavailableError(
+        absl::StrCat("cannot access \"", file.string(), "\": ", ec.message()));
+  }
+  Prune(stored);
+  return std::unique_ptr<ConfigStore>(
+      new ConfigStore(std::move(file), std::move(stored)));
+}
+
+Json ConfigStore::Effective(const Node& node, const Json& stored) {
+  Json effective = node.config.defaults;
+  effective.merge_patch(node.flags);
+  if (const Json* subtree = Find(stored, node.path)) {
+    effective.merge_patch(*subtree);
+  }
+  return effective;
+}
+
+std::vector<ValueError> ConfigStore::Validate(const Node& node,
+                                              const Json& effective) {
+  std::vector<ValueError> errors =
+      CheckSchema(node.config.schema, effective, node.config.path);
+  if (errors.empty() && node.config.check) {
+    errors = node.config.check(effective);
+  }
+  return errors;
+}
+
+absl::Status ConfigStore::Register(ConfigNode config, Json flags) {
+  absl::StatusOr<Pointer> path = ParsePointer(config.path);
+  if (!path.ok()) return path.status();
+  const absl::MutexLock lock(mutex_);
+  for (const Node& other : nodes_) {
+    if (Related(*path, other.path)) {
+      return absl::InvalidArgumentError(absl::StrCat(
+          "config node ", config.path, " overlaps ", other.config.path));
+    }
+  }
+  if (flags.is_null()) flags = Json::object();
+  Node node{.config = std::move(config), .path = *path, .flags = flags};
+
+  Json base = node.config.defaults;
+  base.merge_patch(node.flags);
+  if (std::vector<ValueError> errors = Validate(node, base); !errors.empty()) {
+    return ValidationFailed(errors);
+  }
+  Json effective = Effective(node, stored_);
+  if (std::vector<ValueError> errors = Validate(node, effective);
+      !errors.empty()) {
+    for (const ValueError& e : errors) {
+      LOG(WARNING) << "stored config " << e.path << ": " << e.message;
+    }
+    LOG(WARNING) << "dropping the stored values of " << node.config.path;
+    MergeAt(stored_, node.path, nullptr);
+    Prune(stored_);
+    effective = std::move(base);
+  }
+
+  if (const auto properties = node.config.schema.find("properties");
+      properties != node.config.schema.end() && properties->is_object()) {
+    for (const auto& [key, schema] : properties->items()) {
+      const auto restart = schema.find("x-restart");
+      if (restart == schema.end() || *restart != true) continue;
+      const auto value = effective.find(key);
+      restart_values_.push_back(
+          {.path = absl::StrCat(node.config.path,
+                                FormatPointer(std::vector<std::string>{key})),
+           .running = value != effective.end() ? *value : Json(nullptr)});
+    }
+  }
+  nodes_.push_back(std::move(node));
+  return absl::OkStatus();
+}
+
+Json ConfigStore::Tree(Layer layer) const {
+  Json tree = Json::object();
+  for (const Node& node : nodes_) {
+    switch (layer) {
+      case Layer::kEffective:
+        Make(tree, node.path) = Effective(node, stored_);
+        break;
+      case Layer::kDefaults:
+        Make(tree, node.path) = node.config.defaults;
+        break;
+      case Layer::kFlags:
+        if (!node.flags.empty()) Make(tree, node.path) = node.flags;
+        break;
+      case Layer::kStored:
+        if (const Json* subtree = Find(stored_, node.path)) {
+          Make(tree, node.path) = *subtree;
+        }
+        break;
+    }
+  }
+  return tree;
+}
+
+bool ConfigStore::Known(const Pointer& path) const {
+  if (path.empty()) return true;
+  for (const Node& node : nodes_) {
+    if (Related(node.path, path)) return true;
+  }
+  return false;
+}
+
+absl::StatusOr<Json> ConfigStore::Get(std::string_view path,
+                                      Layer layer) const {
+  const absl::StatusOr<Pointer> tokens = ParsePointer(path);
+  const absl::MutexLock lock(mutex_);
+  if (!tokens.ok() || !Known(*tokens)) return NotFound(path);
+  const Json tree = Tree(layer);
+  if (const Json* value = Find(tree, *tokens)) return *value;
+  if (layer == Layer::kStored || layer == Layer::kFlags) return nullptr;
+  return NotFound(path);
+}
+
+void ConfigStore::CheckKeys(Pointer& path, const Json& patch,
+                            std::vector<ValueError>& errors) const {
+  for (const Node& node : nodes_) {
+    if (StartsWith(path, node.path)) return;  // the node's schema decides
+  }
+  if (patch.is_null()) return;  // resets everything below
+  if (!patch.is_object()) {
+    errors.push_back(
+        {.path = FormatPointer(path),
+         .code = "type",
+         .message = absl::StrCat(patch.dump(), " is not of type object"),
+         .params = {{"value", patch}, {"expected", Json::array({"object"})}}});
+    return;
+  }
+  for (const auto& [key, member] : patch.items()) {
+    path.push_back(key);
+    if (Known(path)) {
+      CheckKeys(path, member, errors);
+      path.pop_back();
+      continue;
+    }
+    path.pop_back();
+    errors.push_back(
+        {.path = FormatPointer(path),
+         .code = "additionalProperties",
+         .message = absl::StrCat("\"", key, "\" is not a known key"),
+         .params = {{"key", key}}});
+  }
+}
+
+absl::StatusOr<uint64_t> ConfigStore::Patch(std::string_view path,
+                                            const Json& patch,
+                                            std::optional<uint64_t> if_match) {
+  const absl::MutexLock lock(mutex_);
+  if (if_match && *if_match != revision_) {
+    return Error(kStaleRevision,
+                 absl::StrCat("revision ", *if_match, " is stale; it is now ",
+                              revision_),
+                 {{"expected", *if_match}, {"actual", revision_}});
+  }
+  absl::StatusOr<Pointer> tokens = ParsePointer(path);
+  if (!tokens.ok() || !Known(*tokens)) return NotFound(path);
+
+  std::vector<ValueError> errors;
+  CheckKeys(*tokens, patch, errors);
+  if (!errors.empty()) return ValidationFailed(errors);
+
+  Json stored = stored_;
+  MergeAt(stored, *tokens, patch);
+  Prune(stored);
+  if (stored == stored_) return revision_;
+
+  struct Changed {
+    const Node* node;
+    Json before;
+    Json after;
+  };
+  std::vector<Changed> changed;
+  for (const Node& node : nodes_) {
+    Json before = Effective(node, stored_);
+    Json after = Effective(node, stored);
+    const Json* old_stored = Find(stored_, node.path);
+    const Json* new_stored = Find(stored, node.path);
+    const bool stored_changed =
+        (old_stored == nullptr) != (new_stored == nullptr) ||
+        (old_stored != nullptr && *old_stored != *new_stored);
+    if (before == after && !stored_changed) continue;
+    std::vector<ValueError> node_errors = Validate(node, after);
+    errors.insert(errors.end(), std::make_move_iterator(node_errors.begin()),
+                  std::make_move_iterator(node_errors.end()));
+    changed.push_back({&node, std::move(before), std::move(after)});
+  }
+  if (!errors.empty()) return ValidationFailed(errors);
+
+  if (const absl::Status saved =
+          WriteFileAtomically(file_, stored.dump(2) + "\n");
+      !saved.ok()) {
+    LOG(ERROR) << "config not saved: " << saved;
+    return Error(kInternal, "the configuration could not be saved");
+  }
+  stored_ = std::move(stored);
+  ++revision_;
+  for (const Changed& c : changed) {
+    if (c.before != c.after && c.node->config.apply) {
+      c.node->config.apply(c.after);
+    }
+  }
+  for (const Changed& c : changed) {
+    const Change change{.path = c.node->config.path,
+                        .patch = MergeDiff(c.before, c.after),
+                        .revision = revision_};
+    for (const auto& listener : listeners_) listener(change);
+  }
+  return revision_;
+}
+
+Json ConfigStore::PendingRestart() const {
+  const absl::MutexLock lock(mutex_);
+  const Json tree = Tree(Layer::kEffective);
+  Json pending = Json::array();
+  for (const RestartValue& value : restart_values_) {
+    const absl::StatusOr<Pointer> tokens = ParsePointer(value.path);
+    const Json* saved = tokens.ok() ? Find(tree, *tokens) : nullptr;
+    const Json current = saved != nullptr ? *saved : Json(nullptr);
+    if (current != value.running) {
+      pending.push_back({{"path", value.path},
+                         {"saved", current},
+                         {"running", value.running}});
+    }
+  }
+  return pending;
+}
+
+void ConfigStore::OnChange(std::function<void(const Change&)> listener) {
+  const absl::MutexLock lock(mutex_);
+  listeners_.push_back(std::move(listener));
+}
+
+uint64_t ConfigStore::revision() const {
+  const absl::MutexLock lock(mutex_);
+  return revision_;
+}
+
+absl::StatusOr<Json> ConfigStore::Schema(std::string_view path) const {
+  const absl::StatusOr<Pointer> tokens = ParsePointer(path);
+  const absl::MutexLock lock(mutex_);
+  if (!tokens.ok() || !Known(*tokens)) return NotFound(path);
+  std::vector<std::pair<Pointer, Json>> schemas;
+  schemas.reserve(nodes_.size());
+  for (const Node& node : nodes_) {
+    schemas.emplace_back(node.path, node.config.schema);
+  }
+  const Json tree = TreeSchema(schemas);
+  if (const Json* schema = SubSchema(tree, *tokens)) return *schema;
+  return NotFound(path);
+}
+
+Json MergeDiff(const Json& from, const Json& to) {
+  if (!from.is_object() || !to.is_object()) return to;
+  Json patch = Json::object();
+  for (const auto& [key, value] : from.items()) {
+    if (!to.contains(key)) patch[key] = nullptr;
+  }
+  for (const auto& [key, value] : to.items()) {
+    const auto old = from.find(key);
+    if (old == from.end()) {
+      patch[key] = value;
+    } else if (*old != value) {
+      patch[key] = MergeDiff(*old, value);
+    }
+  }
+  return patch;
+}
+
+}  // namespace wsc_server::config
