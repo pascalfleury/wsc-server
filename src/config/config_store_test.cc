@@ -33,7 +33,7 @@ const Json kServerSchema = Json::parse(R"({
   "properties": {
     "name": {"type": "string", "maxLength": 63},
     "api_port": {"type": "integer", "minimum": 0, "maximum": 65535,
-                 "x-restart": true}
+                 "x-restart-api": true}
   }})");
 
 class ConfigStoreTest : public testing::Test {
@@ -201,9 +201,12 @@ TEST_F(ConfigStoreTest, ListsRestartValuesThatDifferFromTheRunningOnes) {
   ASSERT_TRUE(store->Patch("/server/api_port", 0).ok());
   EXPECT_EQ(store->PendingRestart(),
             Json::parse(R"([{"path": "/server/api_port", "saved": 0,
-                             "running": 4516}])"));
-  ASSERT_TRUE(store->Patch("/server/api_port", nullptr).ok());
+                             "running": 4516, "api": true}])"));
+  // Restarted with the saved values: nothing pending.
+  store->SetRunning(store->Get("").value());
   EXPECT_THAT(store->PendingRestart(), IsEmpty());
+  ASSERT_TRUE(store->Patch("/server/api_port", nullptr).ok());
+  EXPECT_EQ(store->PendingRestart()[0]["running"], 0);
 }
 
 TEST_F(ConfigStoreTest, DropsAStoredSubtreeThatNoLongerFits) {
@@ -266,10 +269,28 @@ TEST_F(ConfigStoreTest, NodeChecksRunAfterTheSchema) {
             "universe_in_use");
 }
 
+TEST_F(ConfigStoreTest, ARestartOnlyCollectionIsOneValue) {
+  const auto store = OpenStore();
+  ASSERT_TRUE(
+      store
+          ->Register({.path = "/usb_dmx/devices",
+                      .schema = {{"type", "object"}, {"x-restart", true}},
+                      .defaults = Json::object(),
+                      .check = nullptr,
+                      .apply = nullptr})
+          .ok());
+  ASSERT_TRUE(
+      store->Patch("/usb_dmx/devices", {{"EN1", {{"universes", {3}}}}}).ok());
+  EXPECT_EQ(store->PendingRestart(),
+            Json::parse(R"([{"path": "/usb_dmx/devices",
+                             "saved": {"EN1": {"universes": [3]}},
+                             "running": {}, "api": false}])"));
+}
+
 TEST_F(ConfigStoreTest, ServesTheSchemaOfAnyPath) {
   const auto store = OpenStore();
   EXPECT_EQ(store->Schema("/outputs/artnet").value(), kArtNetSchema);
-  EXPECT_EQ(store->Schema("/server/api_port").value()["x-restart"], true);
+  EXPECT_EQ(store->Schema("/server/api_port").value()["x-restart-api"], true);
   const Json root = store->Schema("").value();
   EXPECT_EQ(root["additionalProperties"], false);
   EXPECT_EQ(root["properties"]["outputs"]["properties"]["artnet"],

@@ -60,6 +60,12 @@ void MergeAt(Json& tree, const Pointer& path, const Json& patch) {
   }
 }
 
+// x-restart-api implies x-restart.
+bool RestartOnly(const Json& schema) {
+  return schema.is_object() && (schema.value("x-restart", false) ||
+                                schema.value("x-restart-api", false));
+}
+
 absl::Status NotFound(std::string_view path) {
   return Error(kNotFound, absl::StrCat("no such path: \"", path, "\""),
                {{"path", path}});
@@ -141,14 +147,20 @@ absl::Status ConfigStore::Register(ConfigNode config, Json flags) {
   if (const auto properties = node.config.schema.find("properties");
       properties != node.config.schema.end() && properties->is_object()) {
     for (const auto& [key, schema] : properties->items()) {
-      const auto restart = schema.find("x-restart");
-      if (restart == schema.end() || *restart != true) continue;
+      if (!RestartOnly(schema)) continue;
       const auto value = effective.find(key);
       restart_values_.push_back(
           {.path = absl::StrCat(node.config.path,
                                 FormatPointer(std::vector<std::string>{key})),
-           .running = value != effective.end() ? *value : Json(nullptr)});
+           .running = value != effective.end() ? *value : Json(nullptr),
+           .api = schema.value("x-restart-api", false)});
     }
+  }
+  if (RestartOnly(node.config.schema)) {  // a collection: the whole subtree
+    restart_values_.push_back(
+        {.path = node.config.path,
+         .running = effective,
+         .api = node.config.schema.value("x-restart-api", false)});
   }
   nodes_.push_back(std::move(node));
   return absl::OkStatus();
@@ -303,10 +315,20 @@ Json ConfigStore::PendingRestart() const {
     if (current != value.running) {
       pending.push_back({{"path", value.path},
                          {"saved", current},
-                         {"running", value.running}});
+                         {"running", value.running},
+                         {"api", value.api}});
     }
   }
   return pending;
+}
+
+void ConfigStore::SetRunning(const Json& cfg) {
+  const absl::MutexLock lock(mutex_);
+  for (RestartValue& value : restart_values_) {
+    const absl::StatusOr<Pointer> tokens = ParsePointer(value.path);
+    const Json* running = tokens.ok() ? Find(cfg, *tokens) : nullptr;
+    value.running = running != nullptr ? *running : Json(nullptr);
+  }
 }
 
 void ConfigStore::OnChange(std::function<void(const Change&)> listener) {

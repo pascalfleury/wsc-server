@@ -24,7 +24,8 @@ namespace wsc_server::config {
 struct ConfigNode {
   std::string path;  // JSON Pointer of the subtree the node owns
   // JSON Schema of the subtree. A property with "x-restart": true applies
-  // at the next start only.
+  // at the next restart only; "x-restart-api": true also restarts the JSON
+  // API (CONFIG.org, "Restart").
   Json schema;
   Json defaults;  // the subtree's built-in values
   // Rules the schema cannot express, on a proposed effective subtree; error
@@ -86,8 +87,14 @@ class ConfigStore {
   [[nodiscard]] uint64_t revision() const ABSL_LOCKS_EXCLUDED(mutex_);
 
   // The x-restart values whose effective value differs from the one the
-  // server started with: [{"path", "saved", "running"}].
+  // server runs with: [{"path", "saved", "running", "api"}], "api" true
+  // for x-restart-api values (the JSON API restarts to apply them). A node
+  // whose own schema says x-restart is one value at its path.
   [[nodiscard]] Json PendingRestart() const ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // Records `cfg`, an effective tree, as what the server runs with: from
+  // registration until the first call, the effective values then.
+  void SetRunning(const Json& cfg) ABSL_LOCKS_EXCLUDED(mutex_);
 
   // Called with each committed change, after the nodes' apply.
   void OnChange(std::function<void(const Change&)> listener)
@@ -101,7 +108,8 @@ class ConfigStore {
   };
   struct RestartValue {
     std::string path;
-    Json running;  // null when unset at start
+    Json running;  // null when unset
+    bool api = false;
   };
 
   explicit ConfigStore(std::filesystem::path file, Json stored)

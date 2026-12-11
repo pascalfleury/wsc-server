@@ -22,6 +22,7 @@ absl::Status NotFound(std::string_view path) {
 absl::Status LiveTree::Register(Node node) {
   absl::StatusOr<Pointer> path = ParsePointer(node.path);
   if (!path.ok()) return path.status();
+  const absl::MutexLock lock(mutex_);
   for (const Entry& other : entries_) {
     if (Related(*path, other.path)) {
       return absl::InvalidArgumentError(
@@ -32,9 +33,16 @@ absl::Status LiveTree::Register(Node node) {
   return absl::OkStatus();
 }
 
+void LiveTree::Unregister(std::string_view path) {
+  const absl::MutexLock lock(mutex_);
+  std::erase_if(entries_,
+                [path](const Entry& entry) { return entry.node.path == path; });
+}
+
 absl::StatusOr<Json> LiveTree::Get(std::string_view path) const {
   const absl::StatusOr<Pointer> tokens = ParsePointer(path);
   if (!tokens.ok()) return NotFound(path);
+  const absl::ReaderMutexLock lock(mutex_);
   Json tree = Json::object();
   for (const Entry& entry : entries_) {
     if (Related(entry.path, *tokens)) Make(tree, entry.path) = entry.node.get();
@@ -46,6 +54,7 @@ absl::StatusOr<Json> LiveTree::Get(std::string_view path) const {
 absl::StatusOr<Json> LiveTree::Schema(std::string_view path) const {
   const absl::StatusOr<Pointer> tokens = ParsePointer(path);
   if (!tokens.ok()) return NotFound(path);
+  const absl::ReaderMutexLock lock(mutex_);
   std::vector<std::pair<Pointer, Json>> schemas;
   schemas.reserve(entries_.size());
   for (const Entry& entry : entries_) {
