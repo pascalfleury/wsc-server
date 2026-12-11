@@ -29,6 +29,8 @@ class ApiServer {
     uint16_t port = 4516;       // 0 = any free port
     std::string bind_address;   // empty = all interfaces
     int max_event_streams = 4;  // open change streams at once
+    // Sent as X-WSC-Server-Id on every response; empty: not sent.
+    std::string server_id;
     // Asks for a restart (POST /api/v1/restart) and returns the answer's
     // body; runs on an API thread and must not wait for the restart.
     // None: the endpoint answers not_found.

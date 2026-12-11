@@ -330,6 +330,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     started = EnsureApi({.port = settings_.api_port,
                          .bind_address = settings_.bind_address,
                          .max_event_streams = settings_.max_event_streams,
+                         .server_id = server_id_.ToString(),
                          .restart = [this] { return RequestRestart(); }});
   }
   if (!started.ok()) {

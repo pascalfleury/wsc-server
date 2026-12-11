@@ -53,6 +53,7 @@ class ApiServerTest : public testing::Test {
         {.port = 0,
          .bind_address = "127.0.0.1",
          .max_event_streams = 1,
+         .server_id = "0a1b2c3d-0000-4000-8000-000000000001",
          .restart =
              [this] {
                ++restarts_;
@@ -86,6 +87,16 @@ class ApiServerTest : public testing::Test {
   std::unique_ptr<httplib::Client> client_;
   std::atomic<int> restarts_ = 0;
 };
+
+TEST_F(ApiServerTest, EveryResponseNamesTheServer) {
+  for (const char* path : {"/api/v1/info/server", "/api/v1/nowhere"}) {
+    const httplib::Result result = client_->Get(path);
+    ASSERT_TRUE(result) << path;
+    EXPECT_EQ(result->get_header_value("X-WSC-Server-Id"),
+              "0a1b2c3d-0000-4000-8000-000000000001")
+        << path << " " << result->status;
+  }
+}
 
 TEST_F(ApiServerTest, ReadsTreesLayersAndSchemas) {
   httplib::Result cfg = client_->Get("/api/v1/cfg/outputs/artnet");

@@ -315,6 +315,9 @@ absl::StatusOr<std::unique_ptr<ApiServer>> ApiServer::Start(
 
   auto server = std::make_unique<httplib::Server>();
   server->set_payload_max_length(kMaxBody);
+  if (!options.server_id.empty()) {
+    server->set_default_headers({{"X-WSC-Server-Id", options.server_id}});
+  }
   AddRoutes(*server, options, trees, events);
 
   const std::string host =

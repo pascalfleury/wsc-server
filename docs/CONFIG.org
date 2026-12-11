@@ -76,6 +76,8 @@ A =cfg= patch applies fully or not at all:
 3. the store writes the stored layer to =<state_dir>/config.json= (temporary file, then rename);
 4. the store increments the tree's revision and hands each changed subtree to its owner's apply callback.
 
+Every response carries the server's ID (=/info/server/id=) in =X-WSC-Server-Id=, so a client sees at once when an address now reaches another server.
+
 Each tree has a revision number, returned as the =ETag=. A write may carry =If-Match=: a stale revision fails with 412, so two clients cannot overwrite each other unknowingly.
 
 * HTTP API
