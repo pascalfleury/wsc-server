@@ -1,0 +1,7 @@
+# clang-format treats any file it is handed as C++; keep it off CMake files.
+CMakeLists.txt
+*/CMakeLists.txt
+*/*/CMakeLists.txt
+*/*/*/CMakeLists.txt
+*.cmake
+*/*.cmake
