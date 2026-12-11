@@ -1,0 +1,159 @@
+#include "src/outputs/artnet/artnet_streams.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <variant>
+
+#include "absl/algorithm/container.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
+#include "libwsc/error.h"
+#include "libwsc/packet.h"
+#include "libwsc/transport.h"
+#include "libwsc/types.h"
+#include "src/artnet/artnet.h"
+
+namespace wsc_server {
+namespace {
+
+constexpr uint8_t kDefaultPriority = 100;  // as sACN's, for the merge
+
+absl::Status Invalid(std::string_view message) {
+  return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
+}
+
+}  // namespace
+
+absl::Status ArtNetStreams::Apply(SourceId source, const wsc::Packet& packet) {
+  const auto* channels = std::get_if<wsc::StreamChannels>(&packet.body);
+  if (channels == nullptr || !packet.transport) {
+    return Invalid("Art-Net carries only STREAM_CHANNELS with a transport");
+  }
+  const wsc::TransportDescriptor& td = *packet.transport;
+  if (channels->universe > artnet::kMaxPortAddress) {
+    return Invalid(absl::StrCat("Art-Net universe ", channels->universe,
+                                " is not in 0-", artnet::kMaxPortAddress));
+  }
+
+  Key key{.destination = {}, .port_address = channels->universe};
+  if ((packet.header.flags & wsc::flags::kMulticast) != 0) {
+    key.destination = std::nullopt;
+  } else if (td.addr_type == wsc::AddrType::kIpv4) {
+    const std::span<const uint8_t> a = td.addr_data;  // [ip x4][port]
+    key.destination = {.address = {a[0], a[1], a[2], a[3]},
+                       .port = static_cast<uint16_t>((a[4] << 8) | a[5])};
+  } else {
+    return Invalid("Art-Net needs an IPv4 address or the MC flag");
+  }
+
+  uint8_t priority = kDefaultPriority;
+  for (const wsc::Param& param : td.params) {
+    if (param.key == wsc::ParamKey::kPriority && param.value.size() == 1) {
+      priority = param.value[0];
+    }
+  }
+
+  const auto [it, inserted] = streams_.try_emplace(key, config_.stream);
+  if (absl::Status status = it->second.universe.Apply(
+          source, priority, channels->start_channel, channels->values);
+      !status.ok()) {
+    if (inserted) streams_.erase(it);  // no stream for a rejected first slice
+    return status;
+  }
+  UpdateActive();
+  return absl::OkStatus();
+}
+
+void ArtNetStreams::Remove(SourceId source) {
+  absl::erase_if(streams_, [&](auto& entry) {
+    return entry.second.universe.Remove(source) ==
+           UniverseStream::Removal::kReleased;
+  });
+  UpdateActive();
+}
+
+void ArtNetStreams::UpdateActive() {
+  if (active_ == !streams_.empty()) return;
+  active_ = !active_;
+  if (config_.on_active) config_.on_active(active_);
+}
+
+void ArtNetStreams::OnPollReply(const artnet::Node& node, absl::Time now) {
+  nodes_.insert_or_assign(
+      NodeKey{.ip = node.ip, .bind_index = node.bind_index},
+      NodeState{.port_addresses = node.port_addresses, .last_seen = now});
+}
+
+absl::Time ArtNetStreams::Tick(absl::Time now) {
+  absl::erase_if(nodes_, [&](const auto& entry) {
+    return now - entry.second.last_seen > kNodeTimeout;
+  });
+  absl::Time next = absl::InfiniteFuture();
+  bool sent = false;
+  for (auto& [key, stream] : streams_) {
+    if (const UniverseFrame* frame = stream.universe.Poll(now)) {
+      // 1-255; 0 would turn the receiver's reordering off.
+      stream.sequence = static_cast<uint8_t>(stream.sequence % 255 + 1);
+      const absl::StatusOr<size_t> size =
+          artnet::EncodeDmx({.sequence = stream.sequence,
+                             .port_address = key.port_address,
+                             .slots = frame->channels()},
+                            packet_);
+      if (!size.ok()) {
+        LOG_EVERY_N_SEC(WARNING, 5)
+            << "Art-Net universe " << key.port_address << ": " << size.status();
+      } else if (!key.destination) {
+        sent |= SendToAll(std::span(packet_).first(*size), key.port_address);
+      } else {
+        Send(*key.destination, std::span(packet_).first(*size),
+             key.port_address);
+        sent = true;
+      }
+    }
+    next = std::min(next, stream.universe.NextDeadline());
+  }
+  if (sent && config_.sync) {
+    std::array<uint8_t, artnet::kSyncPacketSize> sync{};
+    if (artnet::EncodeSync(sync).ok()) {
+      for (const Ipv4Endpoint& to : config_.broadcast) Send(to, sync, 0);
+    }
+  }
+  return next;
+}
+
+bool ArtNetStreams::SendToAll(std::span<const uint8_t> datagram,
+                              uint16_t port_address) {
+  bool sent = false;
+  if (!config_.strict) {
+    for (const Ipv4Endpoint& to : config_.broadcast) {
+      Send(to, datagram, port_address);
+      sent = true;
+    }
+    return sent;
+  }
+  for (const auto& [key, node] : nodes_) {
+    if (absl::c_linear_search(node.port_addresses, port_address)) {
+      Send({.address = key.ip, .port = artnet::kPort}, datagram, port_address);
+      sent = true;
+    }
+  }
+  return sent;
+}
+
+void ArtNetStreams::Send(const Ipv4Endpoint& to,
+                         std::span<const uint8_t> datagram,
+                         uint16_t port_address) {
+  if (const absl::Status status = sender_.Send(to, datagram); !status.ok()) {
+    LOG_EVERY_N_SEC(WARNING, 5)
+        << "Art-Net universe " << port_address << ": " << status;
+  }
+}
+
+}  // namespace wsc_server

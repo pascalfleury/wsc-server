@@ -232,3 +232,18 @@ Hot-plug by a scan once a second, diffed against the last one; OS events may onl
 :STATUS: confirmed
 :END:
 The universe each port plays is the server node's configuration, keyed by USB serial number; by USB socket when the serial is missing or not unique. The operator decides which socket-keyed device plays which universe, and the ConfigStore persists that choice. The device table carries a warning whenever that weak key could matter, and the status API lists it. Any DMX-capable port may be assigned; an unassigned port is listed and never written. The TD address only narrows the ports of a universe. Design: USB_DMX.org.
+
+* D-37 The WSC universe is the Art-Net Port-Address
+:PROPERTIES:
+:DATE: 2026-12-10
+:STATUS: confirmed
+:END:
+For TD protocol ARTNET, the =STREAM_CHANNELS= universe is the 15-bit Port-Address (Net, Sub-Net, Universe) as-is: 0-32767, low byte in SubUni, high byte in Net. The spec does not say how a WSC universe maps to Art-Net; the upstream JS server writes it the same way, so the two gateways drive the same Art-Net universe for the same packet. Consoles that number Art-Net universes from 1 must subtract one. Raised upstream (WSC_UPSTREAM.org).
+
+* D-38 Art-Net broadcasts by default, Art-Net 4 to the letter on request
+:PROPERTIES:
+:DATE: 2026-12-11
+:STATUS: confirmed
+:END:
+Art-Net 4 forbids broadcasting ArtDmx: a controller unicasts each universe to the nodes whose ArtPollReply subscribes to it, and sends nothing when none does. QLC+, like many controllers, broadcasts instead, and older nodes do not list their subscriptions. By default the server does what QLC+ does: =MC= ArtDmx goes to the directed broadcast address of each interface, and every ArtPoll gets an immediate reply. =--artnet_strict= follows the book: =MC= ArtDmx goes by unicast to the subscribers only, a targeted ArtPoll gets no reply, and each reply waits a random 0-1 s. Both modes poll every 2.5 s while the Art-Net output has streams (QLC+ polls only while an output is open) and never use the limited broadcast address 255.255.255.255. No Art-Net library fits (the C++ ones are Art-Net II only, unfinished, GPL-3.0 or for microcontrollers), so the codec is our own. Design: ADAPTERS.org.
+

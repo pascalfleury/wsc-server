@@ -35,12 +35,20 @@ class InputTranslator {          // foreign protocol -> WSC frames
 |---------+---------------+-----------------------------------------+-------------------------------+------------------------------------------------------------------------------------------|
 |         |               |                                         |                               | <40>                                                                                     |
 | sACN    | cyclic        | UDP 5568, multicast/unicast             | 1 s / 44 Hz                   | priority from TD =PRIORITY= (default 100), sync, termination (3 pkts); =MC= -> multicast |
-| Art-Net | cyclic        | UDP 6454, uni/broadcast                 | 1 s / 44 Hz                   | ArtDmx, ArtSync, ArtPoll replies; Art-Net only asks ~4 s, 1 s matches sACN receivers     |
+| Art-Net | cyclic        | UDP 6454, uni/broadcast                 | 1 s / 44 Hz                   | ArtDmx, optional ArtSync, ArtPoll; universe = Port-Address (D-37); =MC= -> broadcast (D-38) |
 | USB DMX | cyclic        | USB serial widget (TD iface USB/SERIAL) | 1 s / 44 Hz (Open DMX: 30 Hz) | per widget type, see USB DMX widgets                                                     |
 | OSC     | event         | UDP (TCP later)                         | n/a / configurable            | target mapping, see below                                                                |
 | MIDI    | event         | RtMidi C API                            | n/a / bandwidth-limited       | notes, CC, MSC, MTC; target mapping                                                      |
 | RDM     | transactional | Art-Net ArtRdm, USB DMX, RDMnet (E1.33) | request-driven                | self-contained module, see below                                                         |
 | RAW     | event         | per TD iface                            | n/a / configurable            | =TUNNEL_RAW= passthrough                                                                 |
+Art-Net (=src/outputs/artnet/=, codec =src/artnet/=):
+- ArtDmx per (destination, Port-Address), with the same merge, rates and loss action as sACN (flags =--artnet_merge=, =--artnet_loss_action=). A TD IPv4 address sends unicast. =MC= sends to the directed broadcast address of each interface that can broadcast (=ListBroadcastInterfaces=, =src/platform/=), listed once at startup; Art-Net must not use 255.255.255.255. With =--artnet_strict= (D-38), =MC= instead sends by unicast to each node whose last ArtPollReply subscribes to the universe, and sends nothing when no node does. Art-Net only asks for a repeat every ~4 s; 1 s matches sACN receivers.
+- Odd lengths (=partial_dmx=) are padded to even with one zero slot; the sequence runs 1-255.
+- =--artnet_sync=: an ArtSync to the directed broadcast addresses after each round that sent ArtDmx, so nodes in sync mode output all universes of the round together. Off by default: a node that once saw ArtSync holds its output until the next one, for up to 4 s.
+- The =ArtNetListener= owns UDP port 6454. While the Art-Net output has at least one stream, it sends an ArtPoll to the directed broadcast addresses every 2.5 s, as Art-Net 4 requires of every controller, and from port 6454, so that replies reach it; like QLC+, it does not poll while nothing uses Art-Net. It answers each ArtPoll with an ArtPollReply sent to the poller: style controller, no DMX ports, the address the poller reaches the server at. It hands each ArtPollReply to =ArtNetStreams=, which keeps the subscriptions (Port-Addresses of the node's input and output ports) per node and drops a node that has not answered for 5.5 s. In strict mode it gives a targeted ArtPoll no reply (the server has no ports in any range) and waits a random 0-1 s before each reply. When another program holds the port without sharing it, the server logs a warning and runs without the listener.
+- ArtDmx and ArtSync leave from the shared UDP sender's port, not from 6454.
+- Not yet: the node table in =DISCOVER= (phase 10b), ArtTimeCode, ArtRdm (RDM module).
+
 44 Hz is the DMX512 frame-rate ceiling for a full 512-slot universe. sACN receivers declare a source lost after 2.5 s without data, so keepalive must stay well under that.
 Later: KiNET, MIDI 2.0, NDI, VISCA, Modbus, ... per WSC protocol list. Expected models: KiNET cyclic; MIDI 2.0, MQTT, WebSocket, tally, GPI/GPO event; Modbus, HTTP, VISCA, CANopen SDO transactional; EtherCAT / PROFINET cyclic. The model list is our own reading of these protocols, to check when each adapter is designed.
 
@@ -129,6 +137,9 @@ Each adapter that can find devices keeps its own device table, refreshed in the 
 * Open points
 - [ ] =TargetMap= config schema per protocol (OSC and MIDI first).
 - [ ] Defaults above come from secondary sources (vendor docs, forums); check against the E1.31 and Art-Net 4 texts when available.
+- [ ] Art-Net OEM code: Artistic Licence requires every implementation to register one; the ArtPoll and ArtPollReply carry =0x00FF= until then (QLC+ sends =0xFFFF=), and ESTA =0x7FF0= (prototype range) until the server has an ESTA manufacturer ID.
+- [ ] Art-Net user guide credit: "Art-Net™ Designed by and Copyright Artistic Licence", required of every implementation.
+- [ ] Some nodes may accept ArtDmx only from source port 6454: check with real nodes; if so, send ArtDmx through the listener's socket.
 - [ ] Embed an RDMnet Broker for networks that have none? (The library has one, without LLRP target / RDM responder.)
 - [ ] Use OSCQuery =LISTEN= for OSC feedback where a device supports it, instead of manual mapping.
 - [ ] Verify against the specs: sACN discovery universe and interval, MIDI Identity Request bytes, OSC DNS-SD service names.

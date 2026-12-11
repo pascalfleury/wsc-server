@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -40,6 +41,20 @@ ABSL_FLAG(std::string, sacn_loss_action, "hold",
           "What an sACN output universe does when its last source is lost: "
           "hold (keep sending the last levels) or release (stop, with "
           "stream termination).");
+ABSL_FLAG(std::string, artnet_merge, "htp",
+          "How the Art-Net output merges sources of equal priority on one "
+          "universe: htp (highest value per channel) or ltp (latest write).");
+ABSL_FLAG(std::string, artnet_loss_action, "hold",
+          "What an Art-Net output universe does when its last source is "
+          "lost: hold (keep sending the last levels) or release (stop).");
+ABSL_FLAG(bool, artnet_sync, false,
+          "Broadcast an ArtSync after each round of ArtDmx, so that nodes "
+          "output all universes together.");
+ABSL_FLAG(bool, artnet_strict, false,
+          "Follow Art-Net 4 to the letter: send multicast universes only "
+          "by unicast to the nodes that subscribe to them, skip targeted "
+          "ArtPolls, and delay ArtPollReplies randomly. Otherwise broadcast "
+          "them, as QLC+ does.");
 ABSL_FLAG(std::vector<std::string>, sacn_input, {},
           "E1.31 input routes, comma-separated: <in>:<out> sends input "
           "universe <in> on as sACN universe <out> (multicast); "
@@ -77,20 +92,20 @@ absl::StatusOr<std::array<uint8_t, 4>> SacnInputInterface() {
   return std::array<uint8_t, 4>{(*addr)[0], (*addr)[1], (*addr)[2], (*addr)[3]};
 }
 
-absl::StatusOr<Arbitration> SacnMerge() {
-  const std::string text = absl::GetFlag(FLAGS_sacn_merge);
+absl::StatusOr<Arbitration> ParseMerge(std::string_view flag,
+                                       std::string_view text) {
   if (text == "htp") return Arbitration::kPriorityHtp;
   if (text == "ltp") return Arbitration::kPriorityLtp;
   return absl::InvalidArgumentError(
-      absl::StrCat("--sacn_merge \"", text, "\" is not htp or ltp"));
+      absl::StrCat("--", flag, " \"", text, "\" is not htp or ltp"));
 }
 
-absl::StatusOr<LossAction> SacnLossAction() {
-  const std::string text = absl::GetFlag(FLAGS_sacn_loss_action);
+absl::StatusOr<LossAction> ParseLossAction(std::string_view flag,
+                                           std::string_view text) {
   if (text == "hold") return LossAction::kHold;
   if (text == "release") return LossAction::kRelease;
   return absl::InvalidArgumentError(
-      absl::StrCat("--sacn_loss_action \"", text, "\" is not hold or release"));
+      absl::StrCat("--", flag, " \"", text, "\" is not hold or release"));
 }
 
 absl::StatusOr<usb_dmx::UsbDmxConfig> UsbDmxConfig() {
@@ -117,10 +132,18 @@ absl::Status Main() {
   const absl::StatusOr<std::array<uint8_t, 4>> sacn_interface =
       SacnInputInterface();
   if (!sacn_interface.ok()) return sacn_interface.status();
-  const absl::StatusOr<Arbitration> merge = SacnMerge();
+  const absl::StatusOr<Arbitration> merge =
+      ParseMerge("sacn_merge", absl::GetFlag(FLAGS_sacn_merge));
   if (!merge.ok()) return merge.status();
-  const absl::StatusOr<LossAction> loss = SacnLossAction();
+  const absl::StatusOr<LossAction> loss = ParseLossAction(
+      "sacn_loss_action", absl::GetFlag(FLAGS_sacn_loss_action));
   if (!loss.ok()) return loss.status();
+  const absl::StatusOr<Arbitration> artnet_merge =
+      ParseMerge("artnet_merge", absl::GetFlag(FLAGS_artnet_merge));
+  if (!artnet_merge.ok()) return artnet_merge.status();
+  const absl::StatusOr<LossAction> artnet_loss = ParseLossAction(
+      "artnet_loss_action", absl::GetFlag(FLAGS_artnet_loss_action));
+  if (!artnet_loss.ok()) return artnet_loss.status();
   absl::StatusOr<usb_dmx::UsbDmxConfig> usb_dmx = UsbDmxConfig();
   if (!usb_dmx.ok()) return usb_dmx.status();
 
@@ -130,6 +153,10 @@ absl::Status Main() {
                    .bind_address = absl::GetFlag(FLAGS_bind_address),
                    .sacn_arbitration = *merge,
                    .sacn_loss_action = *loss,
+                   .artnet_arbitration = *artnet_merge,
+                   .artnet_loss_action = *artnet_loss,
+                   .artnet_sync = absl::GetFlag(FLAGS_artnet_sync),
+                   .artnet_strict = absl::GetFlag(FLAGS_artnet_strict),
                    .sacn_input = *std::move(sacn_input),
                    .sacn_input_interface = *sacn_interface,
                    .usb_dmx = *std::move(usb_dmx)});

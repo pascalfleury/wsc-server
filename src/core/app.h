@@ -33,6 +33,12 @@ class App {
     // (D-22, D-23).
     Arbitration sacn_arbitration = Arbitration::kPriorityHtp;
     LossAction sacn_loss_action = LossAction::kHold;
+    // The same for the Art-Net output, whether it sends ArtSync, and
+    // whether it follows Art-Net 4 to the letter (D-38).
+    Arbitration artnet_arbitration = Arbitration::kPriorityHtp;
+    LossAction artnet_loss_action = LossAction::kHold;
+    bool artnet_sync = false;
+    bool artnet_strict = false;
     // E1.31 input (F-30..F-33); none: no sACN input socket.
     std::vector<SacnInputRoute> sacn_input;
     std::array<uint8_t, 4> sacn_input_interface{};  // 0.0.0.0: OS default

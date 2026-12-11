@@ -120,15 +120,15 @@ The classes that exist in the code, along the forward path.
             │ Submit(Message)
             ▼
  ┌───────────────────────┐   «interface» OutputAdapter (src/routing/):
- │ SacnAdapter           │   protocol(), ifaces(), model(), enabled(), Submit(),
- │ src/outputs/sacn/     │   RemoveSource() (Router::RemoveSource: a session
+ │ SacnAdapter,          │   protocol(), ifaces(), model(), enabled(), Submit(),
+ │ ArtNetAdapter         │   RemoveSource() (Router::RemoveSource: a session
  │ strand + DeadlineTimer│   ended, an sACN input universe was lost)
  └──────────┬────────────┘   Submit posts to the strand; each Tick sends what
             │                is due and re-arms the timer for the next deadline
             │ Apply(source, packet), Remove(source), Tick(now)
             ▼
  ┌─────────────────────────────────────────────────────────────┐
- │ SacnStreams                       src/outputs/sacn/         │
+ │ SacnStreams, ArtNetStreams    src/outputs/{sacn,artnet}/    │
  │ flat_hash_map<(destination, universe), Stream>              │
  │   Stream: UniverseStream (shaping/)                         │
  │     UniverseMerge ── per source: UniverseBuffer + priority; │
@@ -151,7 +151,8 @@ The classes that exist in the code, along the forward path.
 #+end_example
 
 Supporting pieces:
-- =App= (=src/core/app.h=): owns the server ID (=LoadOrCreateServerId=, =core/identity.h=); =Run()= builds the =io_context= and its threads, the =FramePool= with its one-second sweep, the =Router= with the =SacnAdapter= (CID =SacnCid(server ID, "default")=), the =SacnInput= when =--sacn_input= routes are given, and the =WsServer=, and runs until its =std::stop_token= is set; =RunInForeground= (=src/platform/foreground.h=) sets it on SIGINT / SIGTERM.
+- =App= (=src/core/app.h=): owns the server ID (=LoadOrCreateServerId=, =core/identity.h=); =Run()= builds the =io_context= and its threads, the =FramePool= with its one-second sweep, the =Router= with the =SacnAdapter= (CID =SacnCid(server ID, "default")=), the =ArtNetAdapter= and its =ArtNetListener= (fed the directed broadcast addresses of =ListBroadcastInterfaces=), the =SacnInput= when =--sacn_input= routes are given, and the =WsServer=, and runs until its =std::stop_token= is set; =RunInForeground= (=src/platform/foreground.h=) sets it on SIGINT / SIGTERM.
+- =StreamsAdapter<Streams>= (=src/outputs/streams_adapter.h=): the strand, timer and =OutputAdapter= side shared by the UDP universe outputs; =SacnAdapter= and =ArtNetAdapter= are its instances over =SacnStreams= and =ArtNetStreams=, which hold the protocol logic. =UdpSender= sends for both, with broadcast allowed.
 - =Clock= (=libwsc_server/clock.h=, one of the session hooks): injected wherever time matters (sessions, =FramePool=, =SacnAdapter=); =FakeClock= in =testing/= for tests.
 - =EventQueue= and =ShapingFor= (=src/shaping/=): the FIFO and the delivery-model policy table, used by event adapters once they exist.
 
@@ -172,6 +173,7 @@ src/
 ├── routing/            router (forward, stateless)
 ├── shaping/            universe_merge (arbiter), universe_stream, stream_slot, event_queue
 ├── feedback/           feedback_router, feedback_routes
+├── artnet/             Art-Net codec: ArtDmx, ArtSync, ArtPoll, ArtPollReply out; ArtPoll, ArtPollReply in
 ├── e131/               E1.31 codec, shared by the sACN output and input
 ├── translators/        sacn/ (input, receiver, sacn_to_wsc), midi_to_wsc, osc_to_wsc, rdm_to_wsc
 ├── outputs/            output_adapter.h, registry, artnet/, sacn/, dmx512/, midi/, osc/, rdm/

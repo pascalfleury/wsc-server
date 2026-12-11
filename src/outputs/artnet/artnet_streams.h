@@ -1,0 +1,133 @@
+#ifndef WSC_SERVER_SRC_OUTPUTS_ARTNET_ARTNET_STREAMS_H_
+#define WSC_SERVER_SRC_OUTPUTS_ARTNET_ARTNET_STREAMS_H_
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/time/time.h"
+#include "libwsc/packet.h"
+#include "libwsc/types.h"
+#include "src/artnet/artnet.h"
+#include "src/outputs/datagram_sender.h"
+#include "src/shaping/source_id.h"
+#include "src/shaping/universe_merge.h"
+#include "src/shaping/universe_stream.h"
+
+namespace wsc_server {
+
+struct ArtNetConfig {
+  // 44 Hz at most, repeated at least every second (ADAPTERS.org); priority +
+  // HTP merge, hold on loss (D-22, D-23).
+  UniverseStreamConfig stream = {
+      .limits = {.min_send_interval = absl::Seconds(1) / 44,
+                 .keepalive_interval = absl::Seconds(1)},
+      .merge = {},
+      .loss_action = LossAction::kHold,
+      .safe_value = {}};
+  // Broadcast an ArtSync after each round of ArtDmx, so that nodes in sync
+  // mode output all universes of the round together.
+  bool sync = false;
+  // Art-Net 4 to the letter (D-38): MC packets go by unicast to the nodes
+  // whose ArtPollReply subscribes to the universe, and nowhere when none
+  // does. Otherwise they are broadcast, as QLC+ does.
+  bool strict = false;
+  // The directed broadcast address of each interface (port 6454): where
+  // ArtSync and, unless strict, MC packets go.
+  std::vector<Ipv4Endpoint> broadcast;
+  // Called with true when the first stream starts and with false when the
+  // last one ends: the Art-Net listener polls only in between, as QLC+ does.
+  std::function<void(bool active)> on_active;
+};
+
+// The streams of one Art-Net output: per (destination, Port-Address) the
+// merge of its sources and a latest-value slot (UniverseStream,
+// DATAPATH.org). The WSC universe is the 15-bit Port-Address. Pure logic: the
+// caller supplies the time and runs Tick(). Not thread-safe: lives on a
+// strand.
+class ArtNetStreams {
+ public:
+  using Config = ArtNetConfig;
+  static constexpr wsc::Protocol kProtocol = wsc::Protocol::kArtNet;
+  // A node that has not answered an ArtPoll for this long is gone: the
+  // listener polls every 2.5 s and nodes answer within 3 s (Art-Net 4).
+  static constexpr absl::Duration kNodeTimeout = absl::Milliseconds(5500);
+
+  ArtNetStreams(ArtNetConfig config, DatagramSender& sender)
+      : config_(std::move(config)), sender_(sender) {}
+
+  // Applies a STREAM_CHANNELS packet with an Art-Net Transport Descriptor
+  // from `source`. Failures carry a WSC error code (VALIDATION_FAILED, or
+  // CONFIG_ERROR when the universe has too many sources).
+  absl::Status Apply(SourceId source, const wsc::Packet& packet);
+
+  // Takes the source out of every stream; a stream released by its loss
+  // action stops (Art-Net has no stream termination).
+  void Remove(SourceId source);
+
+  // Records a node's subscriptions from its ArtPollReply, received at `now`.
+  void OnPollReply(const artnet::Node& node, absl::Time now);
+
+  // Sends every stream that is due, then the ArtSync if configured; returns
+  // the next deadline (InfiniteFuture when no stream will be due).
+  absl::Time Tick(absl::Time now);
+
+  [[nodiscard]] size_t stream_count() const { return streams_.size(); }
+
+ private:
+  struct Key {
+    std::optional<Ipv4Endpoint> destination;  // none: MC, see SendToAll
+    uint16_t port_address;
+
+    friend bool operator==(const Key&, const Key&) = default;
+    template <typename H>
+    friend H AbslHashValue(H h, const Key& k) {
+      return H::combine(std::move(h), k.destination, k.port_address);
+    }
+  };
+  struct NodeKey {
+    std::array<uint8_t, 4> ip;
+    uint8_t bind_index;
+
+    friend bool operator==(const NodeKey&, const NodeKey&) = default;
+    template <typename H>
+    friend H AbslHashValue(H h, const NodeKey& k) {
+      return H::combine(std::move(h), k.ip, k.bind_index);
+    }
+  };
+  struct NodeState {
+    std::vector<uint16_t> port_addresses;
+    absl::Time last_seen;
+  };
+  struct Stream {
+    explicit Stream(const UniverseStreamConfig& config) : universe(config) {}
+
+    UniverseStream universe;
+    uint8_t sequence = 0;  // of the last packet sent; 0 before the first
+  };
+
+  // An MC packet: to the subscribers of `port_address` when strict, else to
+  // every broadcast address. Returns whether anything was sent.
+  // Calls on_active when the output starts or stops having streams.
+  void UpdateActive();
+  bool SendToAll(std::span<const uint8_t> datagram, uint16_t port_address);
+  void Send(const Ipv4Endpoint& to, std::span<const uint8_t> datagram,
+            uint16_t port_address);
+
+  ArtNetConfig config_;
+  DatagramSender& sender_;
+  absl::flat_hash_map<Key, Stream> streams_;
+  absl::flat_hash_map<NodeKey, NodeState> nodes_;
+  bool active_ = false;
+  std::array<uint8_t, artnet::kMaxDmxPacketSize> packet_{};  // encode scratch
+};
+
+}  // namespace wsc_server
+
+#endif  // WSC_SERVER_SRC_OUTPUTS_ARTNET_ARTNET_STREAMS_H_

@@ -76,8 +76,16 @@ Contribute the C++ code to [[https://github.com/ASLS-org/WSC][ASLS-org/WSC]] as 
 - [ ] If upstream wants the session layer: move =libwsc_server= out of the =wsc_server= namespace, give it its own CMake project and README, and name its targets as upstream prefers
 - [ ] Dart: binding and session layer with the same split, once the C++ ones are accepted
 
-* TODO Phase 6 — Art-Net output (F-50)
-- [ ] ArtDmx, ArtSync, ArtPoll/ArtPollReply
+* WIP Phase 6 — Art-Net output (F-50)
+Each step ends green before the next one starts.
+- [X] Codec (=src/artnet/=): ArtDmx, ArtSync, ArtPoll and ArtPollReply encoding, ArtPoll and ArtPollReply decoding (fuzzed); byte-exact tests
+- [X] =ArtNetStreams= / =ArtNetAdapter= (=src/outputs/artnet/=): TD protocol ARTNET on iface UDP; the WSC universe is the 15-bit Port-Address (0-32767), as in the upstream JS server; TD IPv4 address -> unicast, =MC= -> directed broadcast per interface, or to the subscribed nodes with =--artnet_strict= (F-17, D-38); merge, rates and loss action as for sACN; odd lengths padded to even; sequence 1-255; optional ArtSync after each round of ArtDmx
+- [X] Art-Net listener on UDP 6454: ArtPoll every 2.5 s to the directed broadcast addresses while the output has streams, an ArtPollReply to each ArtPoll (style controller, no ports), node subscriptions from ArtPollReplies
+- [X] Interface listing (=src/platform/net_interfaces=): =getifaddrs= on Linux and macOS, =GetAdaptersAddresses= on Windows
+- [X] Registered in =App= with flags (=--artnet_merge=, =--artnet_loss_action=, =--artnet_sync=, =--artnet_strict=); =wsc-send --protocol=artnet=
+- [X] Checked against the Art-Net 4 text (rev. 1.4dp) and QLC+'s Art-Net plugin
+- [ ] Register an Art-Net OEM code, and put the Art-Net credit in the user guide (ADAPTERS.org)
+- Milestone: =wsc-send= -> server -> ArtDmx visible in an Art-Net viewer, and the server listed by a controller's ArtPoll; over loopback both work with the real binaries, with a viewer and a controller on the network still to check
 
 * TODO Phase 7 — Config & operations (F-70..F-72, F-81..F-83)
 - [ ] ConfigStore + persistence
@@ -106,7 +114,7 @@ Contribute the C++ code to [[https://github.com/ASLS-org/WSC][ASLS-org/WSC]] as 
 
 * TODO Phase 10b — Downstream discovery (F-53..F-55)
 - [ ] =DISCOVER= query type (=EXT=), device-table JSON envelope, change feedback
-- [ ] Art-Net =ArtPoll= / =ArtPollReply=
+- [ ] Art-Net: the node table from =ArtPollReply= (phase 6 keeps the subscriptions) in =DISCOVER=, with names, MAC and ports
 - [ ] sACN universe discovery listener
 - [ ] OSC: DNS-SD browse, OSCQuery namespace fetch
 - [ ] MIDI: port enumeration, Identity Request

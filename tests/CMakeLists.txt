@@ -4,6 +4,7 @@ target_compile_definitions(golden_test PRIVATE
   WSC_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
 wsc_add_test(udp_sender_test wsc_outputs)
+wsc_add_test(artnet_output_test wsc_outputs)
 wsc_add_test(ws_server_test wsc_memory wsc_routing wsc_sessions wsc_testing
   LibDataChannel::LibDataChannel absl::strings absl::synchronization)
 wsc_add_test(webrtc_test wsc_memory wsc_routing wsc_sessions wsc_testing
