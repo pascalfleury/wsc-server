@@ -1,0 +1,217 @@
+#include "src/artnet/artnet.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace wsc_server::artnet {
+namespace {
+
+using ::testing::ElementsAre;
+using ::testing::ElementsAreArray;
+
+constexpr std::array<uint8_t, 8> kId = {'A', 'r', 't', '-', 'N', 'e', 't', 0};
+
+std::vector<uint8_t> Dmx(const DmxPacket& packet) {
+  std::array<uint8_t, kMaxDmxPacketSize> out{};
+  const absl::StatusOr<size_t> size = EncodeDmx(packet, out);
+  EXPECT_TRUE(size.ok()) << size.status();
+  return {out.begin(), out.begin() + size.value_or(0)};
+}
+
+TEST(ArtNetTest, EncodesArtDmxAtSpecOffsets) {
+  const std::array<uint8_t, 4> slots = {1, 2, 3, 4};
+  const std::vector<uint8_t> p =
+      Dmx({.sequence = 7, .port_address = 0x1234, .slots = slots});
+  EXPECT_THAT(p, ElementsAre('A', 'r', 't', '-', 'N', 'e', 't', 0,  //
+                             0x00, 0x50,  // OpDmx, little-endian
+                             0, 14,       // protocol version
+                             7, 0,        // sequence, physical
+                             0x34, 0x12,  // SubUni, Net
+                             0, 4,        // length, big-endian
+                             1, 2, 3, 4));
+}
+
+TEST(ArtNetTest, PadsToAnEvenLengthOfAtLeastTwo) {
+  const std::array<uint8_t, 3> three = {9, 9, 9};
+  const std::vector<uint8_t> odd = Dmx({.slots = three});
+  EXPECT_THAT(std::span(odd).subspan(16), ElementsAre(0, 4, 9, 9, 9, 0));
+
+  const std::vector<uint8_t> empty = Dmx({.slots = {}});
+  EXPECT_THAT(std::span(empty).subspan(16), ElementsAre(0, 2, 0, 0));
+
+  const std::vector<uint8_t> full(512, 0xAB);
+  EXPECT_EQ(Dmx({.slots = full}).size(), kMaxDmxPacketSize);
+}
+
+TEST(ArtNetTest, RejectsWhatArtDmxCannotCarry) {
+  std::array<uint8_t, kMaxDmxPacketSize + 2> out{};
+  const std::vector<uint8_t> too_many(513);
+  EXPECT_EQ(EncodeDmx({.slots = too_many}, out).status().code(),
+            absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(
+      EncodeDmx({.port_address = 0x8000, .slots = {}}, out).status().code(),
+      absl::StatusCode::kInvalidArgument);
+  std::array<uint8_t, 10> small{};
+  EXPECT_EQ(EncodeDmx({.slots = {}}, small).status().code(),
+            absl::StatusCode::kResourceExhausted);
+}
+
+TEST(ArtNetTest, EncodesArtSync) {
+  std::array<uint8_t, kSyncPacketSize> out{};
+  ASSERT_EQ(EncodeSync(out).value(), kSyncPacketSize);
+  EXPECT_THAT(out, ElementsAre('A', 'r', 't', '-', 'N', 'e', 't', 0, 0x00, 0x52,
+                               0, 14, 0, 0));
+}
+
+TEST(ArtNetTest, EncodesArtPollThatDecodesBack) {
+  std::array<uint8_t, kPollSize> out{};
+  ASSERT_EQ(EncodePoll(out).value(), kPollSize);
+  EXPECT_THAT(out, ElementsAre('A', 'r', 't', '-', 'N', 'e', 't', 0,  //
+                               0x00, 0x20, 0, 14,  // OpPoll, version
+                               0, 0,               // Flags, DiagPriority
+                               0, 0, 0, 0,         // target range
+                               0x7F, 0xF0,         // ESTA, high byte first
+                               0x00, 0xFF));       // OEM
+  const absl::StatusOr<Received> got = Decode(out);
+  ASSERT_TRUE(got.ok()) << got.status();
+  ASSERT_TRUE(std::holds_alternative<Poll>(*got));
+  EXPECT_EQ(std::get<Poll>(*got).flags, 0);
+}
+
+// Offsets from the Art-Net 4 ArtPollReply table.
+TEST(ArtNetTest, EncodesArtPollReplyAtSpecOffsets) {
+  std::array<uint8_t, kPollReplySize> p{};
+  p.fill(0xEE);
+  const std::string long_name(100, 'L');  // cut to 63 bytes
+  ASSERT_EQ(EncodePollReply({.ip = {192, 168, 1, 20},
+                             .short_name = "wsc-server",
+                             .long_name = long_name,
+                             .node_report = "#0001 [0001] ok"},
+                            p)
+                .value(),
+            kPollReplySize);
+  EXPECT_THAT(std::span(p).first(8), ElementsAreArray(kId));
+  EXPECT_THAT(std::span(p).subspan(8, 2), ElementsAre(0x00, 0x21));
+  EXPECT_THAT(std::span(p).subspan(10, 4), ElementsAre(192, 168, 1, 20));
+  EXPECT_THAT(std::span(p).subspan(14, 2), ElementsAre(0x36, 0x19));  // 6454
+  EXPECT_THAT(std::span(p).subspan(24, 2), ElementsAre(0xF0, 0x7F));  // ESTA
+  EXPECT_EQ(std::string(reinterpret_cast<const char*>(&p[26])), "wsc-server");
+  EXPECT_EQ(std::string(reinterpret_cast<const char*>(&p[44])),
+            std::string(63, 'L'));
+  EXPECT_EQ(p[107], 0);  // the long name's terminating null
+  EXPECT_EQ(std::string(reinterpret_cast<const char*>(&p[108])),
+            "#0001 [0001] ok");
+  EXPECT_THAT(std::span(p).subspan(172, 2), ElementsAre(0, 0));  // NumPorts
+  EXPECT_EQ(p[200], 0x01);                                       // Style
+  EXPECT_THAT(std::span(p).subspan(207, 4), ElementsAre(192, 168, 1, 20));
+  EXPECT_EQ(p[211], 1);     // BindIndex
+  EXPECT_EQ(p[212], 0x08);  // Status2: 15-bit Port-Address
+  EXPECT_THAT(std::span(p).subspan(226, 2), ElementsAre(0, 44));
+  EXPECT_THAT(std::span(p).subspan(228), ::testing::Each(0));
+}
+
+std::vector<uint8_t> PollBytes(uint8_t op_hi, uint8_t version) {
+  std::vector<uint8_t> p(kId.begin(), kId.end());
+  p.insert(p.end(), {0x00, op_hi, 0, version, 0x02, 0x10});
+  return p;
+}
+
+TEST(ArtNetTest, DecodesArtPoll) {
+  const absl::StatusOr<Received> got = Decode(PollBytes(0x20, 14));
+  ASSERT_TRUE(got.ok()) << got.status();
+  const Poll* poll = std::get_if<Poll>(&*got);
+  ASSERT_NE(poll, nullptr);
+  EXPECT_EQ(poll->flags, 0x02);
+  EXPECT_EQ(poll->diag_priority, 0x10);
+
+  // Art-Net 4 adds fields after DiagPriority; they are ignored.
+  std::vector<uint8_t> longer = PollBytes(0x20, 14);
+  longer.resize(22);
+  EXPECT_TRUE(Decode(longer).ok());
+}
+
+// A node with output ports at Port-Addresses 0x0123 and 0x0125 and an input
+// port at 0x0127, as a 239-byte reply.
+std::vector<uint8_t> NodeReply() {
+  std::vector<uint8_t> p(kPollReplySize, 0);
+  std::ranges::copy(kId, p.begin());
+  p[9] = 0x21;  // OpPollReply
+  p[10] = 10;
+  p[11] = 0;
+  p[12] = 0;
+  p[13] = 42;
+  p[18] = 0x01;       // NetSwitch
+  p[19] = 0x02;       // SubSwitch
+  p[174] = 0x80;      // PortTypes: output,
+  p[175] = 0x80;      // output,
+  p[176] = 0x40;      // input,
+  p[177] = 0x00;      // no port
+  p[186 + 2] = 0x07;  // SwIn[2]
+  p[190] = 0x03;      // SwOut[0]
+  p[191] = 0x05;      // SwOut[1]
+  p[190 + 3] = 0x09;  // SwOut[3], unused port: ignored
+  p[211] = 2;         // BindIndex
+  return p;
+}
+
+TEST(ArtNetTest, DecodesTheSubscriptionsOfAnArtPollReply) {
+  const absl::StatusOr<Received> got = Decode(NodeReply());
+  ASSERT_TRUE(got.ok()) << got.status();
+  const Node* node = std::get_if<Node>(&*got);
+  ASSERT_NE(node, nullptr);
+  EXPECT_THAT(node->ip, ElementsAre(10, 0, 0, 42));
+  EXPECT_EQ(node->bind_index, 2);
+  EXPECT_THAT(node->port_addresses,
+              ::testing::UnorderedElementsAre(0x0123, 0x0125, 0x0127));
+
+  // Older nodes send 207 bytes, without BindIndex.
+  std::vector<uint8_t> old = NodeReply();
+  old.resize(kMinPollReplySize);
+  const absl::StatusOr<Received> old_got = Decode(old);
+  ASSERT_TRUE(old_got.ok()) << old_got.status();
+  EXPECT_EQ(std::get<Node>(*old_got).bind_index, 0);
+  old.pop_back();
+  EXPECT_EQ(Decode(old).status().code(), absl::StatusCode::kInvalidArgument);
+}
+
+TEST(ArtNetTest, OurOwnArtPollReplySubscribesToNothing) {
+  std::array<uint8_t, kPollReplySize> p{};
+  ASSERT_TRUE(EncodePollReply({.ip = {10, 0, 0, 1},
+                               .short_name = "s",
+                               .long_name = "l",
+                               .node_report = ""},
+                              p)
+                  .ok());
+  const absl::StatusOr<Received> got = Decode(p);
+  ASSERT_TRUE(got.ok()) << got.status();
+  EXPECT_THAT(std::get<Node>(*got).port_addresses, ::testing::IsEmpty());
+}
+
+TEST(ArtNetTest, RejectsOtherPacketsAndOldOrBrokenPolls) {
+  EXPECT_EQ(Decode(PollBytes(0x50, 14)).status().code(),
+            absl::StatusCode::kUnimplemented);  // ArtDmx
+  EXPECT_EQ(Decode(PollBytes(0x20, 13)).status().code(),
+            absl::StatusCode::kInvalidArgument);  // protocol version 13
+  std::vector<uint8_t> short_poll = PollBytes(0x20, 14);
+  short_poll.pop_back();
+  EXPECT_EQ(Decode(short_poll).status().code(),
+            absl::StatusCode::kInvalidArgument);
+  std::vector<uint8_t> not_artnet = PollBytes(0x20, 14);
+  not_artnet[0] = 'B';
+  EXPECT_EQ(Decode(not_artnet).status().code(),
+            absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(Decode({}).status().code(), absl::StatusCode::kInvalidArgument);
+}
+
+}  // namespace
+}  // namespace wsc_server::artnet
