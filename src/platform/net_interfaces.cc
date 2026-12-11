@@ -21,6 +21,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <unistd.h>
 #endif
 
 namespace wsc_server {
@@ -118,5 +119,21 @@ absl::StatusOr<std::vector<Ipv4Interface>> ListBroadcastInterfaces() {
 }
 
 #endif
+
+std::string HostName() {
+  std::string name;
+#if defined(_WIN32)
+  char buffer[MAX_COMPUTERNAME_LENGTH + 1] = {};
+  DWORD size = sizeof(buffer);
+  if (GetComputerNameA(buffer, &size)) name.assign(buffer, size);
+#else
+  std::array<char, 256> buffer{};
+  if (gethostname(buffer.data(), buffer.size() - 1) == 0) {
+    name = buffer.data();
+  }
+#endif
+  name = name.substr(0, name.find('.'));
+  return name.empty() ? "wsc-server" : name;
+}
 
 }  // namespace wsc_server

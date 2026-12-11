@@ -23,6 +23,10 @@ absl::StatusOr<std::vector<Ipv4Interface>> ListBroadcastInterfaces();
 // The interface's directed broadcast address: address | ~netmask.
 std::array<uint8_t, 4> DirectedBroadcast(const Ipv4Interface& iface);
 
+// This machine's host name, without a domain; "wsc-server" when the OS
+// does not say.
+std::string HostName();
+
 }  // namespace wsc_server
 
 #endif  // WSC_SERVER_SRC_PLATFORM_NET_INTERFACES_H_

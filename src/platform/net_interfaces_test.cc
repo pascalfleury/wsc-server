@@ -1,5 +1,6 @@
 #include "src/platform/net_interfaces.h"
 
+#include <string>
 #include <vector>
 
 #include "absl/status/statusor.h"
@@ -28,6 +29,12 @@ TEST(NetInterfacesTest, DirectedBroadcastSetsTheHostBits) {
 
 // The machine's own interfaces: whatever they are, the listing succeeds and
 // leaves out loopback.
+TEST(NetInterfacesTest, HostNameHasNoDomain) {
+  const std::string name = HostName();
+  EXPECT_FALSE(name.empty());
+  EXPECT_EQ(name.find('.'), std::string::npos);
+}
+
 TEST(NetInterfacesTest, ListsThisMachinesInterfacesWithoutLoopback) {
   const absl::StatusOr<std::vector<Ipv4Interface>> list =
       ListBroadcastInterfaces();
