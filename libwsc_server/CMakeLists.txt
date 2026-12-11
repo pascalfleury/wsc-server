@@ -43,6 +43,7 @@ target_link_libraries(wsc_server_testing INTERFACE wsc_codec_testing
 
 wsc_add_test(clock_test wsc_session_api)
 wsc_add_test(session_test wsc_sessions wsc_server_testing)
+wsc_add_test(session_host_test wsc_sessions wsc_server_testing)
 wsc_add_test(signalling_test wsc_sessions nlohmann_json::nlohmann_json)
 target_compile_definitions(signalling_test PRIVATE JSON_NOEXCEPTION)
 

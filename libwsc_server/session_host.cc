@@ -45,12 +45,14 @@ void SessionHost::OnResult(const wsc::Header& header,
 
 void SessionHost::Stop() {
   asio::post(strand_, [self = shared_from_this()] {
+    self->stopped_ = true;
     self->timer_.cancel();
     self->session_.End();
   });
 }
 
 void SessionHost::Arm() {
+  if (stopped_) return;
   timer_.expires_after(absl::ToChronoNanoseconds(kTimeoutCheck));
   timer_.async_wait([self = shared_from_this()](const asio::error_code& ec) {
     if (ec) return;  // stopped

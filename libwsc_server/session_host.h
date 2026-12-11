@@ -39,6 +39,7 @@ class SessionHost final : public ReplySink,
 
   std::unique_ptr<SessionTransport> transport_;  // before session_: it uses it
   std::atomic<bool> started_ = false;
+  bool stopped_ = false;  // on the strand; Stop() may come before Start()
   asio::strand<asio::any_io_executor> strand_;
   asio::steady_timer timer_;
   Session session_;
