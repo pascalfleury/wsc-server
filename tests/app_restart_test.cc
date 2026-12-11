@@ -39,13 +39,11 @@ bool WaitForGeneration(const App& app, uint64_t n) {
 }
 
 TEST_F(AppRestartTest, RestartsWithSessionsOpen) {
-  const auto app =
-      App::Create({.state_dir = dir_,
-                   .cfg_flags = {{"server",
-                                  {{"port", 0},
-                                   {"api_port", 0},
-                                   {"bind_address", "127.0.0.1"}}}},
-                   .usb_dmx = {}});
+  const auto app = App::Create(
+      {.state_dir = dir_,
+       .cfg_flags = {
+           {"server",
+            {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}}}});
   ASSERT_TRUE(app.ok()) << app.status();
   std::stop_source stop;
   absl::Status result;

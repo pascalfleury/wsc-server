@@ -16,7 +16,6 @@
 #include "src/core/info.h"
 #include "src/core/settings.h"
 #include "src/core/uuid.h"
-#include "src/usb_dmx/usb_dmx_config.h"
 
 namespace wsc_server {
 
@@ -29,9 +28,6 @@ class App {
     std::filesystem::path state_dir;  // persistent state, created if missing
     // The cfg values the command line set (CONFIG.org, layers).
     config::Json cfg_flags = config::Json::object();
-    // USB DMX devices and their universes (D-36); none: devices are listed
-    // but never written to.
-    usb_dmx::UsbDmxConfig usb_dmx;
   };
 
   static absl::StatusOr<std::unique_ptr<App>> Create(const Options& options);

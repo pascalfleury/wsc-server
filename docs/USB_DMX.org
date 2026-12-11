@@ -140,14 +140,14 @@ The USB serial number (the =iSerialNumber= string descriptor) is what tells two 
 Two cases have no usable serial: a device that reports none (CH340, some clones), and two devices that report the same one (cloned FTDI chips). They are keyed by USB socket, and the monitor logs a WARNING: "USB DMX: <product> on <port> has no unique serial number; it is identified by its USB socket, so moving it to another socket needs a new mapping". The device table and the API show this (=by_serial=).
 
 ** Operator assignment of devices without a unique serial
-The server cannot tell two such devices apart, but the operator can: blink a fixture through each one, then say which is which. That choice is made with =--usb_dmx= or, from phase 7, through the config API, and the ConfigStore persists it, keyed by socket (=@<location>=). After a restart or a replug, each device gets the same universes again, as long as it stays in its socket. Once a stage is set up, devices rarely move, so the socket is a usable key. It is a weak one, though, and the server says so every time the weakness could matter:
+The server cannot tell two such devices apart, but the operator can: blink a fixture through each one, then say which is which. That choice is made with =--usb_dmx= or through the config API (=/cfg/usb_dmx/devices=), and the ConfigStore persists it, keyed by socket (=@<location>=). After a restart or a replug, each device gets the same universes again, as long as it stays in its socket. Once a stage is set up, devices rarely move, so the socket is a usable key. It is a weak one, though, and the server says so every time the weakness could matter:
 | Situation                                                                                      | What the server does                                                                                            |
 |------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------|
 |                                                                                                | <60>                                                                                                            |
 | a socket-keyed mapping applies to a present device                                             | applies it; warning =kSocketKeyed= ("assigned by USB socket; swapping the cables between sockets swaps the universes") |
 | a device of a socket-keyed mapping's type appears in an unmapped socket, and that mapping's socket is empty | leaves it unassigned; warning =kMaybeMoved= ("probably moved from @1-1.2; confirm to move its mapping")          |
 | a second device shows up with a serial that a mapping uses                                     | both fall back to socket keys and stay unassigned; warning =kSerialShared= ("two devices report serial A50285BI; say which is which") |
-The monitor recomputes these warnings on every table change and keeps them in the table, so the status part of the API (not designed yet) only has to list them:
+The monitor recomputes these warnings on every table change and keeps them in the table, so =/info/usb_dmx= only has to list them:
 #+begin_src cpp
 // api/device_table.h
 enum class IdentityWarningKind : uint8_t { kSocketKeyed, kMaybeMoved, kSerialShared };
@@ -220,7 +220,7 @@ The ultraDMX MAX follows QLC+'s master, which was written with the devices at ha
 
 Matching is on vendor + product pairs, never on vendor alone, except Peperoni's own vendor ID. The legacy usbdmx.com interface has no distinct ID and is reachable through rule 1 only. CH340 (=1a86:7523=) stays out (open points below).
 
-A USB serial port that matches no rule is listed as unrecognised: kind empty, confidence =unrecognised=, no DMX ports, never opened. The operator gives it a kind by its =DeviceKey= (rule 1): with =--usb_dmx= now, through the config API in phase 7. From then on it is listed with that kind and its ports, and takes a universe like any other device. This covers rebranded widgets, FTDI clones with their own USB ID, and the CH340 adapters of the open points. QLC+'s =dmxusbfeat= branch does the same with one custom VID:PID pair for the whole program, driven as Open DMX unless told otherwise; here the kind is set per device and there is no default kind. Vendor-class devices that match no rule are not listed, since no driver of ours could use them.
+A USB serial port that matches no rule is listed as unrecognised: kind empty, confidence =unrecognised=, no DMX ports, never opened. The operator gives it a kind by its =DeviceKey= (rule 1), with =--usb_dmx= or through the config API. From then on it is listed with that kind and its ports, and takes a universe like any other device. This covers rebranded widgets, FTDI clones with their own USB ID, and the CH340 adapters of the open points. QLC+'s =dmxusbfeat= branch does the same with one custom VID:PID pair for the whole program, driven as Open DMX unless told otherwise; here the kind is set per device and there is no default kind. Vendor-class devices that match no rule are not listed, since no driver of ours could use them.
 
 Probe only what rules 3 and 4 select: their names already say "DMX interface", so writing Pro-framed requests to them before any configuration is safe. Apart from probes, the server writes to a device only once the configuration assigns a universe to one of its ports, whatever its confidence. The confidence is shown in the listing, so the operator knows how sure the guess is (a generic FTDI chip may sit in a cable that is not DMX at all).
 
@@ -396,7 +396,7 @@ The server makes the DMX signal itself: break (at least 92 µs; QLC+ uses 110), 
              scan: removed (any state) ──────────────────────────► Gone, ports kOffline ◄────────┘
              scan: added, same DeviceKey ──► reopen, resend last frame
 #+end_example
-- A port without a configured universe stays =kUnassigned=, and a device with no assigned port is never opened (probes aside). Assigning a universe later (phase 7) opens it without a replug.
+- A port without a configured universe stays =kUnassigned=, and a device with no assigned port is never opened (probes aside). Assigning a universe later opens it at the next restart, without a replug.
 - =kNoAccess=: open fails with =PermissionDenied=; the table says so, with the fix in the error text ("add the user to group dialout or install the udev rule").
 
 * Output adapter (=src/outputs/dmx512/=)
@@ -415,12 +415,12 @@ The TD USB address is only =[vendor][product]= (spec 05), so two identical widge
 | iface USB or SERIAL, addr NONE      | all ports                                         |
 | iface SERIAL, addr SERIAL =n=       | the n-th port in device-table order               |
 Among those, the ports whose =universe= equals the packet's universe get the frame.
-- Universe of a port: the node configuration, per =DeviceKey= + port index (flag =--usb_dmx= in phase 5, ConfigStore in phase 7). Not configured: no universe, and the port plays nothing.
+- Universe of a port: the cfg node =/usb_dmx/devices=, per device + port index; =--usb_dmx= sets its flags layer. Not configured: no universe, and the port plays nothing.
 - A configured device that is not plugged in is logged once; packets for its universes get =NO_ROUTE= ("... is unplugged").
 - Upstream issue to raise (WSC_UPSTREAM.org): a TD address for USB with a serial number, so that a client can pick one of two identical widgets without the node configuration.
 
 ** Configuration before the config API
-=--usb_dmx=<device>=<kind>:<universe>[+<universe>]=, repeatable or comma-separated; the n-th universe goes to port n of the device. =<device>= is a USB serial number, =@<location>= for a device keyed by USB socket, or a whole =DeviceKey= for the other interfaces of a multi-port chip (=usb_dmx_list= prints all three). =<kind>= is a =WidgetTraits::api_name=, or =auto= to keep the detected kind. Examples: =--usb_dmx=A6008XYZ=open-dmx:1=, =--usb_dmx=EN123456=auto:3+4=, =--usb_dmx=@1-1.2=open-dmx:5=. Phase 7 moves the same data into the ConfigStore: =GET /devices/dmx512=, and =PUT /outputs/usb-dmx/{device}= for kind and universes.
+=--usb_dmx=<device>=<kind>:<universe>[+<universe>]=, repeatable or comma-separated; the n-th universe goes to port n of the device. =<device>= is a USB serial number, =@<location>= for a device keyed by USB socket, or a whole =DeviceKey= for the other interfaces of a multi-port chip (=usb_dmx_list= prints all three). =<kind>= is a =WidgetTraits::api_name=, or =auto= to keep the detected kind. Examples: =--usb_dmx=A6008XYZ=open-dmx:1=, =--usb_dmx=EN123456=auto:3+4=, =--usb_dmx=@1-1.2=open-dmx:5=. The flag fills the flags layer of the cfg node =/usb_dmx/devices=. The operator changes the node through the config API, for example =PATCH /api/v1/cfg/usb_dmx/devices= with ={"EN123456": {"kind": "auto", "universes": [3, 4]}}=; a saved device applies at the next restart (CONFIG.org, "Restart"). A saved device overrides the flag's for the same key, and a device the flag assigns stays assigned while the flag is given.
 
 * Testing
 | What | How |

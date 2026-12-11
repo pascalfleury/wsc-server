@@ -262,7 +262,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   const std::unique_ptr<usb_dmx::SerialPortOpener> opener =
       usb_dmx::MakeSerialPortOpener();
   usb_dmx::UsbDmxService usb_dmx(io.get_executor(), *scanner, *opener,
-                                 options_.usb_dmx);
+                                 settings_.usb_dmx);
   usb_dmx.Start();
   Dmx512Adapter dmx512(io.get_executor(), clock, usb_dmx,
                        UniverseStreamConfig{});

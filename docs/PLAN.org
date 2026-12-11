@@ -97,7 +97,7 @@ Each step ends green before the next one starts.
 - [X] Change stream: server-sent events with merge patches for =cfg=
 - [ ] =state= and =info= change events, coalesced to 100 ms; =state= patch handlers
 - [ ] Channel ranges per DMX-family universe (D-23): merge mode and loss action per range, exclusive ranges with their owner and operator release, F-29 check when a table is saved; expanded into per-channel arrays for =UniverseMerge= / =UniverseStream=
-- [ ] USB DMX assignments in the ConfigStore (kind and universes per serial number or socket, set by the operator) (USB_DMX.org)
+- [X] USB DMX assignments in the ConfigStore (kind and universes per serial number or socket, set by the operator) (USB_DMX.org)
 - [ ] Metrics
 - [ ] Service wrappers: systemd, Windows SCM, launchd; install/uninstall
 

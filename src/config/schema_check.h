@@ -25,8 +25,8 @@ std::vector<ValueError> CheckSchema(const Json& schema, const Json& value,
 // closed object at the root and on the way to each node.
 Json TreeSchema(const std::vector<std::pair<Pointer, Json>>& nodes);
 
-// The schema of the value at `tokens`, through "properties"; null when the
-// schema does not say.
+// The schema of the value at `tokens`, through "properties" or an
+// "additionalProperties" schema; null when the schema does not say.
 const Json* SubSchema(const Json& schema, std::span<const std::string> tokens);
 
 }  // namespace wsc_server::config

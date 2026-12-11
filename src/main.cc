@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -25,6 +26,7 @@
 #include "src/platform/foreground.h"
 #include "src/platform/paths.h"
 #include "src/usb_dmx/usb_dmx_config.h"
+#include "src/usb_dmx/widget.h"
 
 ABSL_FLAG(std::string, state_dir, "",
           "Directory for persistent state (server ID, configuration). "
@@ -104,15 +106,20 @@ config::Json CfgFlags() {
   return flags;
 }
 
-absl::StatusOr<usb_dmx::UsbDmxConfig> UsbDmxConfig() {
-  usb_dmx::UsbDmxConfig config;
+// --usb_dmx as the cfg value /usb_dmx/devices.
+absl::StatusOr<config::Json> UsbDmxDevices() {
+  config::Json devices = config::Json::object();
   for (const std::string& text : absl::GetFlag(FLAGS_usb_dmx)) {
     absl::StatusOr<usb_dmx::DeviceAssignment> assignment =
         usb_dmx::ParseDeviceAssignment(text);
     if (!assignment.ok()) return assignment.status();
-    config.devices.push_back(*std::move(assignment));
+    const std::optional<usb_dmx::WidgetKind> kind = assignment->kind;
+    std::string_view kind_name = "auto";
+    if (kind.has_value()) kind_name = usb_dmx::TraitsOf(*kind).api_name;
+    devices[assignment->device] = {{"kind", kind_name},
+                                   {"universes", assignment->universes}};
   }
-  return config;
+  return devices;
 }
 
 absl::Status Main() {
@@ -123,12 +130,13 @@ absl::Status Main() {
     state_dir = *std::move(default_dir);
   }
 
-  absl::StatusOr<usb_dmx::UsbDmxConfig> usb_dmx = UsbDmxConfig();
+  absl::StatusOr<config::Json> usb_dmx = UsbDmxDevices();
   if (!usb_dmx.ok()) return usb_dmx.status();
+  config::Json cfg_flags = CfgFlags();
+  if (!usb_dmx->empty()) cfg_flags["usb_dmx"]["devices"] = *std::move(usb_dmx);
 
-  const auto app = App::Create({.state_dir = state_dir,
-                                .cfg_flags = CfgFlags(),
-                                .usb_dmx = *std::move(usb_dmx)});
+  const auto app =
+      App::Create({.state_dir = state_dir, .cfg_flags = std::move(cfg_flags)});
   if (!app.ok()) return app.status();
   return RunInForeground(
       [&app](std::stop_token stop) { return (*app)->Run(stop); });

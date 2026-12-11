@@ -106,6 +106,8 @@ const WidgetTraits& TraitsOf(WidgetKind kind) {
   return kTraits[static_cast<size_t>(kind)];
 }
 
+std::span<const WidgetTraits> AllWidgets() { return kTraits; }
+
 std::optional<WidgetKind> ParseWidgetKind(std::string_view api_name) {
   for (const WidgetTraits& traits : kTraits) {
     if (traits.api_name == api_name) return traits.kind;

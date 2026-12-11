@@ -80,5 +80,35 @@ TEST(SchemaCheckTest, LimitsWorkFromSchemasBuiltInCode) {
               ElementsAre("/n maxLength"));
 }
 
+// A collection: any key, each value checked against one schema.
+const Json kCollection = Json::parse(R"({
+  "type": "object",
+  "additionalProperties": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {"universes": {"type": "array",
+                                 "items": {"type": "integer"}}}
+  }})");
+
+TEST(SchemaCheckTest, AdditionalPropertiesCanBeASchema) {
+  EXPECT_THAT(
+      CheckSchema(kCollection, {{"EN1", {{"universes", {1, 2}}}}}, "/d"),
+      IsEmpty());
+  EXPECT_THAT(Codes(CheckSchema(kCollection,
+                                {{"EN1", {{"universes", {"x"}}}},
+                                 {"EN2", {{"color", 1}}},
+                                 {"EN3", 4}},
+                                "/d")),
+              ElementsAre("/d/EN1/universes/0 type",
+                          "/d/EN2 additionalProperties", "/d/EN3 type"));
+}
+
+TEST(SchemaCheckTest, SubSchemaFindsACollectionsMembers) {
+  const std::vector<std::string> member = {"EN1", "universes"};
+  const Json* schema = SubSchema(kCollection, member);
+  ASSERT_NE(schema, nullptr);
+  EXPECT_EQ((*schema)["type"], "array");
+}
+
 }  // namespace
 }  // namespace wsc_server::config

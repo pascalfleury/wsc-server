@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,6 +14,7 @@
 #include "src/config/config_error.h"
 #include "src/config/json_pointer.h"
 #include "src/platform/net_interfaces.h"
+#include "src/usb_dmx/widget.h"
 
 namespace wsc_server {
 namespace {
@@ -96,6 +98,51 @@ std::vector<ValueError> CheckSacnInput(const Json& subtree) {
   return errors;
 }
 
+// Rules of /usb_dmx/devices the schema cannot express.
+std::vector<ValueError> CheckUsbDmxDevices(const Json& devices) {
+  std::vector<ValueError> errors;
+  for (const auto& [key, device] : devices.items()) {
+    if (key.empty() || key == "@") {
+      errors.push_back(
+          {.path = absl::StrCat(
+               "/usb_dmx/devices",
+               config::FormatPointer(std::vector<std::string>{key})),
+           .code = "bad_device",
+           .message = absl::StrCat("\"", key,
+                                   "\" names no device: give a serial "
+                                   "number or @<USB socket>"),
+           .params = {{"key", key}}});
+    }
+  }
+  return errors;
+}
+
+Json UsbDmxDevicesSchema() {
+  Json kinds = {"auto"};
+  for (const usb_dmx::WidgetTraits& widget : usb_dmx::AllWidgets()) {
+    kinds.push_back(widget.api_name);
+  }
+  return {
+      {"type", "object"},
+      {"description",
+       "USB DMX devices that play universes, by USB serial number or "
+       "@<USB socket> (tools/usb_dmx_list); other devices are listed "
+       "but never written to."},
+      {"x-restart", true},
+      {"x-error-codes", {{"bad_device", {"key"}}}},
+      {"additionalProperties",
+       Object(
+           {{"kind",
+             {{"type", "string"},
+              {"enum", std::move(kinds)},
+              {"description", "The widget's kind; auto: the detected one."}}},
+            {"universes",
+             {{"type", "array"},
+              {"items",
+               {{"type", "integer"}, {"minimum", 0}, {"maximum", 65535}}},
+              {"description", "Output n plays universes[n]."}}}})}};
+}
+
 // The ValueErrors of a failed Register, for the command line.
 absl::Status Explain(const absl::Status& status) {
   const Json error = config::ErrorDocument(status)["error"];
@@ -125,7 +172,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
     return subtree != nullptr ? *subtree : Json::object();
   };
   const Settings defaults;
-  const std::array<config::ConfigNode, 4> nodes = {{
+  const std::array<config::ConfigNode, 5> nodes = {{
       {.path = "/server",
        .schema = Object(
            {{"name",
@@ -207,6 +254,11 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
        .defaults = {{"routes", Json::array()}, {"interface", ""}},
        .check = CheckSacnInput,
        .apply = nullptr},
+      {.path = "/usb_dmx/devices",
+       .schema = UsbDmxDevicesSchema(),
+       .defaults = Json::object(),
+       .check = [](const Json& devices) { return CheckUsbDmxDevices(devices); },
+       .apply = nullptr},
   }};
   for (const config::ConfigNode& node : nodes) {
     if (absl::Status status = store.Register(node, flags_at(node.path));
@@ -235,7 +287,15 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .artnet_strict = artnet["strict"].get<bool>(),
       .sacn_input = {},
       .sacn_input_interface = {},
+      .usb_dmx = {},
   };
+  for (const auto& [key, device] : cfg["usb_dmx"]["devices"].items()) {
+    const std::string kind = device.value("kind", "auto");
+    settings.usb_dmx.devices.push_back(
+        {.device = key,
+         .kind = kind == "auto" ? std::nullopt : usb_dmx::ParseWidgetKind(kind),
+         .universes = device.value("universes", std::vector<uint16_t>{})});
+  }
   // The nodes' checks passed: these parse.
   for (const Json& route : input["routes"]) {
     absl::StatusOr<SacnInputRoute> parsed =

@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <system_error>
@@ -10,8 +11,12 @@
 #include "absl/status/status.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "src/config/config_error.h"
 #include "src/config/config_store.h"
+#include "src/usb_dmx/usb_dmx_config.h"
+#include "src/usb_dmx/widget.h"
 
 namespace wsc_server {
 namespace {
@@ -67,6 +72,47 @@ TEST_F(AppTest, StoredConfigOverridesTheFlags) {
   ASSERT_TRUE(app.ok()) << app.status();
   ASSERT_EQ((*app)->settings().sacn_input.size(), 1u);
   EXPECT_EQ((*app)->settings().sacn_input[0].input_universe, 1);
+}
+
+TEST_F(AppTest, UsbDmxDevicesComeFromTheFlagsAndTheStore) {
+  std::filesystem::create_directories(options_.state_dir);
+  std::ofstream(options_.state_dir / "config.json") << R"({"usb_dmx":
+      {"devices": {"@1-1.2": {"kind": "open-dmx", "universes": [5]}}}})";
+  options_.cfg_flags["usb_dmx"] = {
+      {"devices", {{"EN1", {{"kind", "auto"}, {"universes", {3, 4}}}}}}};
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  EXPECT_THAT(
+      (*app)->settings().usb_dmx.devices,
+      testing::ElementsAre(
+          usb_dmx::DeviceAssignment{.device = "@1-1.2",
+                                    .kind = usb_dmx::WidgetKind::kOpenDmx,
+                                    .universes = {5}},
+          usb_dmx::DeviceAssignment{
+              .device = "EN1", .kind = std::nullopt, .universes = {3, 4}}));
+}
+
+TEST_F(AppTest, UsbDmxDevicesAreCheckedAndApplyAtTheNextRestart) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  EXPECT_EQ(store.Schema("/usb_dmx/devices/EN1/universes").value()["type"],
+            "array");
+
+  const absl::Status bad_kind =
+      store.Patch("/usb_dmx/devices", {{"EN1", {{"kind", "dmx-9000"}}}})
+          .status();
+  EXPECT_EQ(config::ErrorDocument(bad_kind)["error"]["details"][0]["path"],
+            "/usb_dmx/devices/EN1/kind");
+  const absl::Status no_device =
+      store.Patch("/usb_dmx/devices", {{"@", {{"universes", {1}}}}}).status();
+  EXPECT_EQ(config::ErrorDocument(no_device)["error"]["details"][0]["code"],
+            "bad_device");
+
+  ASSERT_TRUE(store.Patch("/usb_dmx/devices/EN1", {{"universes", {7}}}).ok());
+  const config::Json pending = store.PendingRestart();
+  ASSERT_EQ(pending.size(), 1u);
+  EXPECT_EQ(pending[0]["path"], "/usb_dmx/devices");
 }
 
 TEST_F(AppTest, RunReturnsAtOnceWhenStopWasAlreadyRequested) {

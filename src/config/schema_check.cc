@@ -150,6 +150,8 @@ class Checker {
       if (closed) {
         Add(path, "additionalProperties",
             absl::StrCat("\"", key, "\" is not a known key"), {{"key", key}});
+      } else if (additional != schema.end() && additional->is_object()) {
+        Check(*additional, member, member_path);
       }
     }
   }
@@ -196,9 +198,17 @@ const Json* SubSchema(const Json& schema, std::span<const std::string> tokens) {
   for (const std::string& token : tokens) {
     const Json* properties =
         Find(*node, std::vector<std::string>{"properties"});
-    node = properties != nullptr ? Find(*properties, std::span(&token, 1))
-                                 : nullptr;
-    if (node == nullptr) return nullptr;
+    const Json* named = properties != nullptr
+                            ? Find(*properties, std::span(&token, 1))
+                            : nullptr;
+    if (named == nullptr) {  // a collection's member
+      const auto additional = node->find("additionalProperties");
+      if (additional == node->end() || !additional->is_object()) {
+        return nullptr;
+      }
+      named = &*additional;
+    }
+    node = named;
   }
   return node;
 }

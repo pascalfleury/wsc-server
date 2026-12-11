@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 #include "absl/time/time.h"
@@ -38,6 +39,8 @@ struct WidgetTraits {
 };
 
 const WidgetTraits& TraitsOf(WidgetKind kind);
+// Every kind, in WidgetKind order.
+std::span<const WidgetTraits> AllWidgets();
 std::optional<WidgetKind> ParseWidgetKind(std::string_view api_name);
 
 }  // namespace wsc_server::usb_dmx
