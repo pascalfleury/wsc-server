@@ -20,8 +20,10 @@ class AppTest : public testing::Test {
     options_.state_dir = std::filesystem::path(testing::TempDir()) /
                          (std::string("wsc_app_") + info->name());
     std::filesystem::remove_all(options_.state_dir, ignored_);
-    options_.port = 0;  // never clash with a running server
-    options_.bind_address = "127.0.0.1";
+    // Never clash with a running server.
+    options_.cfg_flags = {
+        {"server",
+         {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}}};
   }
   void TearDown() override {
     std::filesystem::remove_all(options_.state_dir, ignored_);
@@ -42,6 +44,26 @@ TEST_F(AppTest, KeepsItsServerIdAcrossRestarts) {
 TEST_F(AppTest, CreateFailsWhenStateDirCannotBeUsed) {
   { std::ofstream touch(options_.state_dir); }  // a file, not a directory
   EXPECT_FALSE(App::Create(options_).ok());
+}
+
+TEST_F(AppTest, RejectedFlagsNameTheValueAndTheReason) {
+  options_.cfg_flags["outputs"] = {{"artnet", {{"merge", "xtp"}}}};
+  const auto app = App::Create(options_);
+  ASSERT_FALSE(app.ok());
+  EXPECT_EQ(app.status().message(),
+            "rejected command line: /outputs/artnet/merge: \"xtp\" is not one "
+            "of htp, ltp");
+}
+
+TEST_F(AppTest, StoredConfigOverridesTheFlags) {
+  std::filesystem::create_directories(options_.state_dir);
+  std::ofstream(options_.state_dir / "config.json")
+      << R"({"inputs": {"sacn": {"routes": ["1:2"]}}})";
+  options_.cfg_flags["inputs"] = {{"sacn", {{"routes", {"5:6"}}}}};
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  ASSERT_EQ((*app)->settings().sacn_input.size(), 1u);
+  EXPECT_EQ((*app)->settings().sacn_input[0].input_universe, 1);
 }
 
 TEST_F(AppTest, RunReturnsAtOnceWhenStopWasAlreadyRequested) {

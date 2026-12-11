@@ -88,10 +88,14 @@ Each step ends green before the next one starts.
 - Milestone: =wsc-send= -> server -> ArtDmx visible in an Art-Net viewer, and the server listed by a controller's ArtPoll; over loopback both work with the real binaries, with a viewer and a controller on the network still to check
 
 * TODO Phase 7 — Config & operations (F-70..F-72, F-81..F-83)
-- [ ] =ConfigStore=: the =cfg= document with its stored, flag and default layers, validation by the owning nodes, persistence, revisions (CONFIG.org, D-39)
-- [ ] Node registry for =cfg=, =state= and =info=, with JSON Schema per node; the existing flags become =cfg= nodes
-- [ ] REST API (cpp-httplib): GET and merge-patch PATCH per tree and path, layers, schemas
-- [ ] Change stream: server-sent events with merge patches
+- [X] =ConfigStore=: the =cfg= document with its stored, flag and default layers, validation by the owning nodes, persistence, revisions (CONFIG.org, D-39)
+- [X] Node registry for =cfg=, =state= and =info=, with JSON Schema per node; the existing flags become =cfg= nodes (=src/core/settings.h=)
+- [ ] Live apply of the output and input settings (they apply at the next start for now)
+- [ ] Info nodes: =/sessions=, =/usb_dmx/devices=, =/artnet/devices=
+- [X] REST API (cpp-httplib) on its own port (=api_port=, default 4516): GET and merge-patch PATCH per tree and path, layers, schemas, machine-readable errors
+- [X] Restart-only values (=x-restart=): saved, listed in =/info/config/pending_restart=; ports accept 0 (any free port)
+- [X] Change stream: server-sent events with merge patches for =cfg=
+- [ ] =state= and =info= change events, coalesced to 100 ms; =state= patch handlers
 - [ ] Channel ranges per DMX-family universe (D-23): merge mode and loss action per range, exclusive ranges with their owner and operator release, F-29 check when a table is saved; expanded into per-channel arrays for =UniverseMerge= / =UniverseStream=
 - [ ] USB DMX assignments in the ConfigStore (kind and universes per serial number or socket, set by the operator), and the device table's =IdentityWarning=s in the status info (USB_DMX.org)
 - [ ] Metrics

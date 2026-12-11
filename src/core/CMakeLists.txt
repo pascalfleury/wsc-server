@@ -21,16 +21,15 @@ wsc_target_defaults(wsc_version)
 add_dependencies(wsc_version wsc_version_source)
 
 # The application object: the only target that may depend on every module.
-add_library(wsc_app app.cc app.h)
+add_library(wsc_app app.cc app.h settings.cc settings.h)
 wsc_target_defaults(wsc_app)
-target_link_libraries(wsc_app PUBLIC wsc_core wsc_shaping wsc_translators
-  wsc_usb_dmx absl::status
-  absl::statusor
-  PRIVATE wsc_artnet wsc_asio wsc_codec wsc_e131 wsc_memory wsc_outputs
-  wsc_platform wsc_routing
-  wsc_sessions wsc_usb_dmx wsc_usb_dmx_backend
-  absl::log absl::memory absl::random_random absl::synchronization
-  absl::time)
+target_link_libraries(wsc_app PUBLIC wsc_config wsc_core wsc_shaping
+  wsc_translators wsc_usb_dmx absl::status absl::statusor
+  PRIVATE wsc_api wsc_artnet wsc_asio wsc_codec wsc_e131 wsc_memory
+  wsc_outputs wsc_platform wsc_routing wsc_sessions wsc_usb_dmx
+  wsc_usb_dmx_backend wsc_version
+  absl::log absl::memory absl::random_random absl::strings
+  absl::synchronization absl::time)
 
 wsc_add_test(uuid_test wsc_core)
 wsc_add_test(identity_test wsc_core)

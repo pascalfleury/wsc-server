@@ -8,7 +8,7 @@ Linux, Windows, macOS. C++23 build (features used once all three toolchains supp
 - Needs CMake 3.25+, a C++23 compiler and a vcpkg checkout with =VCPKG_ROOT= pointing at it (CI pins the vcpkg commit in =.github/workflows/ci.yml=).
 - =cmake --preset dev && cmake --build --preset dev && ctest --preset dev=
 - Other presets: =asan= (Clang, ASan + UBSan; add =-DWSC_CLANG_TIDY=ON= for clang-tidy), =coverage= (use =tools/coverage.sh=, which also checks the thresholds).
-- Run in the foreground: =build/dev/src/wsc-server [--state_dir=DIR] [--port=4515] [--bind_address=ADDR]=; Ctrl-C stops it. The WSC endpoint is =ws://host:port/ws= (4515 is the upstream gateway's port).
+- Run in the foreground: =build/dev/src/wsc-server [--state_dir=DIR] [--port=4515] [--api_port=4516] [--bind_address=ADDR]=; Ctrl-C stops it. The WSC endpoint is =ws://host:port/ws= (4515 is the upstream gateway's port), the JSON API =http://host:api_port/api/v1= (CONFIG.org). Values stored through the API override the flags. =--version= prints the version: the project version, then =+= and the source tree's =git describe= (e.g. =0.1.0+5798e98-dirty=), regenerated at each build; =/info/server= and the start log carry it too, so a client and a server built from different commits are told apart.
 - Asio is included only through =libwsc_server/asio.h= (target =wsc_asio=), which supplies the =throw_exception= hook that Asio requires when exceptions are off.
 
 * Exceptions policy

@@ -76,7 +76,7 @@ A bridge to help existing consoles and installations move to WSC: they can drive
 
 * Downstream discovery
 - F-53 :: The server discovers downstream devices with each protocol's own mechanism and keeps a device table per protocol (details in [[file:ADAPTERS.org][ADAPTERS.org]]). Consoles query it with =STATE_QUERY(DISCOVER)= (=EXT=) and get the table as JSON in =STATE_ANSWER=; additions, removals and changes are pushed as feedback (=query_id = 0=).
-- F-54 :: The same tables are readable through the config API (=GET /devices=, =GET /devices/{protocol}=).
+- F-54 :: The same tables are readable through the config API, in the =info= tree at =/{protocol}/devices= (=GET /api/v1/info/{protocol}/devices=, CONFIG.org).
 - F-55 :: Initial protocols: Art-Net, sACN, RDM (all transports), OSC (mDNS / OSCQuery), MIDI (local ports + Identity Request). MIDI-CI and the remaining protocols later.
 
 * Discovery
@@ -86,7 +86,7 @@ A bridge to help existing consoles and installations move to WSC: they can drive
 * Configuration API
 - F-70 :: REST/JSON API: server info, adapters and streams, rate policies, network interfaces, E1.31 mapping, feedback routing (source -> sessions), sessions status, metrics.
 - F-71 :: Configuration is persisted and applied without restart where possible.
-- F-72 :: Authentication: =TBD= (none in the WSC spec; at least bind-address restriction initially).
+- F-72 :: Authentication: none in the WSC spec; the bind address restricts access for now, authentication comes later.
 
 * Operation
 - F-80 :: Runs on Linux, Windows and macOS.

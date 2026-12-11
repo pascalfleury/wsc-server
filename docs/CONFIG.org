@@ -14,21 +14,47 @@ The server exposes three JSON trees, each an object of objects:
 
 A component that changes a =cfg= value at runtime does not write =cfg=: =cfg= only changes on the operator's request.
 
+* Node map
+The paths each component owns:
+
+| Tree    | Path                     | Keys                                                            | Owner           |
+|---------+--------------------------+-----------------------------------------------------------------+-----------------|
+| =cfg=   | =/server=                | =name=, =port=, =api_port=, =bind_address=, =max_event_streams= | =App=           |
+| =cfg=   | =/outputs/sacn=          | =merge=, =loss_action=                                          | sACN output     |
+| =cfg=   | =/outputs/artnet=        | =merge=, =loss_action=, =sync=, =strict=                        | Art-Net output  |
+| =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                           | E1.31 input     |
+| =cfg=   | =/usb_dmx/devices/{key}= | =kind=, =universes=                                             | USB DMX service |
+| =info=  | =/server=                | =id=, =name=, =version=, =port=, =api_port= (the ones in use)   | =App=           |
+| =info=  | =/config=                | =pending_restart=                                               | =ConfigStore=   |
+| =info=  | =/interfaces=            | per interface: name, address, netmask                           | platform        |
+| =info=  | =/sessions=              | per session: transport, peer, since                             | WSC server      |
+| =info=  | =/usb_dmx/devices=       | the device table                                                | USB DMX service |
+| =info=  | =/artnet/devices=        | =nodes= (from ArtPollReply), =broadcast=                        | Art-Net output  |
+| =state= | (empty)                  | channel-range release comes with D-23                           |                 |
+
+=/usb_dmx/devices/{key}= is a collection node: =/usb_dmx= hands =devices= to it, and =key= is the device's serial number or USB socket. Device tables live in =info= at =/{protocol}/devices= (F-54).
+
+* Values that need a restart
+Some =cfg= values cannot change while the server runs: =/server/port=, =/server/api_port=, =/server/bind_address= and =/server/max_event_streams=. Their schema marks them =x-restart: true=. The store accepts and saves them like any value; the running server keeps the old ones, and =/info/config/pending_restart= lists the paths whose saved value differs from the running one, each with both values, until the next start.
+
+=port= and =api_port= accept 0: the OS picks a free port at each start, =/info/server= reports the port in use, and mDNS announces it (F-60), so clients find the server without a fixed port.
+
 * Nodes
 Every component owns a node at a path in one or more trees, for example =/outputs/artnet= in =cfg= (merge, loss action, sync, strict) and in =info= (nodes seen, broadcast addresses). A node manages the keys under its path. It may hand a key to another node, which then owns that key's subtree: =/usb_dmx= hands =devices= to a collection node whose children are the devices, keyed by serial number or socket.
 
 A node provides, per tree it appears in:
 - a JSON Schema of its subtree, so a client can build forms and check input without knowing the component;
-- for =cfg=: a validator, a pure function of the proposed subtree, and a callback that receives the new subtree on the component's own strand once it is committed;
-- for =state=: a getter and a patch handler, both run on the component's strand;
-- for =info=: a getter, run on the component's strand.
+- for =cfg=: defaults, a validator for the rules the schema cannot express (a pure function of the proposed subtree), and an apply callback that receives the new subtree once it is committed and posts it to the component's strand;
+- for =state=: a getter and a patch handler;
+- for =info=: a getter.
+Getters and handlers run on the API's threads: they read thread-safe data, or post to the component's strand and wait.
 
-The =cfg= tree is one JSON document held by the =ConfigStore= on its own strand; components never hold a second copy as truth. =state= and =info= are read from their owners when asked.
+The =cfg= tree is one JSON document held by the =ConfigStore=, under its lock; components never hold a second copy as truth. =state= and =info= are read from their owners when asked.
 
 * Values from defaults, flags and the store
 Each =cfg= value comes from the first of these layers that sets it:
 1. stored: what the operator set through the API, persisted;
-2. flags: what the command line set (e.g. =--artnet_strict=);
+2. flags: what the command line changed from the flag's default (e.g. =--artnet_strict=);
 3. defaults: the component's built-in value.
 
 The effective tree is what components run with. Each layer is readable on its own, so a client can show where a value comes from, and where a flag differs from the stored value.
@@ -40,7 +66,7 @@ A =cfg= patch applies fully or not at all:
 1. the store merges the patch into a copy of the stored layer and recomputes the effective tree;
 2. every node whose subtree changed validates it; one rejection rejects the patch, with each node's reasons;
 3. the store writes the stored layer to =<state_dir>/config.json= (temporary file, then rename);
-4. the store increments the tree's revision and posts each changed subtree to its owner's strand.
+4. the store increments the tree's revision and hands each changed subtree to its owner's apply callback.
 
 Each tree has a revision number, returned as the =ETag=. A write may carry =If-Match=: a stale revision fails with 412, so two clients cannot overwrite each other unknowingly.
 
@@ -55,16 +81,48 @@ Served by cpp-httplib (D-11) under =/api/v1=.
 | =GET /api/v1/schema/{tree}[/{path}]=      | the JSON Schema of the subtree                                           |
 | =GET /api/v1/events=                      | the change stream (below)                                                |
 
-Errors are a JSON object ={"error": "...", "details": [{"path": "...", "reason": "..."}]}= with 400 (bad patch or rejected value), 404 (no such path), 405 (=info= is read-only) or 412 (stale revision).
+The API listens on its own port, =api_port= (default 4516), next to the WSC port (4515): libdatachannel's WebSocket server owns that one.
+
+** Errors
+An error is machine-readable: a stable =code=, the values that fill in the message as named =params=, and an English =message= for logs and plain clients. A client that translates looks up its own text by =code= and inserts the =params=; it never parses =message=.
+
+#+begin_src json
+{"error": {
+   "code": "validation_failed",
+   "message": "2 values were rejected",
+   "params": {"count": 2},
+   "details": [
+     {"path": "/outputs/artnet/merge", "code": "enum",
+      "message": "\"xtp\" is not one of htp, ltp",
+      "params": {"value": "xtp", "allowed": ["htp", "ltp"]}},
+     {"path": "/server/port", "code": "maximum",
+      "message": "70000 is above 65535",
+      "params": {"value": 70000, "limit": 65535}}]}}
+#+end_src
+
+Top-level codes, with their HTTP status:
+
+| =code=              | Status | =params=                 |
+|---------------------+--------+--------------------------|
+| =bad_json=          | 400    | (none)                   |
+| =bad_query=         | 400    | =name=, =value=          |
+| =validation_failed= | 400    | =count=; one detail each |
+| =not_found=         | 404    | =path=                   |
+| =read_only=         | 405    | =tree=                   |
+| =stale_revision=    | 412    | =expected=, =actual=     |
+| =too_many_streams=  | 503    | =limit=                  |
+| =internal=          | 500    | (none)                   |
+
+Detail codes are the JSON Schema keyword the value broke, so a client can check the same rule itself from the schema: =type= (=expected=), =enum= (=allowed=), =minimum= / =maximum= (=limit=), =minLength= / =maxLength= (=limit=), =required= (=key=), =additionalProperties= (=key=), =pattern= (=pattern=). A rule no keyword expresses gets its own code from the node, listed in that node's schema under =x-error-codes= with the names of its params, e.g. ={"bad_route": ["value"]}= on =/inputs/sacn=. Every detail carries =value= when there is one.
 
 * Change stream
 =GET /api/v1/events= is a server-sent events stream. Each change of any tree sends one event:
 
 ={"tree": "cfg", "path": "/outputs/artnet", "patch": {"strict": true}, "revision": 42}=
 
+At most =/server/max_event_streams= clients (default 4) follow the stream at once, since each holds one API thread; one more gets =too_many_streams=. A client that disconnects frees its place when the server next writes to it: at the next event, or at the keep-alive comment sent every 15 s.
+
 =patch= is a merge patch at =path= that turns the previous tree into the new one, so a client that loaded a tree keeps it current by applying each event. =state= and =info= events are coalesced per path to at most one every 100 ms; =cfg= events are sent as they happen. After a reconnect (or a revision gap) a client reloads the trees it shows.
 
 * Open points
-- [ ] Port: cpp-httplib cannot share the WSC WebSocket port (libdatachannel's server owns it); a second port (default 4516), or the WSC server also serving HTTP?
-- [ ] Authentication (F-72): bind address only at first.
-- [ ] The initial node map: which paths each component owns in each tree.
+- [ ] Authentication (F-72): bind address only for now; later work.

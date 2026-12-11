@@ -1,0 +1,50 @@
+#ifndef WSC_SERVER_SRC_CORE_SETTINGS_H_
+#define WSC_SERVER_SRC_CORE_SETTINGS_H_
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "src/config/config_store.h"
+#include "src/shaping/universe_merge.h"
+#include "src/shaping/universe_stream.h"
+#include "src/translators/sacn/sacn_to_wsc.h"
+
+namespace wsc_server {
+
+// The cfg values the App runs with (CONFIG.org, "Node map"), read once at
+// start. /server/name is not here: it applies live, read from the store.
+struct Settings {
+  uint16_t port = 4515;       // ws://host:port/ws; 0 = any free port
+  uint16_t api_port = 4516;   // the JSON API; 0 = any free port
+  std::string bind_address;   // empty = all interfaces
+  int max_event_streams = 4;  // clients on /api/v1/events at once
+  // The sACN output's merge of several sources and its loss action
+  // (D-22, D-23).
+  Arbitration sacn_arbitration = Arbitration::kPriorityHtp;
+  LossAction sacn_loss_action = LossAction::kHold;
+  // The same for the Art-Net output, whether it sends ArtSync, and whether
+  // it follows Art-Net 4 to the letter (D-38).
+  Arbitration artnet_arbitration = Arbitration::kPriorityHtp;
+  LossAction artnet_loss_action = LossAction::kHold;
+  bool artnet_sync = false;
+  bool artnet_strict = false;
+  // E1.31 input (F-30..F-33); none: no sACN input socket.
+  std::vector<SacnInputRoute> sacn_input;
+  std::array<uint8_t, 4> sacn_input_interface{};  // 0.0.0.0: OS default
+};
+
+// Registers the nodes of Settings, with `flags` the cfg values the command
+// line set. A rejected flag fails with the reasons in the message.
+absl::Status RegisterSettings(config::ConfigStore& store,
+                              const config::Json& flags);
+
+// The effective values of the nodes RegisterSettings added.
+absl::StatusOr<Settings> ReadSettings(const config::ConfigStore& store);
+
+}  // namespace wsc_server
+
+#endif  // WSC_SERVER_SRC_CORE_SETTINGS_H_
