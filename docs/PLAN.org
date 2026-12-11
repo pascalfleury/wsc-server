@@ -60,12 +60,21 @@ Design: [[file:USB_DMX.org][USB_DMX.org]]. Each step ends green before the next 
 - [X] =PortDriver=: thread + mailbox; Pro writer (on new frame), Open DMX writer (break, MAB, frame clock, wire-time wait); reopen and resend on replug
 - [X] =tools/usb_dmx_list=: prints the device table, =--probe= runs the probes
 - [X] =Dmx512Adapter= (=src/outputs/dmx512/=) on ifaces USB and SERIAL, registered in =App=; =--usb_dmx= flag mapping serial number (or USB socket) to kind and universes; =wsc-send --protocol=dmx512 --iface=usb|serial=
-- [ ] macOS backend: IOKit scanner, =IOSSIOSPEED= serial port (written, built by CI only); Open DMX break measured, libftdi1 fallback only if needed
-- [ ] Windows backend: SetupAPI scanner (=BusReportedDeviceDesc= for the product string), Win32 COM port, =timeBeginPeriod(1)= while a port is open (written, built by CI only)
-- [ ] Hardware check with a DMX analyser on each OS: Open DMX timing, Pro, Pro Mk2 port 2, ultraDMX; unplug and replug during output
+- [X] macOS backend: IOKit scanner, =IOSSIOSPEED= serial port; builds and passes the unit tests in CI (macos-latest), not yet run against a device
+- [X] Windows backend: SetupAPI scanner (=BusReportedDeviceDesc= for the product string), Win32 COM port, =timeBeginPeriod(1)= while a port is open; builds and passes the unit tests in CI (windows-latest, MSVC), not yet run against a device
+- [ ] Hardware check with a DMX analyser on Linux, macOS and Windows: device detection and serial numbers, Open DMX timing (on macOS: measure the break; libftdi1 fallback only if it is off), Pro, Pro Mk2 port 2, ultraDMX; unplug and replug during output
 - [ ] Raise upstream: no TD address can tell two identical USB widgets apart (WSC_UPSTREAM.org)
 - Milestone: plug in an Enttec Pro and an Open DMX dongle; =usb_dmx_list= shows both; =wsc-send= drives fixtures through each, and output resumes after a replug
 - After this phase: vendor-class devices (uDMX, Peperoni) over libusb; Vince, DMX4ALL, Eurolite, Nano DMX codecs once hardware is at hand; DMX input; RDM (phase 10); listing in the config API (phase 7) and in =DISCOVER= (phase 10b)
+
+* WIP Upstream libraries
+Contribute the C++ code to [[https://github.com/ASLS-org/WSC][ASLS-org/WSC]] as reusable libraries, and later the same in Dart. Upstream has =bindings/<language>/= (wire format, no I/O) and =implementations/<language>/{client,server}= (one runnable gateway each; the JS server dispatches to its gateways with fixed switches and has no reusable session layer).
+- [X] =libwsc/= is the binding: codec only, depends on Abseil; its test packets in =libwsc/testing/=
+- [X] =libwsc_server/=: sessions, WebSocket and WebRTC transports, Asio wrapper; the application plugs in through =PacketHandler= (one per session), =FrameSource= and =Clock=; depends only on =libwsc=, Abseil, Asio, libdatachannel, nlohmann_json; fakes in =libwsc_server/testing/=. The server's =RoutedSession= and =FramePool= implement the hooks
+- [ ] Open an issue upstream proposing =bindings/cpp/= for =libwsc= and asking whether they want a reusable session layer under =implementations/cpp/server/=; the next steps depend on the answer
+- [ ] =libwsc= as =bindings/cpp/=: README with protocol version, how to include it, API surface, deviations from the spec (WSC_UPSTREAM.org); its own CMake project, without this repo's =wsc_target_defaults= / =wsc_add_test=
+- [ ] If upstream wants the session layer: move =libwsc_server= out of the =wsc_server= namespace, give it its own CMake project and README, and name its targets as upstream prefers
+- [ ] Dart: binding and session layer with the same split, once the C++ ones are accepted
 
 * TODO Phase 6 — Art-Net output (F-50)
 - [ ] ArtDmx, ArtSync, ArtPoll/ArtPollReply
