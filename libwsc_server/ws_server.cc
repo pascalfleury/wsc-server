@@ -13,6 +13,9 @@
 #include <vector>
 
 #include "absl/base/call_once.h"
+#include "absl/base/const_init.h"
+#include "absl/base/no_destructor.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -27,6 +30,15 @@
 
 namespace wsc_server {
 namespace {
+
+// The servers whose destructor has not started (CallbackScope).
+ABSL_CONST_INIT absl::Mutex live_mutex(absl::kConstInit);
+
+absl::flat_hash_set<const void*>& LiveServers()
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(live_mutex) {
+  static absl::NoDestructor<absl::flat_hash_set<const void*>> servers;
+  return *servers;
+}
 
 constexpr std::string_view kPath = "/ws";
 
@@ -57,6 +69,10 @@ absl::StatusOr<std::unique_ptr<WsServer>> WsServer::Create(
 
   std::unique_ptr<WsServer> server(
       new WsServer(executor, std::move(handlers), frames, clock));
+  {
+    absl::MutexLock live(live_mutex);
+    LiveServers().insert(server.get());
+  }
   rtcWsServerConfiguration config{};
   config.port = options.port;
   config.bindAddress =
@@ -70,15 +86,37 @@ absl::StatusOr<std::unique_ptr<WsServer>> WsServer::Create(
   return server;
 }
 
+WsServer::CallbackScope::CallbackScope(void* ptr) {
+  absl::MutexLock live(live_mutex);
+  if (!LiveServers().contains(ptr)) return;
+  server_ = static_cast<WsServer*>(ptr);
+  absl::MutexLock lock(server_->mutex_);
+  ++server_->active_callbacks_;
+}
+
+WsServer::CallbackScope::~CallbackScope() {
+  if (server_ == nullptr) return;
+  absl::MutexLock lock(server_->mutex_);
+  --server_->active_callbacks_;
+}
+
 WsServer::~WsServer() {
+  {
+    absl::MutexLock live(live_mutex);
+    LiveServers().erase(this);  // no callback gets in from here on
+  }
+  {
+    absl::MutexLock lock(mutex_);
+    mutex_.Await(absl::Condition(
+        +[](int* active) { return *active == 0; }, &active_callbacks_));
+  }
   rtcDeleteWebSocketServer(server_);  // no new clients
   absl::flat_hash_map<int, Entry> entries;
   {
     absl::MutexLock lock(mutex_);
     entries.swap(entries_);
   }
-  // Each delete blocks until the object's running callbacks have returned;
-  // none run afterwards. Channels before their peer connections.
+  // Channels before their peer connections.
   for (const Entry::Kind kind :
        {Entry::Kind::kDataChannel, Entry::Kind::kPeerConnection,
         Entry::Kind::kWebSocket}) {
@@ -108,7 +146,9 @@ size_t WsServer::session_count() const {
 }
 
 void WsServer::OnClient(int /*server*/, int ws, void* ptr) {
-  auto* self = static_cast<WsServer*>(ptr);
+  const CallbackScope scope(ptr);
+  WsServer* const self = scope.server();
+  if (self == nullptr) return;
   {
     absl::MutexLock lock(self->mutex_);
     self->entries_.emplace(ws, Entry{.kind = Entry::Kind::kWebSocket});
@@ -129,7 +169,9 @@ void WsServer::OnOpen(int ws, void* /*ptr*/) {
 }
 
 void WsServer::OnClosed(int id, void* ptr) {
-  auto* self = static_cast<WsServer*>(ptr);
+  const CallbackScope scope(ptr);
+  WsServer* const self = scope.server();
+  if (self == nullptr) return;
   absl::MutexLock lock(self->mutex_);
   // Not found: the destructor took it and is deleting the object.
   if (const auto it = self->entries_.find(id); it != self->entries_.end()) {
@@ -184,7 +226,9 @@ void WsServer::DeleteObject(int id, const Entry& entry) {
 
 void WsServer::OnWebSocketMessage(int ws, const char* data, int size,
                                   void* ptr) {
-  auto* self = static_cast<WsServer*>(ptr);
+  const CallbackScope scope(ptr);
+  WsServer* const self = scope.server();
+  if (self == nullptr) return;
   if (size < 0) {
     self->HandleSignalling(ws, data);
   } else {
@@ -289,19 +333,27 @@ int WsServer::SignallingSocketOf(int pc) const {
 
 void WsServer::OnLocalDescription(int pc, const char* sdp, const char* type,
                                   void* ptr) {
-  const int ws = static_cast<WsServer*>(ptr)->SignallingSocketOf(pc);
+  const CallbackScope scope(ptr);
+  WsServer* const self = scope.server();
+  if (self == nullptr) return;
+  const int ws = self->SignallingSocketOf(pc);
   if (ws >= 0) SendText(ws, signalling::AnswerJson(type, sdp));
 }
 
 void WsServer::OnLocalCandidate(int pc, const char* candidate, const char* mid,
                                 void* ptr) {
-  const int ws = static_cast<WsServer*>(ptr)->SignallingSocketOf(pc);
+  const CallbackScope scope(ptr);
+  WsServer* const self = scope.server();
+  if (self == nullptr) return;
+  const int ws = self->SignallingSocketOf(pc);
   if (ws >= 0) SendText(ws, signalling::CandidateJson(candidate, mid));
 }
 
 void WsServer::OnStateChange(int pc, rtcState state, void* ptr) {
   if (state != RTC_FAILED && state != RTC_CLOSED) return;
-  auto* self = static_cast<WsServer*>(ptr);
+  const CallbackScope scope(ptr);
+  WsServer* const self = scope.server();
+  if (self == nullptr) return;
   absl::MutexLock lock(self->mutex_);
   if (const auto it = self->entries_.find(pc); it != self->entries_.end()) {
     self->ScheduleReap(pc, it->second);
@@ -309,7 +361,9 @@ void WsServer::OnStateChange(int pc, rtcState state, void* ptr) {
 }
 
 void WsServer::OnDataChannel(int pc, int dc, void* ptr) {
-  auto* self = static_cast<WsServer*>(ptr);
+  const CallbackScope scope(ptr);
+  WsServer* const self = scope.server();
+  if (self == nullptr) return;
   std::array<char, 256> label{};
   const bool wsc = rtcGetDataChannelLabel(
                        dc, label.data(), static_cast<int>(label.size())) >= 0 &&
@@ -339,7 +393,9 @@ void WsServer::OnDataChannel(int pc, int dc, void* ptr) {
 
 void WsServer::OnChannelMessage(int dc, const char* data, int size, void* ptr) {
   if (size < 0) return;  // WSC is binary
-  auto* self = static_cast<WsServer*>(ptr);
+  const CallbackScope scope(ptr);
+  WsServer* const self = scope.server();
+  if (self == nullptr) return;
   std::shared_ptr<SessionHost> host;
   PeerTransport* peer = nullptr;
   {

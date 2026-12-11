@@ -77,7 +77,27 @@ class WsServer {
         frames_(frames),
         clock_(clock) {}
 
-  // libdatachannel callbacks; `ptr` is the WsServer.
+  // Admits a libdatachannel callback to the WsServer `ptr` only while that
+  // server is alive. libdatachannel may call in after an object's delete
+  // has returned: it calls a peer connection's Closed callback outside the
+  // lock that clearing callbacks waits on. The destructor closes the gate
+  // first and waits for the callbacks inside.
+  class CallbackScope {
+   public:
+    explicit CallbackScope(void* ptr);
+    ~CallbackScope();
+    CallbackScope(const CallbackScope&) = delete;
+    CallbackScope& operator=(const CallbackScope&) = delete;
+
+    // The server; null once its destructor has started.
+    [[nodiscard]] WsServer* server() const { return server_; }
+
+   private:
+    WsServer* server_ = nullptr;
+  };
+
+  // libdatachannel callbacks; `ptr` is the WsServer, used through a
+  // CallbackScope.
   static void OnClient(int server, int ws, void* ptr);
   static void OnOpen(int ws, void* ptr);
   static void OnClosed(int id, void* ptr);
@@ -102,8 +122,7 @@ class WsServer {
   // own object: libdatachannel's delete does not wait for other callbacks of
   // that object when called from one of them.
   void ScheduleReap(int id, Entry& entry) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
-  // On the executor: removes the entry and deletes its object, which waits
-  // until the object's callbacks have returned.
+  // On the executor: removes the entry and deletes its object.
   void Reap(int id);
   // Deletes an object whose entry was removed, and stops its session. Never
   // from one of the object's own callbacks.
@@ -117,10 +136,11 @@ class WsServer {
 
   mutable absl::Mutex mutex_;
   // Every object not deleted yet. Whoever removes an entry deletes its
-  // object: Reap() or the destructor, both outside libdatachannel callbacks,
-  // so each delete waits for the callbacks still using this server.
+  // object: Reap() or the destructor, both outside libdatachannel callbacks.
+  // A callback that runs after its object's delete finds no entry.
   absl::flat_hash_map<int, Entry> entries_ ABSL_GUARDED_BY(mutex_);
   int pending_reaps_ ABSL_GUARDED_BY(mutex_) = 0;
+  int active_callbacks_ ABSL_GUARDED_BY(mutex_) = 0;  // inside a CallbackScope
 };
 
 }  // namespace wsc_server
