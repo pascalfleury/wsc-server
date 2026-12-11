@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -96,9 +97,11 @@ class ConfigStore {
   // registration until the first call, the effective values then.
   void SetRunning(const Json& cfg) ABSL_LOCKS_EXCLUDED(mutex_);
 
-  // Called with each committed change, after the nodes' apply.
-  void OnChange(std::function<void(const Change&)> listener)
+  // Called with each committed change, after the nodes' apply. Returns the
+  // id that RemoveOnChange() takes.
+  int OnChange(std::function<void(const Change&)> listener)
       ABSL_LOCKS_EXCLUDED(mutex_);
+  void RemoveOnChange(int id) ABSL_LOCKS_EXCLUDED(mutex_);
 
  private:
   struct Node {
@@ -135,8 +138,9 @@ class ConfigStore {
   Json stored_ ABSL_GUARDED_BY(mutex_);
   std::vector<Node> nodes_ ABSL_GUARDED_BY(mutex_);
   std::vector<RestartValue> restart_values_ ABSL_GUARDED_BY(mutex_);
-  std::vector<std::function<void(const Change&)>> listeners_
+  std::map<int, std::function<void(const Change&)>> listeners_
       ABSL_GUARDED_BY(mutex_);
+  int next_listener_ ABSL_GUARDED_BY(mutex_) = 0;
   uint64_t revision_ ABSL_GUARDED_BY(mutex_) = 1;
 };
 

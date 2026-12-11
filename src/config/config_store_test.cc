@@ -108,7 +108,7 @@ TEST_F(ConfigStoreTest, StoredOverridesFlagsOverrideDefaults) {
 TEST_F(ConfigStoreTest, PatchSavesAppliesAndReportsTheChange) {
   const auto store = OpenStore();
   std::vector<ConfigStore::Change> changes;
-  store->OnChange(
+  const int listener = store->OnChange(
       [&changes](const ConfigStore::Change& c) { changes.push_back(c); });
   const uint64_t before = store->revision();
 
@@ -122,6 +122,11 @@ TEST_F(ConfigStoreTest, PatchSavesAppliesAndReportsTheChange) {
   EXPECT_EQ(changes[0].path, "/outputs/artnet");
   EXPECT_EQ(changes[0].patch, Json({{"merge", "ltp"}}));
   EXPECT_EQ(changes[0].revision, *revision);
+
+  // A removed listener hears no more changes.
+  store->RemoveOnChange(listener);
+  ASSERT_TRUE(store->Patch("/outputs/artnet/sync", false).ok());
+  EXPECT_EQ(changes.size(), 1u);
 
   // Reopened, the store reads the saved layer back.
   const auto reopened = OpenStore();

@@ -389,16 +389,16 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
 }  // namespace
 
 ApiServer::ApiServer(std::unique_ptr<httplib::Server> server,
-                     std::shared_ptr<EventLog> events)
-    : server_(std::move(server)), events_(std::move(events)) {}
+                     std::shared_ptr<EventLog> events, config::ConfigStore& cfg,
+                     int cfg_listener)
+    : server_(std::move(server)),
+      events_(std::move(events)),
+      cfg_(cfg),
+      cfg_listener_(cfg_listener) {}
 
 absl::StatusOr<std::unique_ptr<ApiServer>> ApiServer::Start(
     const Options& options, Trees trees) {
   auto events = std::make_shared<EventLog>();
-  // The store may outlive this server: the log it holds stays valid.
-  trees.cfg.OnChange([events](const ConfigStore::Change& change) {
-    events->Append(Event("cfg", change));
-  });
 
   auto server = std::make_unique<httplib::Server>();
   server->set_payload_max_length(kMaxBody);
@@ -420,8 +420,12 @@ absl::StatusOr<std::unique_ptr<ApiServer>> ApiServer::Start(
         absl::StrCat("cannot listen for the API on ", host, ":", options.port));
   }
 
+  const int listener =
+      trees.cfg.OnChange([events](const ConfigStore::Change& change) {
+        events->Append(Event("cfg", change));
+      });
   std::unique_ptr<ApiServer> api(
-      new ApiServer(std::move(server), std::move(events)));
+      new ApiServer(std::move(server), events, trees.cfg, listener));
   api->port_ = static_cast<uint16_t>(port);
   api->thread_ = std::thread([s = api->server_.get()] {
     if (!s->listen_after_bind()) LOG(ERROR) << "the API stopped listening";
@@ -436,6 +440,7 @@ absl::StatusOr<std::unique_ptr<ApiServer>> ApiServer::Start(
 }
 
 ApiServer::~ApiServer() {
+  cfg_.RemoveOnChange(cfg_listener_);
   events_->Close();
   server_->stop();
   if (thread_.joinable()) thread_.join();

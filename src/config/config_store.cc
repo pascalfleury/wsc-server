@@ -5,6 +5,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -299,7 +300,7 @@ absl::StatusOr<uint64_t> ConfigStore::Patch(std::string_view path,
     const Change change{.path = c.node->config.path,
                         .patch = MergeDiff(c.before, c.after),
                         .revision = revision_};
-    for (const auto& listener : listeners_) listener(change);
+    for (const auto& [id, listener] : listeners_) listener(change);
   }
   return revision_;
 }
@@ -331,9 +332,15 @@ void ConfigStore::SetRunning(const Json& cfg) {
   }
 }
 
-void ConfigStore::OnChange(std::function<void(const Change&)> listener) {
+int ConfigStore::OnChange(std::function<void(const Change&)> listener) {
   const absl::MutexLock lock(mutex_);
-  listeners_.push_back(std::move(listener));
+  listeners_.emplace(next_listener_, std::move(listener));
+  return next_listener_++;
+}
+
+void ConfigStore::RemoveOnChange(int id) {
+  const absl::MutexLock lock(mutex_);
+  listeners_.erase(id);
 }
 
 uint64_t ConfigStore::revision() const {

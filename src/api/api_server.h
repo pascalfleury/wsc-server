@@ -52,10 +52,13 @@ class ApiServer {
 
  private:
   ApiServer(std::unique_ptr<httplib::Server> server,
-            std::shared_ptr<EventLog> events);
+            std::shared_ptr<EventLog> events, config::ConfigStore& cfg,
+            int cfg_listener);
 
   std::unique_ptr<httplib::Server> server_;
   std::shared_ptr<EventLog> events_;
+  config::ConfigStore& cfg_;  // outlives this server
+  int cfg_listener_;          // feeds events_
   uint16_t port_ = 0;
   std::thread thread_;
   // Sends the changes of the state and info trees while a client follows
