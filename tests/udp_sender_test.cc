@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -35,6 +36,32 @@ TEST(UdpSenderTest, DeliversADatagramOverLoopback) {
   ASSERT_FALSE(ec) << ec.message();
   EXPECT_THAT(std::span(buffer).first(n), ElementsAre(1, 2, 3));
 }
+
+#ifdef __linux__
+// Art-Net broadcasts (MC flag, ArtSync). Linux refuses a broadcast without
+// SO_BROADCAST; loopback's broadcast address shows it without a network.
+TEST(UdpSenderTest, MayBroadcast) {
+  asio::io_context io;
+  asio::ip::udp::socket receiver(io);
+  asio::error_code ec;
+  ASSERT_FALSE(receiver.open(asio::ip::udp::v4(), ec));
+  ASSERT_FALSE(receiver.bind({asio::ip::address_v4::any(), 0}, ec));
+  const uint16_t port = receiver.local_endpoint().port();
+
+  absl::StatusOr<std::unique_ptr<UdpSender>> sender = UdpSender::Create(io);
+  ASSERT_TRUE(sender.ok()) << sender.status();
+  constexpr std::array<uint8_t, 1> kDatagram = {7};
+  const absl::Status sent = (*sender)->Send(
+      {.address = {127, 255, 255, 255}, .port = port}, kDatagram);
+  ASSERT_TRUE(sent.ok()) << sent;
+
+  std::array<uint8_t, 16> buffer{};
+  asio::ip::udp::endpoint from;
+  const size_t n = receiver.receive_from(asio::buffer(buffer), from, 0, ec);
+  ASSERT_FALSE(ec) << ec.message();
+  EXPECT_THAT(std::span(buffer).first(n), ElementsAre(7));
+}
+#endif  // __linux__
 
 }  // namespace
 }  // namespace wsc_server

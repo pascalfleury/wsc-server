@@ -20,6 +20,10 @@ absl::StatusOr<std::unique_ptr<UdpSender>> UdpSender::Create(
     return absl::UnavailableError(
         absl::StrCat("cannot open UDP socket: ", ec.message()));
   }
+  if (socket.set_option(asio::socket_base::broadcast(true), ec)) {
+    return absl::UnavailableError(
+        absl::StrCat("cannot allow UDP broadcast: ", ec.message()));
+  }
   return std::unique_ptr<UdpSender>(new UdpSender(std::move(socket)));
 }
 

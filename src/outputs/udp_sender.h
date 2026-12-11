@@ -12,8 +12,8 @@
 
 namespace wsc_server {
 
-// Sends IPv4 UDP datagrams, unicast or multicast, from one socket. Send() is
-// synchronous and is called from one strand at a time.
+// Sends IPv4 UDP datagrams, unicast, multicast or broadcast, from one socket.
+// Send() is synchronous and is called from one strand at a time.
 class UdpSender final : public DatagramSender {
  public:
   static absl::StatusOr<std::unique_ptr<UdpSender>> Create(
