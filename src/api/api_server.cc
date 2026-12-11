@@ -289,7 +289,27 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
                               {{"tree", tree}}));
           return;
         }
-        const Json patch = Json::parse(req.body, nullptr, false);
+        // The store copies and merges patches recursively: a deeply nested
+        // one would overflow the stack. No config value is nearly this deep.
+        constexpr int kMaxDepth = 32;
+        bool too_deep = false;
+        const Json patch = Json::parse(
+            req.body,
+            [&too_deep](int depth, Json::parse_event_t /*event*/,
+                        Json& /*parsed*/) {
+              too_deep = too_deep || depth > kMaxDepth;
+              return !too_deep;
+            },
+            false);
+        if (too_deep) {
+          ReplyError(
+              res,
+              config::Error(config::kBadJson,
+                            absl::StrCat("the request body nests deeper than ",
+                                         kMaxDepth, " levels"),
+                            {{"limit", kMaxDepth}}));
+          return;
+        }
         if (patch.is_discarded()) {
           ReplyError(res, config::Error(config::kBadJson,
                                         "the request body is not JSON"));

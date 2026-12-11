@@ -164,6 +164,19 @@ TEST_F(ApiServerTest, AnswersRequestsThatAreNotUtf8) {
   EXPECT_EQ(layer->status, 400);
 }
 
+// The store copies and merges a patch recursively: a deep one would overflow
+// the stack.
+TEST_F(ApiServerTest, RejectsDeeplyNestedPatches) {
+  constexpr int kDepth = 50000;
+  const std::string body =
+      "{\"merge\":" + std::string(kDepth, '[') + std::string(kDepth, ']') + "}";
+  httplib::Result deep = client_->Patch("/api/v1/cfg/outputs/artnet", body,
+                                        "application/merge-patch+json");
+  ASSERT_TRUE(deep);
+  EXPECT_EQ(deep->status, 400);
+  EXPECT_EQ(Body(deep)["error"]["code"], "bad_json");
+}
+
 TEST_F(ApiServerTest, StaleIfMatchIsRejected) {
   ASSERT_EQ(
       Patch("/api/v1/cfg/outputs/artnet/sync", false, {{"If-Match", "\"1\""}})
