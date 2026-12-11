@@ -30,7 +30,8 @@ target_link_libraries(wsc_sessions PUBLIC
   wsc_asio wsc_codec wsc_session_api absl::flat_hash_map
   absl::status absl::statusor absl::synchronization absl::time
   LibDataChannel::LibDataChannel
-  PRIVATE nlohmann_json::nlohmann_json absl::base absl::flat_hash_set absl::log
+  PRIVATE nlohmann_json::nlohmann_json absl::algorithm_container absl::base
+  absl::flat_hash_set absl::log
   absl::no_destructor absl::strings)
 
 # Fakes for tests of the library and of the handlers built on it.

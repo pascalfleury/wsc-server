@@ -150,6 +150,26 @@ TEST_F(ArtNetStreamsTest, StrictForgetsNodesThatStopAnswering) {
   EXPECT_EQ(sender_.sent.size(), 1u);  // the keepalive found no subscriber
 }
 
+TEST_F(ArtNetStreamsTest, ListsTheNodesStillAnswering) {
+  streams_.OnPollReply(
+      {.ip = {10, 0, 0, 2}, .bind_index = 1, .port_addresses = {3}}, kStart);
+  streams_.OnPollReply(
+      {.ip = {10, 0, 0, 1}, .bind_index = 0, .port_addresses = {7, 8}},
+      kStart + absl::Seconds(2));
+  const std::vector<ArtNetStreams::SeenNode> nodes =
+      streams_.Nodes(kStart + absl::Seconds(2));
+  ASSERT_EQ(nodes.size(), 2u);
+  EXPECT_EQ(nodes[0].node.ip, (std::array<uint8_t, 4>{10, 0, 0, 1}));
+  EXPECT_EQ(nodes[0].node.port_addresses, (std::vector<uint16_t>{7, 8}));
+  EXPECT_EQ(nodes[0].last_seen, kStart + absl::Seconds(2));
+  EXPECT_EQ(nodes[1].node.bind_index, 1);
+  // The first stopped answering.
+  EXPECT_EQ(
+      streams_.Nodes(kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1))
+          .size(),
+      1u);
+}
+
 TEST_F(ArtNetStreamsTest, SequenceRunsFrom1To255AndSkips0) {
   const std::vector<uint8_t> values(4, 1);
   ASSERT_TRUE(streams_.Apply(kSource, Channels(1, 1, values)).ok());

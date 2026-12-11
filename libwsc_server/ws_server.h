@@ -5,11 +5,13 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/time.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
 #include "libwsc_server/frame.h"
@@ -29,6 +31,14 @@ namespace wsc_server {
 // runs on its own strand (SessionHost).
 class WsServer {
  public:
+  struct SessionInfo {
+    enum class Transport : uint8_t { kWebSocket, kWebRtc };
+    Transport transport = Transport::kWebSocket;
+    std::string peer;  // the client's address and port, as libdatachannel
+                       // gives it; empty when unknown
+    absl::Time since;  // when the session started
+  };
+
   struct Options {
     uint16_t port = 4515;      // the upstream gateway's port; 0 = any free one
     std::string bind_address;  // empty = all interfaces
@@ -54,8 +64,9 @@ class WsServer {
   static void ShutdownLibrary();
 
   [[nodiscard]] uint16_t port() const;
-  // Live sessions: WebSockets with a binary session, and peer connections.
-  [[nodiscard]] size_t session_count() const;
+  // Live sessions: WebSockets with a binary session, and peer connections,
+  // oldest first. Thread-safe.
+  [[nodiscard]] std::vector<SessionInfo> Sessions() const;
 
  private:
   // One libdatachannel object (ids are unique across kinds).
@@ -68,6 +79,8 @@ class WsServer {
     PeerTransport* peer = nullptr;  // peer connections and their channels
     int link = -1;  // WebSocket: its peer; peer: its signalling WebSocket
     bool closing = false;  // a reap is scheduled
+    std::string client{};  // address; peer connection: its WebSocket's
+    absl::Time since{};    // when its session started
   };
 
   WsServer(asio::any_io_executor executor, PacketHandlerFactory handlers,

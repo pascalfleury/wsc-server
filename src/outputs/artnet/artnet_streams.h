@@ -74,6 +74,14 @@ class ArtNetStreams {
   // Records a node's subscriptions from its ArtPollReply, received at `now`.
   void OnPollReply(const artnet::Node& node, absl::Time now);
 
+  struct SeenNode {
+    artnet::Node node;
+    absl::Time last_seen;
+  };
+  // The nodes heard from within kNodeTimeout before `now`, by IP and bind
+  // index.
+  [[nodiscard]] std::vector<SeenNode> Nodes(absl::Time now) const;
+
   // Sends every stream that is due, then the ArtSync if configured; returns
   // the next deadline (InfiniteFuture when no stream will be due).
   absl::Time Tick(absl::Time now);

@@ -16,6 +16,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "libwsc/packet.h"
 #include "libwsc/testing/packets.h"
@@ -190,7 +191,11 @@ TEST_F(WebRtcTest, AnswersOnTheChannelOfTheReplyType) {
   EXPECT_EQ(label, "WSC!DC:STATE_ANSWER");
   const wsc::Packet reply = wsc::Decode(bytes).value();
   EXPECT_EQ(std::get<wsc::StateAnswer>(reply.body).query_id, 42u);
-  EXPECT_EQ(harness_.server().session_count(), 1u);  // one peer: one session
+  const std::vector<WsServer::SessionInfo> sessions =
+      harness_.server().Sessions();
+  ASSERT_EQ(sessions.size(), 1u);  // one peer: one session
+  EXPECT_EQ(sessions[0].transport, WsServer::SessionInfo::Transport::kWebRtc);
+  EXPECT_THAT(sessions[0].peer, testing::StartsWith("127.0.0.1:"));
 }
 
 TEST_F(WebRtcTest, ChannelsOfOnePeerShareOneSession) {

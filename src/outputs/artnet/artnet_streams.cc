@@ -5,7 +5,9 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <variant>
+#include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_map.h"
@@ -89,6 +91,23 @@ void ArtNetStreams::OnPollReply(const artnet::Node& node, absl::Time now) {
   nodes_.insert_or_assign(
       NodeKey{.ip = node.ip, .bind_index = node.bind_index},
       NodeState{.port_addresses = node.port_addresses, .last_seen = now});
+}
+
+std::vector<ArtNetStreams::SeenNode> ArtNetStreams::Nodes(
+    absl::Time now) const {
+  std::vector<SeenNode> nodes;
+  for (const auto& [key, state] : nodes_) {
+    if (now - state.last_seen > kNodeTimeout) continue;
+    nodes.push_back({.node = {.ip = key.ip,
+                              .bind_index = key.bind_index,
+                              .port_addresses = state.port_addresses},
+                     .last_seen = state.last_seen});
+  }
+  absl::c_sort(nodes, [](const SeenNode& a, const SeenNode& b) {
+    return std::tie(a.node.ip, a.node.bind_index) <
+           std::tie(b.node.ip, b.node.bind_index);
+  });
+  return nodes;
 }
 
 absl::Time ArtNetStreams::Tick(absl::Time now) {

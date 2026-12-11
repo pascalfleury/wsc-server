@@ -12,6 +12,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/call_once.h"
 #include "absl/base/const_init.h"
 #include "absl/base/no_destructor.h"
@@ -136,22 +137,36 @@ uint16_t WsServer::port() const {
   return static_cast<uint16_t>(rtcGetWebSocketServerPort(server_));
 }
 
-size_t WsServer::session_count() const {
-  absl::MutexLock lock(mutex_);
-  size_t count = 0;
-  for (const auto& [id, entry] : entries_) {
-    if (entry.kind != Entry::Kind::kDataChannel && entry.host) ++count;
+std::vector<WsServer::SessionInfo> WsServer::Sessions() const {
+  std::vector<SessionInfo> sessions;
+  {
+    absl::MutexLock lock(mutex_);
+    for (const auto& [id, entry] : entries_) {
+      if (entry.kind == Entry::Kind::kDataChannel || !entry.host) continue;
+      sessions.push_back({.transport = entry.kind == Entry::Kind::kWebSocket
+                                           ? SessionInfo::Transport::kWebSocket
+                                           : SessionInfo::Transport::kWebRtc,
+                          .peer = entry.client,
+                          .since = entry.since});
+    }
   }
-  return count;
+  absl::c_sort(sessions, [](const SessionInfo& a, const SessionInfo& b) {
+    return a.since < b.since;
+  });
+  return sessions;
 }
 
 void WsServer::OnClient(int /*server*/, int ws, void* ptr) {
   const CallbackScope scope(ptr);
   WsServer* const self = scope.server();
   if (self == nullptr) return;
+  std::array<char, 64> address{};  // "[v6]:port" fits
+  const bool known =
+      rtcGetWebSocketRemoteAddress(ws, address.data(), address.size()) > 0;
   {
     absl::MutexLock lock(self->mutex_);
-    self->entries_.emplace(ws, Entry{.kind = Entry::Kind::kWebSocket});
+    self->entries_.emplace(ws, Entry{.kind = Entry::Kind::kWebSocket,
+                                     .client = known ? address.data() : ""});
   }
   rtcSetUserPointer(ws, self);
   rtcSetOpenCallback(ws, &WsServer::OnOpen);
@@ -247,6 +262,7 @@ void WsServer::HandleBinary(int ws, const char* data, int size) {
       it->second.host = std::make_shared<SessionHost>(
           std::make_unique<WebSocketTransport>(ws), handlers_(), executor_,
           clock_);
+      it->second.since = clock_.Now();
       created = true;
     }
     host = it->second.host;
@@ -303,12 +319,15 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
                                             executor_, clock_);
   {
     absl::MutexLock lock(mutex_);
-    entries_.emplace(pc, Entry{.kind = Entry::Kind::kPeerConnection,
-                               .host = host,
-                               .peer = peer,
-                               .link = ws});
+    Entry& entry = entries_[pc];
+    entry = Entry{.kind = Entry::Kind::kPeerConnection,
+                  .host = host,
+                  .peer = peer,
+                  .link = ws,
+                  .since = clock_.Now()};
     if (const auto it = entries_.find(ws); it != entries_.end()) {
       it->second.link = pc;
+      entry.client = it->second.client;
     }
   }
   rtcSetUserPointer(pc, this);
