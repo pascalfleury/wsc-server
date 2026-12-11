@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 
 #include "absl/status/status.h"
@@ -129,18 +130,7 @@ std::optional<Body> DecodeBody(MessageType type, Reader& in) {
 }
 
 bool IsKnownType(uint16_t type) {
-  switch (static_cast<MessageType>(type)) {
-    case MessageType::kStreamChannels:
-    case MessageType::kStreamTimecode:
-    case MessageType::kControlCue:
-    case MessageType::kControlParam:
-    case MessageType::kTunnelRaw:
-    case MessageType::kStateQuery:
-    case MessageType::kStateAnswer:
-    case MessageType::kStateError:
-      return true;
-  }
-  return false;
+  return !TypeName(static_cast<MessageType>(type)).empty();
 }
 
 // Writes `bytes` with a u16 length prefix.
@@ -219,33 +209,8 @@ struct BodyEncoder {
 }  // namespace
 
 MessageType TypeOf(const Body& body) {
-  struct {
-    MessageType operator()(const StreamChannels&) const {
-      return MessageType::kStreamChannels;
-    }
-    MessageType operator()(const StreamTimecode&) const {
-      return MessageType::kStreamTimecode;
-    }
-    MessageType operator()(const ControlCue&) const {
-      return MessageType::kControlCue;
-    }
-    MessageType operator()(const ControlParam&) const {
-      return MessageType::kControlParam;
-    }
-    MessageType operator()(const TunnelRaw&) const {
-      return MessageType::kTunnelRaw;
-    }
-    MessageType operator()(const StateQuery&) const {
-      return MessageType::kStateQuery;
-    }
-    MessageType operator()(const StateAnswer&) const {
-      return MessageType::kStateAnswer;
-    }
-    MessageType operator()(const StateError&) const {
-      return MessageType::kStateError;
-    }
-  } visitor;
-  return std::visit(visitor, body);
+  return std::visit(
+      [](const auto& b) { return std::decay_t<decltype(b)>::kType; }, body);
 }
 
 absl::StatusOr<Packet> Decode(std::span<const uint8_t> bytes) {

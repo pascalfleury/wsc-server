@@ -27,12 +27,14 @@ struct Header {
 };
 
 struct StreamChannels {
+  static constexpr MessageType kType = MessageType::kStreamChannels;
   uint16_t universe;
   uint16_t start_channel;
   std::span<const uint8_t> values;
 };
 
 struct StreamTimecode {
+  static constexpr MessageType kType = MessageType::kStreamTimecode;
   uint8_t hours;
   uint8_t minutes;
   uint8_t seconds;
@@ -41,11 +43,13 @@ struct StreamTimecode {
 };
 
 struct ControlCue {
+  static constexpr MessageType kType = MessageType::kControlCue;
   std::span<const uint8_t> address;  // wire form incl. terminator (address.h)
   CueAction action;
 };
 
 struct ControlParam {
+  static constexpr MessageType kType = MessageType::kControlParam;
   std::span<const uint8_t> address;
   ValueType type;
   // Big-endian value bytes of the type's size; for STRING the UTF-8 bytes
@@ -54,16 +58,19 @@ struct ControlParam {
 };
 
 struct TunnelRaw {
+  static constexpr MessageType kType = MessageType::kTunnelRaw;
   std::span<const uint8_t> data;
 };
 
 struct StateQuery {
+  static constexpr MessageType kType = MessageType::kStateQuery;
   QueryType type;
   std::string_view target_id;
   std::span<const uint8_t> extra;  // bytes after target_id (RDM_SET, D-14)
 };
 
 struct StateAnswer {
+  static constexpr MessageType kType = MessageType::kStateAnswer;
   uint32_t query_id;
   AnswerStatus status;
   AnswerFormat format;
@@ -71,11 +78,13 @@ struct StateAnswer {
 };
 
 struct StateError {
+  static constexpr MessageType kType = MessageType::kStateError;
   ErrorCode code;
   std::string_view message;
   std::string_view context;  // JSON object
 };
 
+// Each alternative names its message type in kType.
 using Body =
     std::variant<StreamChannels, StreamTimecode, ControlCue, ControlParam,
                  TunnelRaw, StateQuery, StateAnswer, StateError>;
