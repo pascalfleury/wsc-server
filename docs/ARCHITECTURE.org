@@ -45,7 +45,7 @@ See [[file:FUNCTIONAL.org][FUNCTIONAL.org]] for what it does, this file for how 
 | USB DMX           | =src/usb_dmx/=     | USB DMX interfaces: hot-plug scan, widget detection, device table, port drivers; the only package with USB/serial hardware code | [[file:USB_DMX.org][USB_DMX.org]] |
 | Input translators | =src/translators/= | Other protocol -> WSC frames (sACN in, MIDI/OSC feedback)                                                         | [[file:ADAPTERS.org][ADAPTERS.org]] |
 | Core              | =src/core/=        | App lifecycle (=Run(StopToken)=), identity, config store, enums                                                     | [[file:PLATFORM.org][PLATFORM.org]] |
-| Config API        | =src/api/=         | REST/JSON configuration and status                                                                                | [[file:PLATFORM.org][PLATFORM.org]] |
+| Config API        | =src/api/=         | REST/JSON configuration and status                                                                                | [[file:CONFIG.org][CONFIG.org]]       |
 | Discovery         | =src/discovery/=   | mDNS announcement (per-OS backends + portable fallback)                                                           | [[file:PLATFORM.org][PLATFORM.org]] |
 | Platform          | =src/platform/=    | Paths, interfaces, socket options, service wrappers                                                               | [[file:PLATFORM.org][PLATFORM.org]] |
 

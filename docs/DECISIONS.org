@@ -247,3 +247,9 @@ For TD protocol ARTNET, the =STREAM_CHANNELS= universe is the 15-bit Port-Addres
 :END:
 Art-Net 4 forbids broadcasting ArtDmx: a controller unicasts each universe to the nodes whose ArtPollReply subscribes to it, and sends nothing when none does. QLC+, like many controllers, broadcasts instead, and older nodes do not list their subscriptions. By default the server does what QLC+ does: =MC= ArtDmx goes to the directed broadcast address of each interface, and every ArtPoll gets an immediate reply. =--artnet_strict= follows the book: =MC= ArtDmx goes by unicast to the subscribers only, a targeted ArtPoll gets no reply, and each reply waits a random 0-1 s. Both modes poll every 2.5 s while the Art-Net output has streams (QLC+ polls only while an output is open) and never use the limited broadcast address 255.255.255.255. No Art-Net library fits (the C++ ones are Art-Net II only, unfinished, GPL-3.0 or for microcontrollers), so the codec is our own. Design: ADAPTERS.org.
 
+* D-39 Configuration as three JSON trees of component-owned nodes
+:PROPERTIES:
+:DATE: 2026-12-11
+:STATUS: confirmed
+:END:
+The server exposes =cfg= (settings, persisted), =state= (runtime, writable) and =info= (read-only), as WLED does. Each component owns nodes at paths in these trees and may hand a key to another node. Clients read any subtree and write partial trees as JSON Merge Patch (RFC 7386); a =cfg= patch applies fully or not at all. Stored settings override command-line flags, which override defaults; each layer stays readable so a client can show where a flag differs. Clients get changes pushed as server-sent events, each a merge patch with the tree's revision. The API takes no shape from the planned web UI. Design: CONFIG.org.

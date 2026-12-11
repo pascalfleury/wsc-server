@@ -1,0 +1,70 @@
+#+TITLE: Configuration and the JSON API
+#+STARTUP: showall
+
+How the server's settings, runtime state and status are represented, persisted and exposed (F-70..F-72, D-39). The API serves any client; it takes no shape from a particular web UI.
+
+* Three trees
+The server exposes three JSON trees, each an object of objects:
+
+| Tree    | Holds                                                                                   | Written by           | Persisted |
+|---------+-----------------------------------------------------------------------------------------+----------------------+-----------|
+| =cfg=   | settings the operator chooses: display name, output policies, USB DMX assignments, ...  | API, command line    | yes       |
+| =state= | runtime values a client may change: release of an exclusive range, a blackout, ...      | API, the server      | no        |
+| =info=  | read-only facts: server ID, version, interfaces, sessions, device tables, metrics, ...  | the server only      | no        |
+
+A component that changes a =cfg= value at runtime does not write =cfg=: =cfg= only changes on the operator's request.
+
+* Nodes
+Every component owns a node at a path in one or more trees, for example =/outputs/artnet= in =cfg= (merge, loss action, sync, strict) and in =info= (nodes seen, broadcast addresses). A node manages the keys under its path. It may hand a key to another node, which then owns that key's subtree: =/usb_dmx= hands =devices= to a collection node whose children are the devices, keyed by serial number or socket.
+
+A node provides, per tree it appears in:
+- a JSON Schema of its subtree, so a client can build forms and check input without knowing the component;
+- for =cfg=: a validator, a pure function of the proposed subtree, and a callback that receives the new subtree on the component's own strand once it is committed;
+- for =state=: a getter and a patch handler, both run on the component's strand;
+- for =info=: a getter, run on the component's strand.
+
+The =cfg= tree is one JSON document held by the =ConfigStore= on its own strand; components never hold a second copy as truth. =state= and =info= are read from their owners when asked.
+
+* Values from defaults, flags and the store
+Each =cfg= value comes from the first of these layers that sets it:
+1. stored: what the operator set through the API, persisted;
+2. flags: what the command line set (e.g. =--artnet_strict=);
+3. defaults: the component's built-in value.
+
+The effective tree is what components run with. Each layer is readable on its own, so a client can show where a value comes from, and where a flag differs from the stored value.
+
+* Partial reads and writes
+Paths in URLs are JSON Pointers (RFC 6901) into a tree. A write is a JSON Merge Patch (RFC 7386) applied at a path: objects merge key by key, a value replaces, =null= removes the key, an array replaces the whole array. On =cfg=, removing a key removes the stored value, so the flag or default applies again.
+
+A =cfg= patch applies fully or not at all:
+1. the store merges the patch into a copy of the stored layer and recomputes the effective tree;
+2. every node whose subtree changed validates it; one rejection rejects the patch, with each node's reasons;
+3. the store writes the stored layer to =<state_dir>/config.json= (temporary file, then rename);
+4. the store increments the tree's revision and posts each changed subtree to its owner's strand.
+
+Each tree has a revision number, returned as the =ETag=. A write may carry =If-Match=: a stale revision fails with 412, so two clients cannot overwrite each other unknowingly.
+
+* HTTP API
+Served by cpp-httplib (D-11) under =/api/v1=.
+
+| Request                                   | Does                                                                     |
+|-------------------------------------------+--------------------------------------------------------------------------|
+| =GET /api/v1/{tree}[/{path}]=             | the subtree; =cfg= gives the effective values                            |
+| =GET /api/v1/cfg[/{path}]?layer={layer}=  | one layer of =cfg=: =stored=, =flags= or =defaults=                      |
+| =PATCH /api/v1/{tree}[/{path}]=           | applies a merge patch (=application/merge-patch+json=); not on =info=    |
+| =GET /api/v1/schema/{tree}[/{path}]=      | the JSON Schema of the subtree                                           |
+| =GET /api/v1/events=                      | the change stream (below)                                                |
+
+Errors are a JSON object ={"error": "...", "details": [{"path": "...", "reason": "..."}]}= with 400 (bad patch or rejected value), 404 (no such path), 405 (=info= is read-only) or 412 (stale revision).
+
+* Change stream
+=GET /api/v1/events= is a server-sent events stream. Each change of any tree sends one event:
+
+={"tree": "cfg", "path": "/outputs/artnet", "patch": {"strict": true}, "revision": 42}=
+
+=patch= is a merge patch at =path= that turns the previous tree into the new one, so a client that loaded a tree keeps it current by applying each event. =state= and =info= events are coalesced per path to at most one every 100 ms; =cfg= events are sent as they happen. After a reconnect (or a revision gap) a client reloads the trees it shows.
+
+* Open points
+- [ ] Port: cpp-httplib cannot share the WSC WebSocket port (libdatachannel's server owns it); a second port (default 4516), or the WSC server also serving HTTP?
+- [ ] Authentication (F-72): bind address only at first.
+- [ ] The initial node map: which paths each component owns in each tree.
