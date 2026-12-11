@@ -1,0 +1,220 @@
+#include "src/api/api_server.h"
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <system_error>
+#include <thread>
+
+#include "absl/status/statusor.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "httplib.h"
+#include "src/config/config_store.h"
+#include "src/config/live_tree.h"
+
+namespace wsc_server {
+namespace {
+
+using config::Json;
+
+const Json kArtNetSchema = Json::parse(R"({
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "merge": {"type": "string", "enum": ["htp", "ltp"]},
+    "sync": {"type": "boolean"}
+  }})");
+
+class ApiServerTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    const auto* info = testing::UnitTest::GetInstance()->current_test_info();
+    dir_ = std::filesystem::path(testing::TempDir()) /
+           (std::string("wsc_api_") + info->name());
+    std::filesystem::remove_all(dir_, ignored_);
+    store_ = *config::ConfigStore::Open(dir_ / "config.json");
+    ASSERT_TRUE(store_
+                    ->Register({.path = "/outputs/artnet",
+                                .schema = kArtNetSchema,
+                                .defaults = {{"merge", "htp"}, {"sync", false}},
+                                .check = nullptr,
+                                .apply = nullptr},
+                               {{"sync", true}})
+                    .ok());
+    ASSERT_TRUE(info_
+                    .Register({.path = "/server",
+                               .schema = {{"type", "object"}},
+                               .get = [] { return Json({{"version", "1"}}); }})
+                    .ok());
+    absl::StatusOr<std::unique_ptr<ApiServer>> api = ApiServer::Start(
+        {.port = 0, .bind_address = "127.0.0.1", .max_event_streams = 1},
+        {.cfg = *store_, .state = state_, .info = info_});
+    ASSERT_TRUE(api.ok()) << api.status();
+    api_ = *std::move(api);
+    client_ = std::make_unique<httplib::Client>("127.0.0.1", api_->port());
+  }
+  void TearDown() override {
+    api_.reset();
+    std::filesystem::remove_all(dir_, ignored_);
+  }
+
+  static Json Body(const httplib::Result& result) {
+    return Json::parse(result->body, nullptr, false);
+  }
+  httplib::Result Patch(const std::string& path, const Json& patch,
+                        const httplib::Headers& headers = {}) {
+    return client_->Patch(path, headers, patch.dump(),
+                          "application/merge-patch+json");
+  }
+
+  std::filesystem::path dir_;
+  std::error_code ignored_;
+  std::unique_ptr<config::ConfigStore> store_;
+  config::LiveTree state_;
+  config::LiveTree info_;
+  std::unique_ptr<ApiServer> api_;
+  std::unique_ptr<httplib::Client> client_;
+};
+
+TEST_F(ApiServerTest, ReadsTreesLayersAndSchemas) {
+  httplib::Result cfg = client_->Get("/api/v1/cfg/outputs/artnet");
+  ASSERT_TRUE(cfg);
+  EXPECT_EQ(cfg->status, 200);
+  EXPECT_EQ(Body(cfg), Json({{"merge", "htp"}, {"sync", true}}));
+  EXPECT_EQ(cfg->get_header_value("ETag"), "\"1\"");
+
+  EXPECT_EQ(Body(client_->Get("/api/v1/cfg/outputs/artnet?layer=defaults")),
+            Json({{"merge", "htp"}, {"sync", false}}));
+  EXPECT_EQ(Body(client_->Get("/api/v1/cfg/outputs/artnet/merge?layer=flags")),
+            nullptr);
+  EXPECT_EQ(Body(client_->Get("/api/v1/info"))["server"]["version"], "1");
+  EXPECT_EQ(Body(client_->Get("/api/v1/schema/cfg/outputs/artnet")),
+            kArtNetSchema);
+
+  httplib::Result bad_layer = client_->Get("/api/v1/cfg?layer=mine");
+  EXPECT_EQ(bad_layer->status, 400);
+  EXPECT_EQ(Body(bad_layer)["error"]["code"], "bad_query");
+}
+
+TEST_F(ApiServerTest, PatchesCfgAndReturnsTheNewValue) {
+  httplib::Result result =
+      Patch("/api/v1/cfg/outputs/artnet", {{"merge", "ltp"}});
+  ASSERT_TRUE(result);
+  EXPECT_EQ(result->status, 200);
+  EXPECT_EQ(Body(result), Json({{"merge", "ltp"}, {"sync", true}}));
+  EXPECT_EQ(result->get_header_value("ETag"), "\"2\"");
+  EXPECT_EQ(store_->Get("/outputs/artnet/merge").value(), "ltp");
+}
+
+TEST_F(ApiServerTest, ErrorsAreMachineReadable) {
+  httplib::Result rejected =
+      Patch("/api/v1/cfg/outputs/artnet", {{"merge", "xtp"}});
+  EXPECT_EQ(rejected->status, 400);
+  const Json error = Body(rejected)["error"];
+  EXPECT_EQ(error["code"], "validation_failed");
+  EXPECT_EQ(error["details"][0]["params"]["allowed"], Json({"htp", "ltp"}));
+
+  httplib::Result not_json = client_->Patch("/api/v1/cfg", "{", "text/plain");
+  EXPECT_EQ(not_json->status, 400);
+  EXPECT_EQ(Body(not_json)["error"]["code"], "bad_json");
+
+  httplib::Result missing = client_->Get("/api/v1/cfg/nope");
+  EXPECT_EQ(missing->status, 404);
+  EXPECT_EQ(Body(missing)["error"]["params"]["path"], "/nope");
+  EXPECT_EQ(Body(client_->Get("/elsewhere"))["error"]["code"], "not_found");
+
+  httplib::Result read_only = Patch("/api/v1/info/server", {{"version", "2"}});
+  EXPECT_EQ(read_only->status, 405);
+  EXPECT_EQ(read_only->get_header_value("Allow"), "GET");
+  EXPECT_EQ(Body(read_only)["error"]["code"], "read_only");
+}
+
+TEST_F(ApiServerTest, StaleIfMatchIsRejected) {
+  ASSERT_EQ(
+      Patch("/api/v1/cfg/outputs/artnet/sync", false, {{"If-Match", "\"1\""}})
+          ->status,
+      200);
+  httplib::Result stale =
+      Patch("/api/v1/cfg/outputs/artnet/sync", true, {{"If-Match", "\"1\""}});
+  EXPECT_EQ(stale->status, 412);
+  EXPECT_EQ(Body(stale)["error"]["params"],
+            Json({{"expected", 1}, {"actual", 2}}));
+  EXPECT_EQ(
+      Patch("/api/v1/cfg/outputs/artnet/sync", true, {{"If-Match", "garbage"}})
+          ->status,
+      412);
+}
+
+TEST_F(ApiServerTest, StreamsCfgChanges) {
+  httplib::Client stream_client("127.0.0.1", api_->port());
+  std::string received;  // the reader's until it is done
+  std::atomic<bool> done = false;
+  std::thread reader([&] {
+    stream_client.Get("/api/v1/events", [&](const char* data, size_t size) {
+      received.append(data, size);
+      return received.find("\n\n") == std::string::npos;  // one event
+    });
+    done = true;
+  });
+  // The stream starts at the log's end when it opens; patch until the
+  // reader has seen an event.
+  for (int i = 0; i < 100 && !done; ++i) {
+    Patch("/api/v1/cfg/outputs/artnet/merge", i % 2 == 0 ? "ltp" : "htp");
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  reader.join();
+  ASSERT_TRUE(received.starts_with("data: ")) << received;
+  const Json event = Json::parse(received.substr(6, received.find("\n\n") - 6),
+                                 nullptr, false);
+  EXPECT_EQ(event["tree"], "cfg");
+  EXPECT_EQ(event["path"], "/outputs/artnet");
+  EXPECT_TRUE(event["patch"].contains("merge"));
+  EXPECT_GE(event["revision"], 2);
+}
+
+TEST_F(ApiServerTest, LimitsTheOpenChangeStreams) {
+  httplib::Client first("127.0.0.1", api_->port());
+  std::atomic<bool> streaming = false;
+  std::thread reader([&] {
+    first.Get("/api/v1/events", [&](const char* /*data*/, size_t /*size*/) {
+      streaming = true;
+      return true;
+    });
+  });
+  // The first stream is open once it delivers an event.
+  for (int i = 0; i < 100 && !streaming; ++i) {
+    Patch("/api/v1/cfg/outputs/artnet/merge", i % 2 == 0 ? "ltp" : "htp");
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  ASSERT_TRUE(streaming);
+
+  httplib::Result refused = client_->Get("/api/v1/events");
+  ASSERT_TRUE(refused);
+  EXPECT_EQ(refused->status, 503);
+  EXPECT_EQ(Body(refused)["error"]["code"], "too_many_streams");
+  EXPECT_EQ(Body(refused)["error"]["params"]["limit"], 1);
+
+  // A closed stream frees its place once the server writes to it again.
+  first.stop();
+  reader.join();
+  int status = 0;
+  for (int i = 0; i < 100 && status != 200; ++i) {
+    Patch("/api/v1/cfg/outputs/artnet/merge", i % 2 == 0 ? "ltp" : "htp");
+    httplib::Client again("127.0.0.1", api_->port());
+    // Read the status, then hang up: an accepted stream would wait.
+    again.Get(
+        "/api/v1/events",
+        [&status](const httplib::Response& response) {
+          status = response.status;
+          return false;
+        },
+        [](const char* /*data*/, size_t /*size*/) { return false; });
+  }
+  EXPECT_EQ(status, 200);
+}
+
+}  // namespace
+}  // namespace wsc_server

@@ -5,6 +5,10 @@
     "abseil",
     "asio",
     "cppitertools",
+    {
+      "name": "cpp-httplib",
+      "default-features": false
+    },
     "gtest",
     "libdatachannel",
     "nlohmann-json",

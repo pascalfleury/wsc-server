@@ -1,3 +1,4 @@
+add_subdirectory(api)
 add_subdirectory(artnet)
 add_subdirectory(config)
 add_subdirectory(core)
