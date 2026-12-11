@@ -15,8 +15,10 @@
 // What wsc-send puts on the wire, and how it reads the reply. Pure: no I/O.
 namespace wsc_server::wsc_send {
 
-// sACN to one receiver, or (nullopt) by multicast with the MC flag.
-struct SacnTarget {
+// sACN or Art-Net to one receiver, or (nullopt) with the MC flag: sACN
+// multicast, Art-Net broadcast.
+struct UdpTarget {
+  wsc::Protocol protocol = wsc::Protocol::kSacn;
   std::optional<wsc::Ipv4AddrData> unicast;
 };
 
@@ -29,12 +31,12 @@ struct Dmx512Target {
   std::vector<uint8_t> address;
 };
 
-// A STREAM_CHANNELS packet for the sACN or the DMX512 adapter.
+// A STREAM_CHANNELS packet for the sACN, Art-Net or DMX512 adapter.
 struct ChannelsRequest {
   uint16_t universe = 1;
   uint16_t start_channel = 1;
   std::vector<uint8_t> values;
-  std::variant<SacnTarget, Dmx512Target> target;
+  std::variant<UdpTarget, Dmx512Target> target;
   uint8_t priority = 100;
 };
 

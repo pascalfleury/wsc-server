@@ -22,14 +22,17 @@
 ABSL_FLAG(std::string, url, "ws://127.0.0.1:4515/ws", "Server endpoint.");
 ABSL_FLAG(bool, keepalive, false,
           "Send STATE_QUERY(KEEPALIVE) instead of STREAM_CHANNELS.");
-ABSL_FLAG(std::string, protocol, "sacn", "sacn or dmx512 (USB DMX ports).");
+ABSL_FLAG(std::string, protocol, "sacn",
+          "sacn, artnet or dmx512 (USB DMX ports).");
 ABSL_FLAG(std::string, iface, "usb", "For dmx512: usb or serial.");
-ABSL_FLAG(uint16_t, universe, 1, "Universe (sACN: 1-63999).");
+ABSL_FLAG(uint16_t, universe, 1,
+          "Universe (sACN: 1-63999; Art-Net: Port-Address 0-32767).");
 ABSL_FLAG(uint16_t, start, 1, "First channel (1-512).");
 ABSL_FLAG(std::string, values, "255",
           "Channel values: comma-separated 0-255; v*n repeats v n times.");
 ABSL_FLAG(std::string, dest, "",
-          "sacn: unicast receiver a.b.c.d[:port], default multicast. dmx512: "
+          "sacn, artnet: unicast receiver a.b.c.d[:port], default multicast "
+          "(sACN) or broadcast (Art-Net). dmx512: "
           "USB ID vvvv:pppp (usb) or port index (serial), default every "
           "port of the universe.");
 ABSL_FLAG(uint32_t, priority, 100, "Merge priority (sACN: 0-200).");
@@ -41,6 +44,7 @@ namespace {
 
 constexpr uint32_t kPacketId = 1;
 constexpr uint16_t kSacnPort = 5568;
+constexpr uint16_t kArtNetPort = 6454;
 
 // One libdatachannel WebSocket client that keeps the first binary reply.
 class Client {
@@ -125,7 +129,7 @@ absl::StatusOr<std::vector<uint8_t>> PacketFromFlags() {
   ChannelsRequest request{.universe = absl::GetFlag(FLAGS_universe),
                           .start_channel = absl::GetFlag(FLAGS_start),
                           .values = {},
-                          .target = SacnTarget{std::nullopt},
+                          .target = UdpTarget{},
                           .priority = static_cast<uint8_t>(priority)};
   absl::StatusOr<std::vector<uint8_t>> values =
       ParseValues(absl::GetFlag(FLAGS_values));
@@ -137,15 +141,21 @@ absl::StatusOr<std::vector<uint8_t>> PacketFromFlags() {
         absl::GetFlag(FLAGS_iface), absl::GetFlag(FLAGS_dest));
     if (!target.ok()) return target.status();
     request.target = *std::move(target);
-  } else if (protocol != "sacn") {
-    return absl::InvalidArgumentError(
-        absl::StrCat("--protocol \"", protocol, "\" is not sacn or dmx512"));
-  } else if (const std::string dest = absl::GetFlag(FLAGS_dest);
-             !dest.empty()) {
-    absl::StatusOr<wsc::Ipv4AddrData> unicast =
-        wsc::ParseIpv4AddrData(dest, kSacnPort);
-    if (!unicast.ok()) return unicast.status();
-    request.target = SacnTarget{*unicast};
+  } else if (protocol == "sacn" || protocol == "artnet") {
+    const bool artnet = protocol == "artnet";
+    UdpTarget target{
+        .protocol = artnet ? wsc::Protocol::kArtNet : wsc::Protocol::kSacn,
+        .unicast = std::nullopt};
+    if (const std::string dest = absl::GetFlag(FLAGS_dest); !dest.empty()) {
+      absl::StatusOr<wsc::Ipv4AddrData> unicast =
+          wsc::ParseIpv4AddrData(dest, artnet ? kArtNetPort : kSacnPort);
+      if (!unicast.ok()) return unicast.status();
+      target.unicast = *unicast;
+    }
+    request.target = target;
+  } else {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "--protocol \"", protocol, "\" is not sacn, artnet or dmx512"));
   }
   return EncodeChannels(request, kPacketId);
 }

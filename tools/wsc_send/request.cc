@@ -109,11 +109,13 @@ absl::StatusOr<std::vector<uint8_t>> EncodeChannels(
     td.iface = dmx->iface;
     td.addr_type = dmx->addr_type;
     td.addr_data = dmx->address;
-  } else if (const auto& sacn = std::get<SacnTarget>(request.target);
-             sacn.unicast) {
+  } else if (const auto& udp = std::get<UdpTarget>(request.target);
+             udp.unicast) {
+    td.protocol = udp.protocol;
     td.addr_type = wsc::AddrType::kIpv4;
-    td.addr_data = *sacn.unicast;
+    td.addr_data = *udp.unicast;
   } else {
+    td.protocol = udp.protocol;
     flags |= wsc::flags::kMulticast;
   }
   td.params.push_back({.key = wsc::ParamKey::kPriority,

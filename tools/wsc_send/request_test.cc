@@ -1,6 +1,7 @@
 #include "tools/wsc_send/request.h"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <variant>
 #include <vector>
@@ -39,7 +40,8 @@ TEST(EncodeChannelsTest, UnicastPacketDecodesForTheSacnAdapter) {
       {.universe = 3,
        .start_channel = 10,
        .values = {1, 2},
-       .target = SacnTarget{wsc::Ipv4AddrData{10, 0, 0, 7, 0x15, 0xC0}},
+       .target =
+           UdpTarget{.unicast = wsc::Ipv4AddrData{10, 0, 0, 7, 0x15, 0xC0}},
        .priority = 150},
       42);
   ASSERT_TRUE(bytes.ok()) << bytes.status();
@@ -110,16 +112,38 @@ TEST(ParseDmx512TargetTest, RejectsBadInput) {
   }
 }
 
+TEST(EncodeChannelsTest, ArtNetTargetsTheArtNetAdapter) {
+  for (const std::optional<wsc::Ipv4AddrData>& unicast :
+       {std::optional(wsc::Ipv4AddrData{10, 0, 0, 9, 0x19, 0x36}),
+        std::optional<wsc::Ipv4AddrData>()}) {
+    const wsc::Packet packet =
+        wsc::Decode(EncodeChannels(
+                        {.universe = 0x0201,
+                         .start_channel = 1,
+                         .values = {9},
+                         .target = UdpTarget{.protocol = wsc::Protocol::kArtNet,
+                                             .unicast = unicast},
+                         .priority = 100},
+                        1)
+                        .value())
+            .value();
+    if (!packet.transport) FAIL() << "no transport descriptor";
+    EXPECT_EQ(packet.transport->protocol, wsc::Protocol::kArtNet);
+    EXPECT_EQ(packet.transport->iface, wsc::Iface::kUdp);
+    EXPECT_EQ((packet.header.flags & wsc::flags::kMulticast) != 0,
+              !unicast.has_value());
+  }
+}
+
 TEST(EncodeChannelsTest, WithoutUnicastSetsTheMulticastFlag) {
-  const wsc::Packet packet =
-      wsc::Decode(EncodeChannels({.universe = 1,
-                                  .start_channel = 1,
-                                  .values = {9},
-                                  .target = SacnTarget{std::nullopt},
-                                  .priority = 100},
-                                 1)
-                      .value())
-          .value();
+  const wsc::Packet packet = wsc::Decode(EncodeChannels({.universe = 1,
+                                                         .start_channel = 1,
+                                                         .values = {9},
+                                                         .target = UdpTarget{},
+                                                         .priority = 100},
+                                                        1)
+                                             .value())
+                                 .value();
   EXPECT_NE(packet.header.flags & wsc::flags::kMulticast, 0);
   if (!packet.transport) FAIL() << "no transport descriptor";
   EXPECT_EQ(packet.transport->addr_type, wsc::AddrType::kNone);
