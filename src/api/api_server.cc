@@ -129,15 +129,21 @@ int HttpStatus(const absl::Status& status) {
   }
 }
 
+// Replaces bytes that are not UTF-8 (request text quoted back) instead of
+// failing: with JSON_NOEXCEPTION a failed dump() aborts the process.
+std::string Dump(const Json& json) {
+  return json.dump(-1, ' ', false, Json::error_handler_t::replace);
+}
+
 void Reply(httplib::Response& res, const Json& body) {
   res.status = 200;
-  res.set_content(body.dump(), std::string(kJson));
+  res.set_content(Dump(body), std::string(kJson));
 }
 
 void ReplyError(httplib::Response& res, const absl::Status& status) {
   res.status = HttpStatus(status);
   if (res.status == 405) res.set_header("Allow", "GET");
-  res.set_content(config::ErrorDocument(status).dump(), std::string(kJson));
+  res.set_content(Dump(config::ErrorDocument(status)), std::string(kJson));
 }
 
 void ReplyResult(httplib::Response& res, const absl::StatusOr<Json>& result) {
@@ -211,7 +217,7 @@ void WatchTrees(const std::stop_token& stop, const LiveTree& state,
         const auto send = [&events, name](const std::string& path,
                                           const Json& patch) {
           events.Append(
-              Json({{"tree", name}, {"path", path}, {"patch", patch}}).dump());
+              Dump(Json({{"tree", name}, {"path", path}, {"patch", patch}})));
         };
         for (const auto& [path, value] : last[i]) {
           if (!now.contains(path)) send(path, nullptr);
@@ -232,11 +238,10 @@ void WatchTrees(const std::stop_token& stop, const LiveTree& state,
 }
 
 std::string Event(std::string_view tree, const ConfigStore::Change& change) {
-  return Json({{"tree", tree},
-               {"path", change.path},
-               {"patch", change.patch},
-               {"revision", change.revision}})
-      .dump();
+  return Dump(Json({{"tree", tree},
+                    {"path", change.path},
+                    {"patch", change.patch},
+                    {"revision", change.revision}}));
 }
 
 void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
@@ -346,7 +351,7 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
                 [restart = options.restart](const httplib::Request& /*req*/,
                                             httplib::Response& res) {
                   res.status = 202;  // the restart follows the answer
-                  res.set_content(restart().dump(), std::string(kJson));
+                  res.set_content(Dump(restart()), std::string(kJson));
                 });
   }
 

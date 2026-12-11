@@ -151,6 +151,19 @@ TEST_F(ApiServerTest, ErrorsAreMachineReadable) {
   EXPECT_EQ(Body(read_only)["error"]["code"], "read_only");
 }
 
+// Request text is quoted in error documents; bytes that are not UTF-8 must
+// not abort the server (JSON_NOEXCEPTION).
+TEST_F(ApiServerTest, AnswersRequestsThatAreNotUtf8) {
+  httplib::Result path = client_->Get("/%FF");
+  ASSERT_TRUE(path);
+  EXPECT_EQ(path->status, 404);
+  EXPECT_EQ(Body(path)["error"]["params"]["path"], "/\uFFFD");
+
+  httplib::Result layer = client_->Get("/api/v1/cfg?layer=%FF");
+  ASSERT_TRUE(layer);
+  EXPECT_EQ(layer->status, 400);
+}
+
 TEST_F(ApiServerTest, StaleIfMatchIsRejected) {
   ASSERT_EQ(
       Patch("/api/v1/cfg/outputs/artnet/sync", false, {{"If-Match", "\"1\""}})
