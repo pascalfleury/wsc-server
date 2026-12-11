@@ -68,7 +68,11 @@ absl::Status SacnStreams::Apply(SourceId source, const wsc::Packet& packet) {
                                 e131::kMaxPriority));
   }
 
-  const auto [it, inserted] = streams_.try_emplace(key, config_.stream);
+  auto it = streams_.find(key);
+  const bool inserted = it == streams_.end();
+  if (inserted) {
+    it = streams_.try_emplace(key, config_.stream, CountersFor(key)).first;
+  }
   if (absl::Status status = it->second.universe.Apply(
           source, priority, channels->start_channel, channels->values);
       !status.ok()) {
@@ -121,9 +125,16 @@ void SacnStreams::Send(const Key& key, Stream& stream,
     status = sender_.Send(key.destination, std::span(packet_).first(*size));
   }
   if (!status.ok()) {
+    send_errors_.Add();
     LOG_EVERY_N_SEC(WARNING, 5)
         << "sACN universe " << key.universe << ": " << status;
   }
+}
+
+StreamCounters SacnStreams::CountersFor(const Key& key) {
+  return metrics_.Stream({"outputs", std::string(kName), "streams",
+                          ToString(key.destination),
+                          absl::StrCat(key.universe)});
 }
 
 }  // namespace wsc_server

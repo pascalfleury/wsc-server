@@ -11,6 +11,7 @@
 #include "libwsc/types.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
+#include "src/metrics/metrics.h"
 #include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
@@ -28,9 +29,11 @@ namespace wsc_server {
 // only after the io_context has stopped.
 class Dmx512Adapter final : public OutputAdapter {
  public:
+  // Counts into `metrics` under /outputs/dmx512; a stream's path has its
+  // port_id (/info/usb_dmx) and universe.
   Dmx512Adapter(const asio::any_io_executor& executor, const Clock& clock,
                 usb_dmx::DmxPortDirectory& ports,
-                const UniverseStreamConfig& config);
+                const UniverseStreamConfig& config, Metrics& metrics);
 
   [[nodiscard]] wsc::Protocol protocol() const override {
     return wsc::Protocol::kDmx512;
@@ -63,6 +66,9 @@ class Dmx512Adapter final : public OutputAdapter {
   usb_dmx::DmxPortDirectory& ports_;
   const UniverseStreamConfig config_;
   std::map<uint32_t, Stream> streams_;  // by port ID; on the strand
+  Metrics& metrics_;
+  Counter& applied_;
+  Counter& rejected_;
 };
 
 }  // namespace wsc_server

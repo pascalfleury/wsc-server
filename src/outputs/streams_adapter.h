@@ -3,6 +3,7 @@
 
 #include <array>
 #include <span>
+#include <string>
 #include <utility>
 
 #include "absl/functional/any_invocable.h"
@@ -11,6 +12,7 @@
 #include "libwsc/types.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
+#include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
@@ -30,12 +32,18 @@ namespace wsc_server {
 template <typename Streams>
 class StreamsAdapter final : public OutputAdapter {
  public:
+  // Counts into `metrics` under /outputs/<Streams::kName>.
   StreamsAdapter(const asio::any_io_executor& executor, const Clock& clock,
-                 typename Streams::Config config, DatagramSender& sender)
+                 typename Streams::Config config, DatagramSender& sender,
+                 Metrics& metrics)
       : strand_(asio::make_strand(executor)),
         timer_(strand_, [this] { Tick(); }),
         clock_(clock),
-        streams_(std::move(config), sender) {}
+        streams_(std::move(config), sender, metrics),
+        applied_(
+            metrics.At({"outputs", std::string(Streams::kName), "applied"})),
+        rejected_(
+            metrics.At({"outputs", std::string(Streams::kName), "rejected"})) {}
 
   [[nodiscard]] wsc::Protocol protocol() const override {
     return Streams::kProtocol;
@@ -52,6 +60,7 @@ class StreamsAdapter final : public OutputAdapter {
     asio::post(strand_, [this, message = std::move(message)] {
       const absl::Status status =
           streams_.Apply(message.source, message.packet);
+      (status.ok() ? applied_ : rejected_).Add();
       Report(message, status);
       if (status.ok()) Tick();
     });
@@ -85,6 +94,8 @@ class StreamsAdapter final : public OutputAdapter {
   DeadlineTimer timer_;
   const Clock& clock_;
   Streams streams_;
+  Counter& applied_;   // packets taken
+  Counter& rejected_;  // packets answered with an error
 };
 
 }  // namespace wsc_server

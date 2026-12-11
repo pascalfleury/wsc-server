@@ -13,6 +13,7 @@
 #include "absl/time/time.h"
 #include "libwsc_server/clock.h"
 #include "libwsc_server/frame.h"
+#include "src/metrics/metrics.h"
 
 namespace wsc_server {
 
@@ -26,6 +27,8 @@ struct FramePoolOptions {
   // Cap on the capacity of all pooled frames (frames on their last use no
   // longer count).
   size_t max_pool_bytes = size_t{64} << 20;
+  // Counts the requests the cap refused; null: not counted.
+  Counter* exhausted = nullptr;
 };
 
 struct FramePoolStats {

@@ -20,6 +20,7 @@
 #include "libwsc_server/testing/fake_clock.h"
 #include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/core/uuid.h"
+#include "src/metrics/metrics.h"
 #include "src/routing/message.h"
 #include "testing/fake_datagram_sender.h"
 
@@ -50,8 +51,9 @@ TEST(SacnAdapterTest, SendsOnTheStrandAndCoalescesBurstUpdates) {
   FakeDatagramSender sender;
   const Uuid server_id =
       Uuid::Parse("35797cde-3def-48f8-bb5a-19713477591e").value();
+  Metrics metrics;
   SacnAdapter adapter(io.get_executor(), clock,
-                      {.cid = SacnCid(server_id, "main")}, sender);
+                      {.cid = SacnCid(server_id, "main")}, sender, metrics);
   EXPECT_EQ(adapter.protocol(), wsc::Protocol::kSacn);
 
   const std::vector<uint8_t> a(4, 1);
@@ -73,7 +75,8 @@ TEST(SacnAdapterTest, ReportsEachResultToTheSender) {
   FakeClock clock;
   FakeDatagramSender sender;
   const Uuid cid = Uuid::Parse("35797cde-3def-48f8-bb5a-19713477591e").value();
-  SacnAdapter adapter(io.get_executor(), clock, {.cid = cid}, sender);
+  Metrics metrics;
+  SacnAdapter adapter(io.get_executor(), clock, {.cid = cid}, sender, metrics);
   const auto sink = std::make_shared<FakeReplySink>();
   const std::vector<uint8_t> values(4, 1);
 
@@ -94,6 +97,17 @@ TEST(SacnAdapterTest, ReportsEachResultToTheSender) {
   EXPECT_EQ(sink->results[1].id, 6u);
   EXPECT_EQ(wsc::GetErrorCode(sink->results[1].status),
             wsc::ErrorCode::kValidationFailed);
+  EXPECT_EQ(metrics.At({"outputs", "sacn", "applied"}).value(), 1u);
+  EXPECT_EQ(metrics.At({"outputs", "sacn", "rejected"}).value(), 1u);
+  // The accepted packet's stream, under its destination and universe.
+  uint64_t sent = 0;
+  for (const Metrics::Sample& sample : metrics.Read()) {
+    if (sample.path.size() == 6 && sample.path[2] == "streams" &&
+        sample.path[5] == "sent") {
+      sent += sample.since_start;
+    }
+  }
+  EXPECT_EQ(sent, 1u);
 }
 
 TEST(SacnAdapterTest, RejectedPacketsSendNothing) {
@@ -101,7 +115,8 @@ TEST(SacnAdapterTest, RejectedPacketsSendNothing) {
   FakeClock clock;
   FakeDatagramSender sender;
   const Uuid cid = Uuid::Parse("35797cde-3def-48f8-bb5a-19713477591e").value();
-  SacnAdapter adapter(io.get_executor(), clock, {.cid = cid}, sender);
+  Metrics metrics;
+  SacnAdapter adapter(io.get_executor(), clock, {.cid = cid}, sender, metrics);
   const std::vector<uint8_t> values(4, 1);
   Message message = ChannelsMessage(values);
   std::get<wsc::StreamChannels>(message.packet.body).universe = 0;
@@ -118,7 +133,8 @@ TEST(SacnAdapterTest, SubmitsFromManyThreadsAreSerialisedOnTheStrand) {
   const SystemClock clock;
   FakeDatagramSender sender;
   const Uuid cid = Uuid::Parse("35797cde-3def-48f8-bb5a-19713477591e").value();
-  SacnAdapter adapter(io.get_executor(), clock, {.cid = cid}, sender);
+  Metrics metrics;
+  SacnAdapter adapter(io.get_executor(), clock, {.cid = cid}, sender, metrics);
 
   std::vector<std::thread> runners;
   runners.reserve(4);

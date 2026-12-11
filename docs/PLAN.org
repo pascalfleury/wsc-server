@@ -37,7 +37,7 @@ CLOSED: [2026-11-28 Sat 01:07]
 - [X] Universe buffers for partial =STREAM_CHANNELS= (F-27), one per source; merging several sources is the phase 4 arbiter
 - [X] sACN output adapter, with CID derived from the server ID (=Uuid= name-based v5, D-28); registered in =App= together with the sessions
 - [X] Tool: =wsc-send= CLI to drive tests (=tools/wsc_send/=): sends one =STREAM_CHANNELS= (sACN, unicast or multicast) or =KEEPALIVE= and exits 0 when the server answers =SUCCESS=
-- [X] Adapter results back to the session (F-15, F-16): =Message= carries a reply handle to its session; the adapter posts the result of applying the packet, and the session answers =STATE_ANSWER= or =STATE_ERROR= with the packet id. =ACK= means the adapter accepted the packet; UDP send failures stay logged until the metrics (phase 7)
+- [X] Adapter results back to the session (F-15, F-16): =Message= carries a reply handle to its session; the adapter posts the result of applying the packet, and the session answers =STATE_ANSWER= or =STATE_ERROR= with the packet id. =ACK= means the adapter accepted the packet; UDP send failures are logged and counted in =/info/metrics=
 - Milestone: upstream JS client (WebRTC) and =wsc-send= (WebSocket) -> server -> sACN visible in a sACN viewer
 
 * DONE dPhase 4 — E1.31 input (F-30..F-33)
@@ -99,7 +99,7 @@ Each step ends green before the next one starts.
 - [ ] =state= patch handlers
 - [ ] Channel ranges per DMX-family universe (D-23): merge mode and loss action per range, exclusive ranges with their owner and operator release, F-29 check when a table is saved; expanded into per-channel arrays for =UniverseMerge= / =UniverseStream=
 - [X] USB DMX assignments in the ConfigStore (kind and universes per serial number or socket, set by the operator) (USB_DMX.org)
-- [ ] Metrics
+- [X] Metrics (F-83): =/info/metrics=, counted since the start and since the last restart (=src/metrics/=)
 - [ ] Service wrappers: systemd, Windows SCM, launchd; install/uninstall
 
 * TODO Phase 8 — Discovery (F-60, F-61)

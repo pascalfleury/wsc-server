@@ -22,6 +22,7 @@
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/memory/frame_pool.h"
+#include "src/metrics/metrics.h"
 #include "src/outputs/sacn/sacn_adapter.h"
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/outputs/udp_sender.h"
@@ -74,7 +75,9 @@ TEST(SacnInputTest, ConsoleUniverseComesOutAsTheRoutedUniverse) {
   const uint16_t viewer_port = viewer.local_endpoint().port();
   auto udp = UdpSender::Create(io);
   ASSERT_TRUE(udp.ok()) << udp.status();
-  SacnAdapter output(io.get_executor(), clock, {.cid = kServerCid}, **udp);
+  Metrics metrics;
+  SacnAdapter output(io.get_executor(), clock, {.cid = kServerCid}, **udp,
+                     metrics);
   ASSERT_TRUE(router.Register(output).ok());
 
   auto route =

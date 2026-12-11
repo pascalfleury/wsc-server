@@ -13,6 +13,7 @@
 #include "libwsc/types.h"
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
+#include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_merge.h"
@@ -44,10 +45,15 @@ Uuid SacnCid(const Uuid& server_id, std::string_view output_id);
 class SacnStreams {
  public:
   using Config = SacnConfig;
+  static constexpr std::string_view kName = "sacn";  // in metric paths
   static constexpr wsc::Protocol kProtocol = wsc::Protocol::kSacn;
 
-  SacnStreams(SacnConfig config, DatagramSender& sender)
-      : config_(std::move(config)), sender_(sender) {}
+  // Counts into `metrics` under /outputs/sacn (CONFIG.org, "Metrics").
+  SacnStreams(SacnConfig config, DatagramSender& sender, Metrics& metrics)
+      : config_(std::move(config)),
+        sender_(sender),
+        metrics_(metrics),
+        send_errors_(metrics.At({"outputs", "sacn", "send_errors"})) {}
 
   // Applies a STREAM_CHANNELS packet with an sACN Transport Descriptor from
   // `source`. Failures carry a WSC error code (VALIDATION_FAILED, or
@@ -76,7 +82,8 @@ class SacnStreams {
     }
   };
   struct Stream {
-    explicit Stream(const UniverseStreamConfig& config) : universe(config) {}
+    Stream(const UniverseStreamConfig& config, StreamCounters counters)
+        : universe(config, counters) {}
 
     UniverseStream universe;
     UniverseFrame last_sent;  // repeated in the termination packets
@@ -87,7 +94,12 @@ class SacnStreams {
             uint8_t options);
 
   SacnConfig config_;
+  // The counters of a new stream.
+  StreamCounters CountersFor(const Key& key);
+
   DatagramSender& sender_;
+  Metrics& metrics_;
+  Counter& send_errors_;
   absl::flat_hash_map<Key, Stream> streams_;
   std::array<uint8_t, e131::kMaxPacketSize> packet_{};  // encode scratch
 };

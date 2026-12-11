@@ -37,6 +37,7 @@ See [[file:FUNCTIONAL.org][FUNCTIONAL.org]] for what it does, this file for how 
 |                   |                  | <40>                                                                                                              |              |
 | Codec             | =libwsc/=          | Encode/decode WSC packets; zero-copy views; no I/O                                                                | [[file:CODEC.org][CODEC.org]]    |
 | Frame memory      | =src/memory/=      | FramePool, the server's FrameSource                                                                               | [[file:DATAPATH.org][DATAPATH.org]] |
+| Metrics           | =src/metrics/=     | Counters the components count into, kept by the =App= for the whole process                                       | [[file:CONFIG.org][CONFIG.org]]   |
 | Router            | =src/routing/=     | Forward routing from Transport Descriptor to output stream                                                        | [[file:DATAPATH.org][DATAPATH.org]] |
 | RateShaper        | =src/shaping/=     | Arbitration and source loss per stream; min/max rate, double-buffered slots, FIFO, transactions by delivery model | [[file:DATAPATH.org][DATAPATH.org]] |
 | Feedback          | =src/feedback/=    | Feedback routes, return routing to sessions                                                                       | [[file:DATAPATH.org][DATAPATH.org]] |
@@ -172,6 +173,7 @@ src/
 ├── core/               app, settings (the App's cfg nodes), info (its info nodes), identity, atomic_file, version, enums
 ├── config/             config_store (cfg layers, validation, persistence), live_tree (state, info), schema_check, json_pointer, config_error
 ├── memory/             frame_pool
+├── metrics/            metrics: the counters, kept by the App across restarts
 ├── routing/            router (forward, stateless)
 ├── shaping/            universe_merge (arbiter), universe_stream, stream_slot, event_queue
 ├── feedback/           feedback_router, feedback_routes

@@ -6,6 +6,7 @@
 
 #include "absl/status/status.h"
 #include "absl/time/time.h"
+#include "src/metrics/metrics.h"
 #include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/stream_slot.h"
@@ -38,8 +39,9 @@ class UniverseStream {
     kReleased,    // last source gone with kRelease: stop and drop the stream
   };
 
-  explicit UniverseStream(const UniverseStreamConfig& config)
-      : config_(config), merge_(config.merge), slot_(config.limits) {}
+  explicit UniverseStream(const UniverseStreamConfig& config,
+                          StreamCounters counters = {})
+      : config_(config), merge_(config.merge), slot_(config.limits, counters) {}
 
   // A slice from `source` at `priority`; see UniverseMerge::Apply().
   absl::Status Apply(SourceId source, uint8_t priority, uint16_t start_channel,

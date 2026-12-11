@@ -15,6 +15,7 @@
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
 #include "src/artnet/artnet.h"
+#include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_merge.h"
@@ -54,13 +55,18 @@ struct ArtNetConfig {
 class ArtNetStreams {
  public:
   using Config = ArtNetConfig;
+  static constexpr std::string_view kName = "artnet";  // in metric paths
   static constexpr wsc::Protocol kProtocol = wsc::Protocol::kArtNet;
   // A node that has not answered an ArtPoll for this long is gone: the
   // listener polls every 2.5 s and nodes answer within 3 s (Art-Net 4).
   static constexpr absl::Duration kNodeTimeout = absl::Milliseconds(5500);
 
-  ArtNetStreams(ArtNetConfig config, DatagramSender& sender)
-      : config_(std::move(config)), sender_(sender) {}
+  // Counts into `metrics` under /outputs/artnet (CONFIG.org, "Metrics").
+  ArtNetStreams(ArtNetConfig config, DatagramSender& sender, Metrics& metrics)
+      : config_(std::move(config)),
+        sender_(sender),
+        metrics_(metrics),
+        send_errors_(metrics.At({"outputs", "artnet", "send_errors"})) {}
 
   // Applies a STREAM_CHANNELS packet with an Art-Net Transport Descriptor
   // from `source`. Failures carry a WSC error code (VALIDATION_FAILED, or
@@ -114,7 +120,8 @@ class ArtNetStreams {
     absl::Time last_seen;
   };
   struct Stream {
-    explicit Stream(const UniverseStreamConfig& config) : universe(config) {}
+    Stream(const UniverseStreamConfig& config, StreamCounters counters)
+        : universe(config, counters) {}
 
     UniverseStream universe;
     uint8_t sequence = 0;  // of the last packet sent; 0 before the first
@@ -129,7 +136,12 @@ class ArtNetStreams {
             uint16_t port_address);
 
   ArtNetConfig config_;
+  // The counters of a new stream.
+  StreamCounters CountersFor(const Key& key);
+
   DatagramSender& sender_;
+  Metrics& metrics_;
+  Counter& send_errors_;
   absl::flat_hash_map<Key, Stream> streams_;
   absl::flat_hash_map<NodeKey, NodeState> nodes_;
   bool active_ = false;

@@ -15,6 +15,7 @@
 #include "src/config/config_store.h"
 #include "src/config/live_tree.h"
 #include "src/core/uuid.h"
+#include "src/metrics/metrics.h"
 #include "src/outputs/artnet/artnet_adapter.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/usb_dmx/api/device_table.h"
@@ -49,10 +50,11 @@ class ServerStatus {
 };
 
 // The nodes that live as long as the process: /server, /config,
-// /interfaces.
+// /interfaces, /metrics.
 absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
                                  const config::ConfigStore& store,
-                                 const ServerStatus& status);
+                                 const ServerStatus& status,
+                                 const Metrics& metrics);
 
 // What a generation's info nodes read; it must outlive their registration.
 struct GenerationInfo {
@@ -72,6 +74,9 @@ inline constexpr std::array<std::string_view, 3> kGenerationInfoPaths = {
 // output's strand and is null when it does not answer.
 absl::Status RegisterGenerationInfo(config::LiveTree& info,
                                     GenerationInfo sources);
+
+// {"since_start": {...}, "since_restart": {...}}, each counter at its path.
+config::Json MetricsJson(const std::vector<Metrics::Sample>& samples);
 
 // The JSON of each node, for tests; times are wall clock times.
 config::Json SessionsJson(const std::vector<WsServer::SessionInfo>& sessions);

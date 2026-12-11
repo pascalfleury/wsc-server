@@ -30,6 +30,7 @@ The paths each component owns:
 | =info=  | =/sessions=              | per session: transport (websocket, webrtc), peer address, since (UTC)                | WSC server      |
 | =info=  | =/usb_dmx=               | =devices= (the device table), =warnings= (=IdentityWarning=s)                        | USB DMX service |
 | =info=  | =/artnet=                | =devices= (nodes heard in the last 5.5 s), =broadcast=                               | Art-Net output  |
+| =info=  | =/metrics=               | =since_start=, =since_restart=: the counters (below)                                 | =App=           |
 | =state= | (empty)                  | channel-range release comes with D-23                                                |                 |
 
 =/usb_dmx/devices/{key}= is a collection node: =/usb_dmx= hands =devices= to it, and =key= is the device's serial number or USB socket. Device tables live in =info= at =/{protocol}/devices= (F-54). Times in =info= are UTC wall clock times (RFC 3339); state names are stable lowercase words (=no_access=, =unassigned=, ...) that clients may key their own texts on.
@@ -136,6 +137,23 @@ Detail codes are the JSON Schema keyword the value broke, so a client can check 
 At most =/server/max_event_streams= clients (default 4) follow the stream at once, since each holds one API thread; one more gets =too_many_streams=. A client that disconnects frees its place when the server next writes to it: at the next event, or at the keep-alive comment sent every 15 s.
 
 =patch= is a merge patch at =path= that turns the previous tree into the new one, so a client that loaded a tree keeps it current by applying each event. =cfg= events are sent as they happen. =state= and =info= events are coalesced per node to at most one every 100 ms: while a client follows the stream, the server reads every =state= and =info= node every 100 ms and sends a patch for each node whose value changed (a node that appears sends its value, one that goes sends null). A null value inside a node shows as a removed key, the only way a merge patch can say it. After a reconnect (or a revision gap) a client reloads the trees it shows.
+
+* Metrics
+=/info/metrics= gives each counter of the server (F-83) twice: =since_start= counts since the process started, =since_restart= since the last restart (D-40). The =App= keeps one =Metrics= object (=src/metrics/metrics.h=) for the life of the process and hands it to the components of each generation, which count into it; a component that comes back after a restart counts on in the same counters. Counting takes no lock.
+
+| Path                                                     | Counts                                                                       |
+|----------------------------------------------------------+------------------------------------------------------------------------------|
+| =frame_pool/exhausted=                                   | packets dropped because the frame pool reached its memory cap               |
+| =outputs/{output}/applied=, =rejected=                   | packets the output took, and those it answered with an error               |
+| =outputs/{output}/send_errors=                           | datagrams that could not be encoded or sent (sACN, Art-Net)                 |
+| =outputs/{output}/streams/{to}/{universe}/updates=       | values the stream received                                                   |
+| =.../sent=, =.../repeats=, =.../coalesced=               | values sent (repeats included), sent again for keepalive, overwritten unsent |
+
+={output}= is =sacn=, =artnet= or =dmx512=. ={to}= is the destination =a.b.c.d:port=, =all= for an Art-Net stream sent to every node of its universe, or the =port_id= of a USB DMX port (=/info/usb_dmx=). A stream's counters stay after the stream ends. For example:
+
+={"since_start": {"outputs": {"sacn": {"applied": 1200, "streams": {"239.255.0.1:5568": {"1": {"sent": 980, "coalesced": 220}}}}}}, "since_restart": {...}}=
+
+While a client follows the change stream, =/info/metrics= changes, and so sends an event, every 100 ms.
 
 * Open points
 - [ ] Authentication (F-72): bind address only for now; later work.

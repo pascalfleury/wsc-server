@@ -16,6 +16,7 @@
 #include "src/core/info.h"
 #include "src/core/settings.h"
 #include "src/core/uuid.h"
+#include "src/metrics/metrics.h"
 
 namespace wsc_server {
 
@@ -74,6 +75,8 @@ class App {
   std::unique_ptr<config::ConfigStore> store_;
   config::Json cfg_;   // the effective cfg settings_ came from
   Settings settings_;  // what the current generation runs with
+  // Counts across restarts; the components of each generation count into it.
+  Metrics metrics_;
   config::LiveTree state_;
   config::LiveTree info_;
   ServerStatus status_;

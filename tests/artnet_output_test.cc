@@ -20,6 +20,7 @@
 #include "libwsc_server/clock.h"
 #include "libwsc_server/frame.h"
 #include "src/artnet/artnet.h"
+#include "src/metrics/metrics.h"
 #include "src/outputs/artnet/artnet_adapter.h"
 #include "src/outputs/artnet/artnet_listener.h"
 #include "src/outputs/udp_sender.h"
@@ -64,7 +65,8 @@ TEST(ArtNetOutputTest, ChannelsComeOutAsArtDmx) {
   const uint16_t node_port = node.local_endpoint().port();
   auto udp = UdpSender::Create(io);
   ASSERT_TRUE(udp.ok()) << udp.status();
-  ArtNetAdapter output(io.get_executor(), clock, {}, **udp);
+  Metrics metrics;
+  ArtNetAdapter output(io.get_executor(), clock, {}, **udp, metrics);
   EXPECT_EQ(output.protocol(), wsc::Protocol::kArtNet);
   std::jthread runner([&io] { io.run(); });
 

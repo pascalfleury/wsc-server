@@ -72,5 +72,19 @@ TEST(InfoTest, ArtNetListsNodesAndBroadcastAddresses) {
                       "broadcast": ["10.0.0.255"]})"));
 }
 
+TEST(InfoTest, MetricsNestEachCounterAtItsPathTwice) {
+  EXPECT_EQ(MetricsJson({{.path = {"outputs", "sacn", "applied"},
+                          .since_start = 7,
+                          .since_restart = 2},
+                         {.path = {"frame_pool", "exhausted"},
+                          .since_start = 0,
+                          .since_restart = 0}}),
+            config::Json::parse(R"({
+              "since_start": {"outputs": {"sacn": {"applied": 7}},
+                              "frame_pool": {"exhausted": 0}},
+              "since_restart": {"outputs": {"sacn": {"applied": 2}},
+                                "frame_pool": {"exhausted": 0}}})"));
+}
+
 }  // namespace
 }  // namespace wsc_server

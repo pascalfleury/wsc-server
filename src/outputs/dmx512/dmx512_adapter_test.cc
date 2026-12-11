@@ -7,6 +7,7 @@
 #include <span>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "libwsc/error.h"
@@ -17,6 +18,7 @@
 #include "libwsc_server/frame.h"
 #include "libwsc_server/testing/fake_clock.h"
 #include "libwsc_server/testing/fake_reply_sink.h"
+#include "src/metrics/metrics.h"
 #include "src/routing/message.h"
 #include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
@@ -90,7 +92,9 @@ class Dmx512AdapterTest : public testing::Test {
                                .merge = {},
                                .loss_action = LossAction::kRelease,
                                .safe_value = {}};
-  Dmx512Adapter adapter_{io_.get_executor(), clock_, directory_, config_};
+  Metrics metrics_;
+  Dmx512Adapter adapter_{io_.get_executor(), clock_, directory_, config_,
+                         metrics_};
 };
 
 TEST_F(Dmx512AdapterTest, TheAddressNarrowsThePortsOfTheUniverse) {
@@ -111,6 +115,13 @@ TEST_F(Dmx512AdapterTest, TheAddressNarrowsThePortsOfTheUniverse) {
   Poll();
   EXPECT_EQ(pro_->frames.size(), 2u);
   EXPECT_EQ(max_->frames.size(), 2u);
+
+  EXPECT_EQ(metrics_.At({"outputs", "dmx512", "applied"}).value(), 3u);
+  EXPECT_EQ(metrics_
+                .At({"outputs", "dmx512", "streams", absl::StrCat(pro_->id()),
+                     "3", "sent"})
+                .value(),
+            2u);
 }
 
 TEST_F(Dmx512AdapterTest, NoPortOrAnUnpluggedPortIsNoRoute) {

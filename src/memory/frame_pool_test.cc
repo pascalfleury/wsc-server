@@ -15,6 +15,7 @@
 #include "gtest/gtest.h"
 #include "libwsc_server/frame.h"
 #include "libwsc_server/testing/fake_clock.h"
+#include "src/metrics/metrics.h"
 
 // Counts global allocations for the steady-traffic test (N-01). Not under
 // ThreadSanitizer, whose runtime defines operator new/delete itself.
@@ -72,7 +73,9 @@ TEST(FramePoolTest, FrameIsWritableThenSharedReadOnly) {
 
 TEST(FramePoolTest, AcquireCopyHoldsACopyOfTheBytes) {
   FakeClock clock;
-  FramePool pool(clock, {.max_pool_bytes = 8});
+  Metrics metrics;
+  Counter& exhausted = metrics.At({"frame_pool", "exhausted"});
+  FramePool pool(clock, {.max_pool_bytes = 8, .exhausted = &exhausted});
   std::vector<uint8_t> bytes = {1, 2, 3};
   const absl::StatusOr<std::shared_ptr<const Frame>> frame =
       pool.AcquireCopy(bytes);
@@ -83,6 +86,7 @@ TEST(FramePoolTest, AcquireCopyHoldsACopyOfTheBytes) {
   EXPECT_EQ((*frame)->bytes()[2], 3);
   EXPECT_EQ(pool.AcquireCopy(std::vector<uint8_t>(9)).status().code(),
             absl::StatusCode::kResourceExhausted);
+  EXPECT_EQ(exhausted.value(), 1u);
 }
 
 TEST(FramePoolTest, FrameIsFreeWhenLastOwnerReleases) {

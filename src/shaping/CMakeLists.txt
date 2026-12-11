@@ -4,7 +4,7 @@ add_library(wsc_shaping
   universe_buffer.h universe_merge.cc universe_merge.h universe_stream.cc
   universe_stream.h)
 wsc_target_defaults(wsc_shaping)
-target_link_libraries(wsc_shaping PUBLIC wsc_codec absl::status absl::time
+target_link_libraries(wsc_shaping PUBLIC wsc_codec wsc_metrics absl::status absl::time
   PRIVATE absl::strings)
 
 wsc_add_test(universe_buffer_test wsc_shaping)

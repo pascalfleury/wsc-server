@@ -56,6 +56,7 @@ absl::StatusOr<std::shared_ptr<Frame>> FramePool::Acquire(size_t size) {
     std::rotate(it, it + 1, slots_.end());  // to the back, no allocation
   } else {
     if (!MakeRoom(size)) {
+      if (options_.exhausted != nullptr) options_.exhausted->Add();
       return absl::ResourceExhaustedError("frame pool memory cap reached");
     }
     ++stats_.allocations;

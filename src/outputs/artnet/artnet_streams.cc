@@ -62,7 +62,11 @@ absl::Status ArtNetStreams::Apply(SourceId source, const wsc::Packet& packet) {
     }
   }
 
-  const auto [it, inserted] = streams_.try_emplace(key, config_.stream);
+  auto it = streams_.find(key);
+  const bool inserted = it == streams_.end();
+  if (inserted) {
+    it = streams_.try_emplace(key, config_.stream, CountersFor(key)).first;
+  }
   if (absl::Status status = it->second.universe.Apply(
           source, priority, channels->start_channel, channels->values);
       !status.ok()) {
@@ -126,6 +130,7 @@ absl::Time ArtNetStreams::Tick(absl::Time now) {
                              .slots = frame->channels()},
                             packet_);
       if (!size.ok()) {
+        send_errors_.Add();
         LOG_EVERY_N_SEC(WARNING, 5)
             << "Art-Net universe " << key.port_address << ": " << size.status();
       } else if (!key.destination) {
@@ -170,9 +175,16 @@ void ArtNetStreams::Send(const Ipv4Endpoint& to,
                          std::span<const uint8_t> datagram,
                          uint16_t port_address) {
   if (const absl::Status status = sender_.Send(to, datagram); !status.ok()) {
+    send_errors_.Add();
     LOG_EVERY_N_SEC(WARNING, 5)
         << "Art-Net universe " << port_address << ": " << status;
   }
+}
+
+StreamCounters ArtNetStreams::CountersFor(const Key& key) {
+  return metrics_.Stream({"outputs", std::string(kName), "streams",
+                          key.destination ? ToString(*key.destination) : "all",
+                          absl::StrCat(key.port_address)});
 }
 
 }  // namespace wsc_server

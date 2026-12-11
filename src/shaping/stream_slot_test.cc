@@ -2,6 +2,7 @@
 
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
+#include "src/metrics/metrics.h"
 #include "src/shaping/policy.h"
 
 namespace wsc_server {
@@ -65,6 +66,22 @@ TEST(StreamSlotTest, NoKeepaliveWithAZeroInterval) {
   ASSERT_EQ(Sent(slot, kStart), 1);
   EXPECT_EQ(slot.NextDeadline(), absl::InfiniteFuture());
   EXPECT_EQ(Sent(slot, kStart + absl::Hours(1)), -1);
+}
+
+TEST(StreamSlotTest, CountsUpdatesSendsRepeatsAndCoalesced) {
+  Metrics metrics;
+  const StreamCounters counters = metrics.Stream({});
+  StreamSlot<int> slot(kLimits, counters);
+  slot.Update(1);
+  EXPECT_EQ(Sent(slot, kStart), 1);
+  slot.Update(2);  // overwritten by 3 before the next send
+  slot.Update(3);
+  EXPECT_EQ(Sent(slot, kStart + absl::Milliseconds(25)), 3);
+  EXPECT_EQ(Sent(slot, kStart + absl::Seconds(2)), 3);  // keepalive
+  EXPECT_EQ(counters.updates->value(), 3u);
+  EXPECT_EQ(counters.sent->value(), 3u);
+  EXPECT_EQ(counters.repeats->value(), 1u);
+  EXPECT_EQ(counters.coalesced->value(), 1u);
 }
 
 TEST(PolicyTest, FollowsTheDatapathTable) {

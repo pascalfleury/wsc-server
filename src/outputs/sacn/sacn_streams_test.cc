@@ -15,6 +15,7 @@
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "src/core/uuid.h"
+#include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
 #include "testing/fake_datagram_sender.h"
 
@@ -71,7 +72,8 @@ wsc::Packet Channels(uint16_t universe, uint16_t start,
 class SacnStreamsTest : public testing::Test {
  protected:
   FakeDatagramSender sender_;
-  SacnStreams streams_{{.cid = SacnCid(kServerId, "main")}, sender_};
+  Metrics metrics_;
+  SacnStreams streams_{{.cid = SacnCid(kServerId, "main")}, sender_, metrics_};
 };
 
 TEST_F(SacnStreamsTest, SendsTheFirstUpdateAtOnceAsAFullUniverse) {
@@ -141,7 +143,7 @@ TEST_F(SacnStreamsTest, KeepsUniversesAndDestinationsApart) {
 TEST_F(SacnStreamsTest, PartialDmxSendsUpToTheHighestChannel) {
   SacnConfig config{.cid = SacnCid(kServerId, "main")};
   config.stream.merge.partial_dmx = true;
-  SacnStreams partial(config, sender_);
+  SacnStreams partial(config, sender_, metrics_);
   const std::vector<uint8_t> values(75, 9);
   ASSERT_TRUE(partial.Apply(kSource, Channels(1, 50, values)).ok());
   partial.Tick(kStart);
@@ -188,7 +190,7 @@ TEST_F(SacnStreamsTest, MergesSourcesAndDropsALostOne) {
 TEST_F(SacnStreamsTest, ReleasedStreamSendsThreeTerminationPackets) {
   SacnConfig config{.cid = SacnCid(kServerId, "main")};
   config.stream.loss_action = LossAction::kRelease;
-  SacnStreams releasing(config, sender_);
+  SacnStreams releasing(config, sender_, metrics_);
   const std::vector<uint8_t> values(4, 1);
   ASSERT_TRUE(releasing.Apply(kSource, Channels(1, 1, values)).ok());
   releasing.Tick(kStart);

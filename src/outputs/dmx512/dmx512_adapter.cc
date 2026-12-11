@@ -31,16 +31,21 @@ absl::Status Invalid(std::string_view message) {
 Dmx512Adapter::Dmx512Adapter(const asio::any_io_executor& executor,
                              const Clock& clock,
                              usb_dmx::DmxPortDirectory& ports,
-                             const UniverseStreamConfig& config)
+                             const UniverseStreamConfig& config,
+                             Metrics& metrics)
     : strand_(asio::make_strand(executor)),
       timer_(strand_, [this] { Tick(); }),
       clock_(clock),
       ports_(ports),
-      config_(config) {}
+      config_(config),
+      metrics_(metrics),
+      applied_(metrics.At({"outputs", "dmx512", "applied"})),
+      rejected_(metrics.At({"outputs", "dmx512", "rejected"})) {}
 
 void Dmx512Adapter::Submit(Message message) {
   asio::post(strand_, [this, message = std::move(message)] {
     const absl::Status status = Apply(message);
+    (status.ok() ? applied_ : rejected_).Add();
     Report(message, status);
     Tick();
   });
@@ -98,8 +103,18 @@ absl::Status Dmx512Adapter::Apply(const Message& message) {
   bool online = false;
   for (const std::shared_ptr<usb_dmx::DmxPort>& port : ports) {
     online = online || port->online();
-    auto [it, inserted] = streams_.try_emplace(
-        port->id(), Stream{.port = port, .universe = UniverseStream(config_)});
+    auto it = streams_.find(port->id());
+    const bool inserted = it == streams_.end();
+    if (inserted) {
+      const StreamCounters counters = metrics_.Stream(
+          {"outputs", "dmx512", "streams", absl::StrCat(port->id()),
+           absl::StrCat(channels->universe)});
+      it = streams_
+               .try_emplace(port->id(), Stream{.port = port,
+                                               .universe = UniverseStream(
+                                                   config_, counters)})
+               .first;
+    }
     if (absl::Status status = it->second.universe.Apply(
             message.source, priority, channels->start_channel,
             channels->values);

@@ -10,9 +10,10 @@ wsc_target_defaults(wsc_outputs)
 target_link_libraries(wsc_outputs PUBLIC
   wsc_artnet wsc_asio wsc_codec wsc_core wsc_e131 wsc_routing wsc_session_api wsc_shaping
   wsc_usb_dmx_api
-  absl::any_invocable absl::flat_hash_map absl::random_random
+  wsc_metrics absl::any_invocable absl::flat_hash_map absl::random_random
+  absl::strings
   absl::status absl::statusor absl::time
-  PRIVATE absl::log absl::random_distributions absl::strings)
+  PRIVATE absl::log absl::random_distributions)
 
 foreach(test artnet/artnet_streams_test dmx512/dmx512_adapter_test sacn/sacn_streams_test
     sacn/sacn_adapter_test)

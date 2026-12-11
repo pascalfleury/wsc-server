@@ -161,7 +161,8 @@ absl::Status App::Run(std::stop_token stop) {
     const absl::MutexLock lock(mutex_);
     stopped_ = true;
   });
-  RETURN_IF_ERROR(RegisterProcessInfo(info_, server_id_, *store_, status_));
+  RETURN_IF_ERROR(
+      RegisterProcessInfo(info_, server_id_, *store_, status_, metrics_));
 
   // Starts a generation from `cfg`, an effective cfg tree.
   const auto run_from = [this](config::Json cfg) -> absl::StatusOr<Outcome> {
@@ -201,12 +202,14 @@ absl::Status App::Run(std::stop_token stop) {
 }
 
 absl::StatusOr<App::Outcome> App::RunGeneration() {
+  if (status_.generation() > 0) metrics_.Restarted();
   // Declaration order is teardown order in reverse: the threads are joined
   // before the components their posted work refers to are destroyed.
   asio::io_context io;
   auto work = asio::make_work_guard(io);
   const SystemClock clock;
-  FramePool pool(clock);
+  FramePool pool(clock,
+                 {.exhausted = &metrics_.At({"frame_pool", "exhausted"})});
   Router router;
 
   absl::StatusOr<std::unique_ptr<UdpSender>> udp = UdpSender::Create(io);
@@ -215,7 +218,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   SacnConfig sacn_config{.cid = sacn_cid};
   sacn_config.stream.merge.arbitration = settings_.sacn_arbitration;
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
-  SacnAdapter sacn(io.get_executor(), clock, std::move(sacn_config), **udp);
+  SacnAdapter sacn(io.get_executor(), clock, std::move(sacn_config), **udp,
+                   metrics_);
   RETURN_IF_ERROR(router.Register(sacn));
 
   const std::vector<Ipv4Endpoint> artnet_broadcasts = ArtNetBroadcasts();
@@ -232,7 +236,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   artnet_config.stream.merge.arbitration = settings_.artnet_arbitration;
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   ArtNetAdapter artnet(io.get_executor(), clock, std::move(artnet_config),
-                       **udp);
+                       **udp, metrics_);
   RETURN_IF_ERROR(router.Register(artnet));
   // Art-Net output works without it, though strict mode then finds no
   // nodes; another program may hold the port.
@@ -265,7 +269,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                                  settings_.usb_dmx);
   usb_dmx.Start();
   Dmx512Adapter dmx512(io.get_executor(), clock, usb_dmx,
-                       UniverseStreamConfig{});
+                       UniverseStreamConfig{}, metrics_);
   RETURN_IF_ERROR(router.Register(dmx512));
 
   std::unique_ptr<SacnInput> sacn_input;

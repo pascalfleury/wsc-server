@@ -85,6 +85,7 @@ Json Object(Json properties) {
 const Json kString = {{"type", "string"}};
 const Json kInteger = {{"type", "integer"}};
 const Json kArray = {{"type", "array"}};
+const Json kObject = {{"type", "object"}};
 
 }  // namespace
 
@@ -180,9 +181,25 @@ Json ServerStatus::ToJson() const {
           {"last_restart", last_restart_}};
 }
 
+Json MetricsJson(const std::vector<Metrics::Sample>& samples) {
+  Json since_start = Json::object();
+  Json since_restart = Json::object();
+  for (const Metrics::Sample& sample : samples) {
+    config::Make(since_start, sample.path) = sample.since_start;
+    config::Make(since_restart, sample.path) = sample.since_restart;
+  }
+  return {{"since_start", std::move(since_start)},
+          {"since_restart", std::move(since_restart)}};
+}
+
 absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
                                  const config::ConfigStore& store,
-                                 const ServerStatus& status) {
+                                 const ServerStatus& status,
+                                 const Metrics& metrics) {
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/metrics",
+       .schema = Object({{"since_start", kObject}, {"since_restart", kObject}}),
+       .get = [&metrics] { return MetricsJson(metrics.Read()); }}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/server",
        .schema = Object({{"id", kString},

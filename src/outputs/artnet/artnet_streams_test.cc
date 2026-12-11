@@ -12,6 +12,7 @@
 #include "libwsc/packet.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
+#include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
 #include "testing/fake_datagram_sender.h"
 
@@ -80,7 +81,8 @@ class ArtNetStreamsTest : public testing::Test {
   }
 
   FakeDatagramSender sender_;
-  ArtNetStreams streams_{Config(), sender_};
+  Metrics metrics_;
+  ArtNetStreams streams_{Config(), sender_, metrics_};
 };
 
 TEST_F(ArtNetStreamsTest, SendsTheFirstUpdateAtOnceAsAFullUniverse) {
@@ -109,7 +111,7 @@ TEST_F(ArtNetStreamsTest, MulticastFlagBroadcastsOnEveryInterface) {
 }
 
 TEST_F(ArtNetStreamsTest, StrictSendsMulticastOnlyToSubscribers) {
-  ArtNetStreams strict(Config(true), sender_);
+  ArtNetStreams strict(Config(true), sender_, metrics_);
   strict.OnPollReply(
       {.ip = {10, 0, 0, 1}, .bind_index = 1, .port_addresses = {5, 7}}, kStart);
   strict.OnPollReply(
@@ -129,7 +131,7 @@ TEST_F(ArtNetStreamsTest, StrictSendsMulticastOnlyToSubscribers) {
 TEST_F(ArtNetStreamsTest, StrictSendsNothingWithoutSubscribers) {
   ArtNetConfig config = Config(true);
   config.sync = true;
-  ArtNetStreams strict(config, sender_);
+  ArtNetStreams strict(config, sender_, metrics_);
   strict.OnPollReply(
       {.ip = {10, 0, 0, 1}, .bind_index = 0, .port_addresses = {5}}, kStart);
   const std::vector<uint8_t> values(4, 1);
@@ -139,7 +141,7 @@ TEST_F(ArtNetStreamsTest, StrictSendsNothingWithoutSubscribers) {
 }
 
 TEST_F(ArtNetStreamsTest, StrictForgetsNodesThatStopAnswering) {
-  ArtNetStreams strict(Config(true), sender_);
+  ArtNetStreams strict(Config(true), sender_, metrics_);
   strict.OnPollReply(
       {.ip = {10, 0, 0, 1}, .bind_index = 0, .port_addresses = {7}}, kStart);
   const std::vector<uint8_t> values(4, 1);
@@ -187,7 +189,7 @@ TEST_F(ArtNetStreamsTest, SequenceRunsFrom1To255AndSkips0) {
 TEST_F(ArtNetStreamsTest, PartialDmxPadsAnOddLength) {
   ArtNetConfig config;
   config.stream.merge.partial_dmx = true;
-  ArtNetStreams partial(config, sender_);
+  ArtNetStreams partial(config, sender_, metrics_);
   const std::vector<uint8_t> values(3, 9);
   ASSERT_TRUE(partial.Apply(kSource, Channels(1, 1, values)).ok());
   partial.Tick(kStart);
@@ -198,7 +200,7 @@ TEST_F(ArtNetStreamsTest, PartialDmxPadsAnOddLength) {
 TEST_F(ArtNetStreamsTest, SyncFollowsEachRoundThatSentData) {
   ArtNetConfig config = Config();
   config.sync = true;
-  ArtNetStreams synced(config, sender_);
+  ArtNetStreams synced(config, sender_, metrics_);
   const std::vector<uint8_t> values(4, 1);
   ASSERT_TRUE(synced.Apply(kSource, Channels(1, 1, values)).ok());
   ASSERT_TRUE(synced.Apply(kSource, Channels(2, 1, values)).ok());
@@ -258,7 +260,7 @@ TEST_F(ArtNetStreamsTest, MergesByPriorityAndDropsALostSource) {
 TEST_F(ArtNetStreamsTest, ReleasedStreamStops) {
   ArtNetConfig config;
   config.stream.loss_action = LossAction::kRelease;
-  ArtNetStreams releasing(config, sender_);
+  ArtNetStreams releasing(config, sender_, metrics_);
   const std::vector<uint8_t> values(4, 1);
   ASSERT_TRUE(releasing.Apply(kSource, Channels(1, 1, values)).ok());
   releasing.Tick(kStart);
@@ -273,7 +275,7 @@ TEST_F(ArtNetStreamsTest, ReportsWhenTheFirstStreamStartsAndTheLastEnds) {
   ArtNetConfig config = Config();
   config.stream.loss_action = LossAction::kRelease;
   config.on_active = [&reported](bool active) { reported.push_back(active); };
-  ArtNetStreams streams(config, sender_);
+  ArtNetStreams streams(config, sender_, metrics_);
   const std::vector<uint8_t> values(4, 1);
   ASSERT_TRUE(streams.Apply(kSource, Channels(1, 1, values)).ok());
   ASSERT_TRUE(streams.Apply(kSource, Channels(2, 1, values)).ok());
