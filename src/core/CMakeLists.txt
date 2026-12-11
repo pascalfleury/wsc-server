@@ -1,6 +1,6 @@
 # Low-level value types and services with no I/O module dependencies.
 add_library(wsc_core
-  identity.cc identity.h uuid.cc uuid.h)
+  atomic_file.cc atomic_file.h identity.cc identity.h uuid.cc uuid.h)
 wsc_target_defaults(wsc_core)
 target_link_libraries(wsc_core PUBLIC
   absl::random_bit_gen_ref absl::random_random absl::status absl::statusor

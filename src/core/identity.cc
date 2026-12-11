@@ -8,12 +8,12 @@
 #include "absl/status/status.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
+#include "src/core/atomic_file.h"
 
 namespace wsc_server {
 namespace {
 
 constexpr std::string_view kIdFileName = "server-id";
-constexpr std::string_view kTempSuffix = ".tmp";
 
 // Quotes a path for error messages, so names with spaces stay readable.
 std::string Quoted(const std::filesystem::path& p) {
@@ -47,29 +47,12 @@ absl::StatusOr<Uuid> LoadOrCreateServerId(
         absl::StrCat("cannot access ", Quoted(file), ": ", ec.message()));
   }
 
-  std::filesystem::create_directories(state_dir, ec);
-  if (ec) {
-    return absl::UnavailableError(
-        absl::StrCat("cannot create ", Quoted(state_dir), ": ", ec.message()));
-  }
-
-  // Write to a temporary file and rename, so a crash never leaves a partial ID.
+  // A crash never leaves a partial ID.
   const Uuid id = Uuid::GenerateV4(gen);
-  std::filesystem::path temp = file;
-  temp += kTempSuffix;  // appends to the file name, no separator
-  {
-    std::ofstream out(temp, std::ios::trunc);
-    out << id.ToString() << '\n';
-    out.flush();
-    if (!out) {
-      return absl::UnavailableError(
-          absl::StrCat("cannot write ", Quoted(temp)));
-    }
-  }
-  std::filesystem::rename(temp, file, ec);
-  if (ec) {
-    return absl::UnavailableError(
-        absl::StrCat("cannot create ", Quoted(file), ": ", ec.message()));
+  if (absl::Status status =
+          WriteFileAtomically(file, absl::StrCat(id.ToString(), "\n"));
+      !status.ok()) {
+    return status;
   }
   return id;
 }
