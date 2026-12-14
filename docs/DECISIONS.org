@@ -192,6 +192,8 @@ Each server has a display name (F-03), defaulting to the host name, set through 
 :END:
 Fuzz targets are plain libFuzzer entry points (=LLVMFuzzerTestOneInput=) in =fuzz/=, built with Clang when =WSC_FUZZ=ON=. FuzzTest has no vcpkg port and brings its own Abseil; libFuzzer ships with Clang and needs nothing. The =asan= preset builds its vcpkg dependencies with the same Clang and sanitizers (overlay triplet =x64-linux-asan= in =cmake/triplets/=): Abseil types such as =absl::Cord= (used by =absl::Status= payloads) change layout under a sanitizer, so mixing sanitized code with unsanitized Abseil crashes.
 
+Each target is also a test that replays its seed folder once (=-runs=0=); the input of every crash fixed goes into that folder. Targets: WSC packets, sACN, Art-Net, Enttec Pro replies, the JSON API's path and body handling (=config_api_fuzzer=), a session's replies to any message (=session_fuzzer=), and WebRTC signalling (=signalling_fuzzer=).
+
 * D-31 A WebRTC session is the peer connection; replies go on the channel of their type
 :PROPERTIES:
 :DATE: 2026-11-26

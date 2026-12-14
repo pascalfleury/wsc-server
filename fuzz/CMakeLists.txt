@@ -1,27 +1,27 @@
-# libFuzzer targets (Clang only). Run: build/<preset>/fuzz/decode_fuzzer tests/golden
-# and build/<preset>/fuzz/e131_decode_fuzzer <corpus> fuzz/e131_seeds
-# and build/<preset>/fuzz/enttec_pro_reader_fuzzer <corpus> fuzz/enttec_pro_seeds
-# and build/<preset>/fuzz/artnet_decode_fuzzer <corpus> fuzz/artnet_seeds
-add_executable(decode_fuzzer decode_fuzzer.cc)
-wsc_target_defaults(decode_fuzzer)
-target_compile_options(decode_fuzzer PRIVATE -fsanitize=fuzzer)
-target_link_options(decode_fuzzer PRIVATE -fsanitize=fuzzer)
-target_link_libraries(decode_fuzzer PRIVATE wsc_codec)
+# libFuzzer targets (Clang only), e.g.
+#   build/<preset>/fuzz/decode_fuzzer <corpus> tests/golden
+# Each one also runs as a test that replays its seeds once (-runs=0): keep the
+# input of every crash fixed in its seed folder.
 
-add_executable(e131_decode_fuzzer e131_decode_fuzzer.cc)
-wsc_target_defaults(e131_decode_fuzzer)
-target_compile_options(e131_decode_fuzzer PRIVATE -fsanitize=fuzzer)
-target_link_options(e131_decode_fuzzer PRIVATE -fsanitize=fuzzer)
-target_link_libraries(e131_decode_fuzzer PRIVATE wsc_e131)
+function(wsc_add_fuzzer name seeds)
+  add_executable(${name} ${name}.cc)
+  wsc_target_defaults(${name})
+  target_compile_options(${name} PRIVATE -fsanitize=fuzzer)
+  target_link_options(${name} PRIVATE -fsanitize=fuzzer)
+  target_link_libraries(${name} PRIVATE ${ARGN})
+  add_test(NAME ${name}_seeds COMMAND ${name} -runs=0 ${seeds})
+endfunction()
 
-add_executable(enttec_pro_reader_fuzzer enttec_pro_reader_fuzzer.cc)
-wsc_target_defaults(enttec_pro_reader_fuzzer)
-target_compile_options(enttec_pro_reader_fuzzer PRIVATE -fsanitize=fuzzer)
-target_link_options(enttec_pro_reader_fuzzer PRIVATE -fsanitize=fuzzer)
-target_link_libraries(enttec_pro_reader_fuzzer PRIVATE wsc_usb_dmx_codec)
-
-add_executable(artnet_decode_fuzzer artnet_decode_fuzzer.cc)
-wsc_target_defaults(artnet_decode_fuzzer)
-target_compile_options(artnet_decode_fuzzer PRIVATE -fsanitize=fuzzer)
-target_link_options(artnet_decode_fuzzer PRIVATE -fsanitize=fuzzer)
-target_link_libraries(artnet_decode_fuzzer PRIVATE wsc_artnet)
+wsc_add_fuzzer(decode_fuzzer ${PROJECT_SOURCE_DIR}/tests/golden wsc_codec)
+wsc_add_fuzzer(e131_decode_fuzzer ${CMAKE_CURRENT_SOURCE_DIR}/e131_seeds
+  wsc_e131)
+wsc_add_fuzzer(enttec_pro_reader_fuzzer
+  ${CMAKE_CURRENT_SOURCE_DIR}/enttec_pro_seeds wsc_usb_dmx_codec)
+wsc_add_fuzzer(artnet_decode_fuzzer ${CMAKE_CURRENT_SOURCE_DIR}/artnet_seeds
+  wsc_artnet)
+wsc_add_fuzzer(config_api_fuzzer ${CMAKE_CURRENT_SOURCE_DIR}/config_api_seeds
+  wsc_app wsc_config)
+wsc_add_fuzzer(session_fuzzer ${PROJECT_SOURCE_DIR}/tests/golden
+  wsc_sessions wsc_server_testing)
+wsc_add_fuzzer(signalling_fuzzer ${CMAKE_CURRENT_SOURCE_DIR}/signalling_seeds
+  wsc_sessions)
