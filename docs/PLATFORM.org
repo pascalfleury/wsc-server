@@ -2,7 +2,7 @@
 #+STARTUP: overview shrink
 
 * Targets
-Linux, Windows, macOS. C++23 build (features used once all three toolchains support them, see [[file:CODING.org][CODING.org]]), CMake + vcpkg. CI on all three from day one.
+Linux (x86-64, and arm64 for the Raspberry Pi 4 and 5 with a 64-bit OS), Windows, macOS. C++23 build (features used once all three toolchains support them, see [[file:CODING.org][CODING.org]]), CMake + vcpkg. CI builds and tests on each of them.
 
 * Building
 - Needs CMake 3.25+, a C++23 compiler and a vcpkg checkout with =VCPKG_ROOT= pointing at it (CI pins the vcpkg commit in =.github/workflows/ci.yml=).
@@ -72,4 +72,4 @@ Third-party libraries that use exceptions internally are built as separate targe
 - Auth: TBD (bind address restriction first).
 
 * CI
-GitHub Actions matrix: ubuntu-latest, windows-latest, macos-latest; build + unit tests; =clang-format= and =clang-tidy= checks; sanitizers (ASan/UBSan, TSan for concurrency tests) and coverage thresholds on Linux; fuzz smoke run. The sanitizer presets build their vcpkg dependencies with the same sanitizer (=cmake/triplets/=); TSan suppressions for third-party code are in =tools/tsan.supp=, one narrow entry per known issue.
+GitHub Actions matrix: ubuntu-latest, ubuntu-24.04-arm (arm64, for the Raspberry Pi 4 and 5), windows-latest, macos-latest; build + unit tests; =clang-format= and =clang-tidy= checks; sanitizers (ASan/UBSan, TSan for concurrency tests) and coverage thresholds on Linux; fuzz smoke run. The sanitizer presets build their vcpkg dependencies with the same sanitizer (=cmake/triplets/=); TSan suppressions for third-party code are in =tools/tsan.supp=, one narrow entry per known issue.
