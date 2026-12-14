@@ -1,0 +1,6 @@
+#+TITLE: wsc-server changelog
+
+Changes per version, newest first. Add each change under "Unreleased";
+=scripts/update_version.sh= files them under the next version.
+
+* Unreleased
