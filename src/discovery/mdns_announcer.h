@@ -35,8 +35,10 @@ struct Announcement {
 
 using TxtEntries = std::vector<std::pair<std::string, std::string>>;
 
-// `name` cut to 63 bytes (one DNS label) at a UTF-8 character boundary.
-std::string InstanceName(std::string_view name);
+// `name` cut to 63 bytes (one DNS label) at a UTF-8 character boundary;
+// from `number` 2 on with " (number)" after it, as responders rename on a
+// conflict.
+std::string InstanceName(std::string_view name, int number = 1);
 
 // The TXT keys of `announcement`: id, name, ver, outputs, api. A value is
 // cut at a character boundary so that key=value fits in 255 bytes.

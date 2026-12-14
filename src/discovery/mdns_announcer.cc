@@ -31,8 +31,10 @@ std::string_view CutUtf8(std::string_view text, size_t max) {
 
 }  // namespace
 
-std::string InstanceName(std::string_view name) {
-  return std::string(CutUtf8(name, kMaxLabel));
+std::string InstanceName(std::string_view name, int number) {
+  if (number < 2) return std::string(CutUtf8(name, kMaxLabel));
+  const std::string suffix = absl::StrCat(" (", number, ")");
+  return absl::StrCat(CutUtf8(name, kMaxLabel - suffix.size()), suffix);
 }
 
 TxtEntries Txt(const Announcement& announcement) {

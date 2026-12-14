@@ -39,6 +39,9 @@ void DNSSD_API OnRegistered(DNSServiceRef /*ref*/, DNSServiceFlags /*flags*/,
   LOG(INFO) << "Announced \"" << name << "\" as " << type << domain;
 }
 
+// How many names RegisterMdns() tries: "name", "name (2)", ...
+constexpr int kMaxNumber = 20;
+
 }  // namespace
 
 struct MdnsRegistration {
@@ -106,26 +109,36 @@ absl::StatusOr<MdnsRegistrationPtr> RegisterMdns(
     if (!index.ok()) return index.status();
     if (*index != 0) interface = *index;
   }
-  const std::string name = InstanceName(announcement.name);
   const std::string txt = EncodeTxt(Txt(announcement));
-  MdnsRegistrationPtr registration(new MdnsRegistration);
   const std::array<std::pair<std::string_view, uint16_t>, 2> types = {
       {{kWscServiceType, announcement.port},
        {kApiServiceType, announcement.api_port}}};
-  for (size_t i = 0; i < types.size(); ++i) {
-    const std::string type(types[i].first);
-    MdnsRegistration::Service& service = registration->services[i];
-    const DNSServiceErrorType error = DNSServiceRegister(
-        &service.ref, 0, interface, name.c_str(), type.c_str(), nullptr,
-        nullptr, htons(types[i].second), static_cast<uint16_t>(txt.size()),
-        txt.data(), &OnRegistered, nullptr);
-    if (error != kDNSServiceErr_NoError) {
-      service.ref = nullptr;
-      return absl::UnavailableError(
-          absl::StrCat("DNS-SD does not register ", type, ": error ", error));
+  // Avahi refuses a name another program on this host has, where
+  // mDNSResponder renames: try the names a responder would pick.
+  MdnsRegistrationPtr registration;
+  DNSServiceErrorType error = kDNSServiceErr_NameConflict;
+  for (int number = 1;
+       number <= kMaxNumber && error == kDNSServiceErr_NameConflict; ++number) {
+    const std::string name = InstanceName(announcement.name, number);
+    registration.reset(new MdnsRegistration);
+    for (size_t i = 0; i < types.size(); ++i) {
+      const std::string type(types[i].first);
+      MdnsRegistration::Service& service = registration->services[i];
+      error = DNSServiceRegister(
+          &service.ref, 0, interface, name.c_str(), type.c_str(), nullptr,
+          nullptr, htons(types[i].second), static_cast<uint16_t>(txt.size()),
+          txt.data(), &OnRegistered, nullptr);
+      if (error != kDNSServiceErr_NoError) {
+        service.ref = nullptr;
+        break;
+      }
+      service.socket = std::make_unique<asio::posix::stream_descriptor>(
+          executor, DNSServiceRefSockFD(service.ref));
     }
-    service.socket = std::make_unique<asio::posix::stream_descriptor>(
-        executor, DNSServiceRefSockFD(service.ref));
+  }
+  if (error != kDNSServiceErr_NoError) {
+    return absl::UnavailableError(absl::StrCat(
+        "DNS-SD does not register \"", announcement.name, "\": error ", error));
   }
   for (MdnsRegistration::Service& service : registration->services) {
     registration->Wait(service);

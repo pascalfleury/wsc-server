@@ -39,6 +39,13 @@ TEST(MdnsAnnouncerTest, InstanceNameFitsOneLabelAtACharacterBoundary) {
             std::string(62, 'a'));
 }
 
+TEST(MdnsAnnouncerTest, NumberedInstanceNamesFitOneLabel) {
+  EXPECT_EQ(InstanceName("Stage Left", 1), "Stage Left");
+  EXPECT_EQ(InstanceName("Stage Left", 2), "Stage Left (2)");
+  EXPECT_EQ(InstanceName(std::string(70, 'a'), 12),
+            std::string(58, 'a') + " (12)");
+}
+
 TEST(MdnsAnnouncerTest, TxtHoldsTheServerKeys) {
   EXPECT_THAT(
       Txt({.name = "Stage Left",
@@ -156,6 +163,30 @@ TEST(MdnsAnnouncerOnTheOsTest, ClientsResolveTheServerAndEachUpdate) {
   EXPECT_THAT(
       Resolve(announcement.name, kWscServiceType),
       Optional(Field(&Resolved::txt, HasSubstr("name=" + announcement.name))));
+}
+
+TEST(MdnsAnnouncerOnTheOsTest, ASecondServerOfTheSameNameGetsANumber) {
+  const Announcement first = {.name = absl::StrCat("wsc-twin-", getpid()),
+                              .id = "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+                              .version = "1.1.0",
+                              .outputs = {},
+                              .port = 47120,
+                              .api_port = 47121,
+                              .address = ""};
+  absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> one =
+      MdnsAnnouncer::Create(first);
+  if (absl::IsUnavailable(one.status())) {
+    GTEST_SKIP() << "no DNS-SD service: " << one.status();
+  }
+  ASSERT_TRUE(one.ok()) << one.status();
+  Announcement second = first;
+  second.port = 47122;
+  const absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> two =
+      MdnsAnnouncer::Create(second);
+  ASSERT_TRUE(two.ok()) << two.status();
+
+  EXPECT_TRUE(ResolvesOnPort(first.name, kWscServiceType, 47120));
+  EXPECT_TRUE(ResolvesOnPort(first.name + " (2)", kWscServiceType, 47122));
 }
 #endif
 
