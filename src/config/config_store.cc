@@ -21,6 +21,7 @@
 #include "absl/strings/str_cat.h"
 #include "src/config/config_error.h"
 #include "src/config/json_pointer.h"
+#include "src/config/merge_patch.h"
 #include "src/config/schema_check.h"
 #include "src/core/atomic_file.h"
 
@@ -360,23 +361,6 @@ absl::StatusOr<Json> ConfigStore::Schema(std::string_view path) const {
   const Json tree = TreeSchema(schemas);
   if (const Json* schema = SubSchema(tree, *tokens)) return *schema;
   return NotFound(path);
-}
-
-Json MergeDiff(const Json& from, const Json& to) {
-  if (!from.is_object() || !to.is_object()) return to;
-  Json patch = Json::object();
-  for (const auto& [key, value] : from.items()) {
-    if (!to.contains(key)) patch[key] = nullptr;
-  }
-  for (const auto& [key, value] : to.items()) {
-    const auto old = from.find(key);
-    if (old == from.end()) {
-      patch[key] = value;
-    } else if (*old != value) {
-      patch[key] = MergeDiff(*old, value);
-    }
-  }
-  return patch;
 }
 
 }  // namespace wsc_server::config

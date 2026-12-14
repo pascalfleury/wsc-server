@@ -144,9 +144,6 @@ class ConfigStore {
   uint64_t revision_ ABSL_GUARDED_BY(mutex_) = 1;
 };
 
-// A JSON Merge Patch that turns `from` into `to`.
-Json MergeDiff(const Json& from, const Json& to);
-
 }  // namespace wsc_server::config
 
 #endif  // WSC_SERVER_SRC_CONFIG_CONFIG_STORE_H_

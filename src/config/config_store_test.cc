@@ -303,15 +303,5 @@ TEST_F(ConfigStoreTest, ServesTheSchemaOfAnyPath) {
   EXPECT_EQ(ErrorCode(store->Schema("/outputs/kinet").status()), "not_found");
 }
 
-TEST(MergeDiffTest, TurnsOneTreeIntoTheOther) {
-  const Json from = {{"a", 1}, {"b", {{"c", 1}, {"d", 2}}}, {"gone", true}};
-  const Json to = {{"a", 1}, {"b", {{"c", 3}, {"d", 2}}}, {"new", "x"}};
-  const Json patch = MergeDiff(from, to);
-  EXPECT_EQ(patch, Json({{"b", {{"c", 3}}}, {"gone", nullptr}, {"new", "x"}}));
-  Json applied = from;
-  applied.merge_patch(patch);
-  EXPECT_EQ(applied, to);
-}
-
 }  // namespace
 }  // namespace wsc_server::config
