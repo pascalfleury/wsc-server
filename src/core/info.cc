@@ -286,4 +286,99 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
        }});
 }
 
+absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
+                           const WithStreams& with_streams) {
+  const std::string path = absl::StrCat("/outputs/", output, "/locks");
+  const auto key = [](const NamedStream& named, const LockedRange& lock) {
+    return absl::StrCat(named.universe, ":", lock.first, "-", lock.last, "@",
+                        named.where);
+  };
+  // Runs `use` on the strand and waits for its answer; null on timeout.
+  const auto on_strand = [with_streams](auto use) {
+    // Shared: the post may run after a timed-out wait.
+    auto promise = std::make_shared<std::promise<Json>>();
+    std::future<Json> result = promise->get_future();
+    with_streams(
+        [promise, use = std::move(use)](std::span<const NamedStream> streams) {
+          promise->set_value(use(streams));
+        });
+    if (result.wait_for(kStrandWait) != std::future_status::ready) {
+      return Json();
+    }
+    return result.get();
+  };
+  return state.Register(
+      {.path = path,
+       .schema = {{"type", "object"},
+                  {"description",
+                   "Exclusive channel ranges whose owner was lost: they keep "
+                   "their loss values until released by setting the key to "
+                   "null (D-23)."},
+                  {"additionalProperties",
+                   Object({{"universe", {{"type", "integer"}}},
+                           {"first", {{"type", "integer"}}},
+                           {"last", {{"type", "integer"}}},
+                           {"on_loss", {{"type", "string"}}},
+                           {"where", {{"type", "string"}}}})}},
+       .get =
+           [on_strand, key] {
+             return on_strand([key](std::span<const NamedStream> streams) {
+               Json locks = Json::object();
+               for (const NamedStream& named : streams) {
+                 for (const LockedRange& lock : named.stream->Locks()) {
+                   locks[key(named, lock)] = {
+                       {"universe", named.universe},
+                       {"first", lock.first},
+                       {"last", lock.last},
+                       {"on_loss", lock.on_loss == RangeLoss::kSafeValue
+                                       ? "safe_value"
+                                       : "hold"},
+                       {"where", named.where}};
+                 }
+               }
+               return locks;
+             });
+           },
+       .patch = [on_strand, key, path](const Json& patch) -> absl::Status {
+         std::vector<config::ValueError> errors;
+         if (!patch.is_object()) {
+           errors.push_back(
+               {.path = path,
+                .code = "type",
+                .message = "a patch of locks is an object",
+                .params = {{"expected", Json::array({"object"})}}});
+         } else {
+           for (const auto& [name, value] : patch.items()) {
+             if (value.is_null()) continue;
+             errors.push_back(
+                 {.path = absl::StrCat(
+                      path,
+                      config::FormatPointer(std::vector<std::string>{name})),
+                  .code = "release_only",
+                  .message = "a lock can only be released: set it to null",
+                  .params = Json::object()});
+           }
+         }
+         if (!errors.empty()) return config::ValidationFailed(errors);
+         // Releasing a lock that is not there changes nothing. The patch is
+         // copied: the post may run after a timed-out wait.
+         const Json done =
+             on_strand([patch, key](std::span<const NamedStream> streams) {
+               for (const NamedStream& named : streams) {
+                 for (const LockedRange& lock : named.stream->Locks()) {
+                   if (patch.contains(key(named, lock))) {
+                     named.stream->Release(lock.first, lock.last);
+                   }
+                 }
+               }
+               return Json(true);
+             });
+         if (done.is_null()) {
+           return config::Error(config::kInternal,
+                                absl::StrCat(path, " did not answer"), {});
+         }
+         return absl::OkStatus();
+       }});
+}
+
 }  // namespace wsc_server

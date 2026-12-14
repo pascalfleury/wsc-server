@@ -20,8 +20,9 @@ The paths each component owns:
 | Tree    | Path                     | Keys                                                                                 | Owner           |
 |---------+--------------------------+--------------------------------------------------------------------------------------+-----------------|
 | =cfg=   | =/server=                | =name=, =port=, =api_port=, =bind_address=, =max_event_streams=                      | =App=           |
-| =cfg=   | =/outputs/sacn=          | =merge=, =loss_action=                                                               | sACN output     |
-| =cfg=   | =/outputs/artnet=        | =merge=, =loss_action=, =sync=, =strict=                                             | Art-Net output  |
+| =cfg=   | =/outputs/sacn=          | =merge=, =loss_action=, =ranges=                                                     | sACN output     |
+| =cfg=   | =/outputs/artnet=        | =merge=, =loss_action=, =ranges=, =sync=, =strict=                                   | Art-Net output  |
+| =cfg=   | =/outputs/dmx512=        | =ranges=                                                                             | DMX512 output   |
 | =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                                                | E1.31 input     |
 | =cfg=   | =/usb_dmx/devices/{key}= | =kind=, =universes=                                                                  | USB DMX service |
 | =info=  | =/server=                | =id=, =name=, =version=, =port=, =api_port=, =generation=, =started=, =last_restart= | =App=           |
@@ -31,7 +32,9 @@ The paths each component owns:
 | =info=  | =/usb_dmx=               | =devices= (the device table), =warnings= (=IdentityWarning=s)                        | USB DMX service |
 | =info=  | =/artnet=                | =devices= (nodes heard in the last 5.5 s), =broadcast=                               | Art-Net output  |
 | =info=  | =/metrics=               | =since_start=, =since_restart=: the counters (below)                                 | =App=           |
-| =state= | (empty)                  | channel-range release comes with D-23                                                |                 |
+| =state= | =/outputs/{output}/locks= | the locked exclusive ranges of =sacn=, =artnet=, =dmx512=; =null= releases one       | each output     |
+
+=ranges= holds each universe's channel range table (D-23, DATAPATH.org "Channel ranges"), keyed by the universe (sACN 1-63999, Art-Net port address 0-32767, DMX512 the WSC universe): an array of ={"first", "last", "merge", "on_loss", "safe_value"}=, where =merge= is =htp=, =ltp= or =exclusive=, =on_loss= is =hold= (default) or =safe_value=, and =safe_value= has one value per channel. Ranges do not overlap. An exclusive range without =on_loss= is rejected when saved (F-29), and so is one on an output whose =loss_action= is =release=. A lock is keyed =<universe>:<first>-<last>@<where>=, where =where= is the stream's destination (=all= for Art-Net to every node) or =port <id>= for DMX512; its value repeats those fields and =on_loss=.
 
 =/usb_dmx/devices/{key}= is a collection node: =/usb_dmx= hands =devices= to it, and =key= is the device's serial number or USB socket. Device tables live in =info= at =/{protocol}/devices= (F-54). Times in =info= are UTC wall clock times (RFC 3339); state names are stable lowercase words (=no_access=, =unassigned=, ...) that clients may key their own texts on.
 

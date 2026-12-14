@@ -3,10 +3,13 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <span>
 #include <string_view>
 #include <vector>
 
 #include "absl/base/thread_annotations.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
@@ -18,6 +21,7 @@
 #include "src/metrics/metrics.h"
 #include "src/outputs/artnet/artnet_adapter.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/shaping/universe_stream.h"
 #include "src/usb_dmx/api/device_table.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 
@@ -83,6 +87,16 @@ config::Json SessionsJson(const std::vector<WsServer::SessionInfo>& sessions);
 config::Json UsbDmxJson(const usb_dmx::DeviceTable& table);
 config::Json ArtNetJson(const std::vector<ArtNetStreams::SeenNode>& nodes,
                         const std::vector<Ipv4Endpoint>& broadcast);
+
+// Runs its argument on an output's strand with the output's streams.
+using WithStreams =
+    std::function<void(absl::AnyInvocable<void(std::span<const NamedStream>)>)>;
+
+// Registers the state node /outputs/{output}/locks: the exclusive ranges
+// whose owner was lost (D-23), keyed "<universe>:<first>-<last>@<where>".
+// A merge patch that sets a key to null releases that range.
+absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
+                           const WithStreams& with_streams);
 
 }  // namespace wsc_server
 

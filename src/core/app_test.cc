@@ -5,8 +5,11 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/time/clock.h"
@@ -115,6 +118,53 @@ TEST_F(AppTest, UsbDmxDevicesAreCheckedAndApplyAtTheNextRestart) {
   EXPECT_EQ(pending[0]["path"], "/usb_dmx/devices");
 }
 
+// The details' codes of a rejected patch.
+std::vector<std::string> Codes(const absl::Status& status) {
+  std::vector<std::string> codes;
+  if (status.ok()) return codes;
+  const config::Json error = config::ErrorDocument(status);
+  for (const config::Json& detail : error["error"]["details"]) {
+    codes.push_back(detail["code"].get<std::string>());
+  }
+  return codes;
+}
+
+TEST_F(AppTest, RangeTablesAreCheckedWhenSaved) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  const auto patch = [&store](std::string_view path,
+                              const config::Json& value) {
+    return store.Patch(path, value).status();
+  };
+  const config::Json fog = {
+      {"first", 10}, {"last", 11}, {"merge", "exclusive"}};
+
+  // F-29: an exclusive range has no default loss action.
+  EXPECT_THAT(Codes(patch("/outputs/sacn/ranges", {{"1", {fog}}})),
+              testing::ElementsAre("no_loss_action"));
+  config::Json safe = fog;
+  safe["on_loss"] = "safe_value";
+  EXPECT_THAT(Codes(patch("/outputs/sacn/ranges", {{"1", {safe}}})),
+              testing::ElementsAre("bad_safe_value"));
+  safe["safe_value"] = {0, 0};
+  const config::Json lights = {{"first", 1}, {"last", 10}, {"merge", "htp"}};
+  EXPECT_THAT(Codes(patch("/outputs/sacn/ranges", {{"1", {safe, lights}}})),
+              testing::ElementsAre("bad_range"));
+  EXPECT_THAT(Codes(patch("/outputs/sacn/ranges", {{"64000", {safe}}})),
+              testing::ElementsAre("bad_universe"));
+  EXPECT_THAT(Codes(patch("/outputs/sacn/ranges", {{"0", {safe}}})),
+              testing::ElementsAre("bad_universe"));
+  EXPECT_THAT(Codes(patch("/outputs/dmx512/ranges", {{"-1", {safe}}})),
+              testing::ElementsAre("bad_universe"));
+  EXPECT_THAT(Codes(patch("/outputs/artnet", {{"loss_action", "release"},
+                                              {"ranges", {{"0", {safe}}}}})),
+              testing::ElementsAre("release_with_exclusive"));
+
+  ASSERT_TRUE(patch("/outputs/sacn/ranges", {{"1", {safe}}}).ok());
+  ASSERT_TRUE(patch("/outputs/dmx512/ranges", {{"7", {safe}}}).ok());
+}
+
 TEST_F(AppTest, RunReturnsAtOnceWhenStopWasAlreadyRequested) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
@@ -175,6 +225,31 @@ TEST_F(AppTest, RestartBuildsANewGenerationFromTheSavedSettings) {
   EXPECT_EQ((*app)->info().Get("/server/last_restart").value(), nullptr);
   EXPECT_TRUE((*app)->info().Get("/sessions").ok());  // the new generation's
   EXPECT_TRUE(running.Stop().ok());
+}
+
+TEST_F(AppTest, RangeTablesApplyAtTheNextRestart) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  const ChannelRange motor = {.first = 2,
+                              .last = 2,
+                              .merge = ChannelRange::Merge::kExclusive,
+                              .on_loss = RangeLoss::kHold,
+                              .safe_value = {}};
+  ASSERT_TRUE((*app)
+                  ->store()
+                  .Patch("/outputs/artnet/ranges", {{"3",
+                                                     {{{"first", 2},
+                                                       {"last", 2},
+                                                       {"merge", "exclusive"},
+                                                       {"on_loss", "hold"}}}}})
+                  .ok());
+  (*app)->RequestRestart();
+  ASSERT_TRUE(running.WaitForGeneration(2));
+  EXPECT_TRUE(running.Stop().ok());
+  EXPECT_THAT((*app)->settings().artnet_ranges.at(3),
+              testing::ElementsAre(motor));
 }
 
 TEST_F(AppTest, SettingsThatCannotStartFallBackToTheLastThatWorked) {

@@ -218,6 +218,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   SacnConfig sacn_config{.cid = sacn_cid};
   sacn_config.stream.merge.arbitration = settings_.sacn_arbitration;
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
+  sacn_config.stream.ranges = settings_.sacn_ranges;
   SacnAdapter sacn(io.get_executor(), clock, std::move(sacn_config), **udp,
                    metrics_);
   RETURN_IF_ERROR(router.Register(sacn));
@@ -235,6 +236,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                              }};
   artnet_config.stream.merge.arbitration = settings_.artnet_arbitration;
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
+  artnet_config.stream.ranges = settings_.artnet_ranges;
   ArtNetAdapter artnet(io.get_executor(), clock, std::move(artnet_config),
                        **udp, metrics_);
   RETURN_IF_ERROR(router.Register(artnet));
@@ -268,8 +270,10 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   usb_dmx::UsbDmxService usb_dmx(io.get_executor(), *scanner, *opener,
                                  settings_.usb_dmx);
   usb_dmx.Start();
+  UniverseStreamConfig dmx512_config;
+  dmx512_config.ranges = settings_.dmx512_ranges;
   Dmx512Adapter dmx512(io.get_executor(), clock, usb_dmx,
-                       UniverseStreamConfig{}, metrics_);
+                       std::move(dmx512_config), metrics_);
   RETURN_IF_ERROR(router.Register(dmx512));
 
   std::unique_ptr<SacnInput> sacn_input;
@@ -323,13 +327,24 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     for (const std::string_view path : kGenerationInfoPaths) {
       info_.Unregister(path);  // waits for reads in progress
     }
+    for (const std::string_view output : {"sacn", "artnet", "dmx512"}) {
+      state_.Unregister(absl::StrCat("/outputs/", output, "/locks"));
+    }
   };
-  absl::Status started =
-      RegisterGenerationInfo(info_, {.ws = **ws,
-                                     .usb_dmx = usb_dmx,
-                                     .artnet = artnet,
-                                     .clock = clock,
-                                     .artnet_broadcast = artnet_broadcasts});
+  const auto with = [](auto& adapter) {
+    return [&adapter](auto use) { adapter.WithStreams(std::move(use)); };
+  };
+  absl::Status started = RegisterLocks(state_, "sacn", with(sacn));
+  if (started.ok()) started = RegisterLocks(state_, "artnet", with(artnet));
+  if (started.ok()) started = RegisterLocks(state_, "dmx512", with(dmx512));
+  if (started.ok()) {
+    started =
+        RegisterGenerationInfo(info_, {.ws = **ws,
+                                       .usb_dmx = usb_dmx,
+                                       .artnet = artnet,
+                                       .clock = clock,
+                                       .artnet_broadcast = artnet_broadcasts});
+  }
   if (started.ok()) {
     started = EnsureApi({.port = settings_.api_port,
                          .bind_address = settings_.bind_address,

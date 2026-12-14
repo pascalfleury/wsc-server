@@ -110,18 +110,18 @@ A DMX universe often mixes lights with machines (fog, hazers, motors, pyro), so 
 #+begin_src c++
 enum class RangeLoss : uint8_t { kHold, kSafeValue };
 struct ChannelRange {
+  enum class Merge : uint8_t { kHtp, kLtp, kExclusive };
   uint16_t first = 1;
   uint16_t last = 512;
-  Arbitration merge = Arbitration::kPriorityHtp;  // kPriorityLtp, kExclusive
-  std::optional<RangeLoss> on_loss = RangeLoss::kHold;  // none: invalid if kExclusive
-  std::vector<uint8_t> safe_value;                // for kSafeValue, one per channel
+  Merge merge = Merge::kHtp;
+  RangeLoss on_loss = RangeLoss::kHold;
+  std::vector<uint8_t> safe_value;  // for kSafeValue, one per channel
 };
 #+end_src
-- The table per universe comes from the ConfigStore; the default is one range 1-512, kPriorityHtp, kHold. Ranges do not overlap; channels outside every range use the default.
-- When the table changes it is expanded into flat 512-entry arrays (merge mode, loss action, safe value), so the merge of a packet stays one loop over its channels with one lookup per channel.
-- kExclusive range: the owner is the highest-priority source writing it, then the first; writes from other sources to the range are ignored, the rest of their slices merge. When the owner is lost, the range applies its loss action and keeps it until the operator releases it through the API.
+- Each output's tables per universe come from the ConfigStore (=/outputs/{output}/ranges=, CONFIG.org) and apply at the next restart; a universe without a table is one range 1-512 merged by the output's =merge= and held. Ranges do not overlap; channels outside every range use the output's =merge= and hold. The config check enforces F-29 (an exclusive range names its loss action), so =on_loss= always has a value here.
+- =UniverseMerge= expands its universe's table into flat 512-entry arrays (merge mode, loss action, safe value) when it is built, so the merge of a packet stays one loop over its channels with one lookup per channel.
+- kExclusive range: the owner is the highest-priority source writing it, then the first; writes from other sources to the range are ignored, the rest of their slices merge. When the owner is lost, the range takes its loss values and locks: writes stay ignored until an operator releases it with a =null= patch at =/state/outputs/{output}/locks/{key}=. A released range keeps its values until a source writes it, and that source owns it.
 - E1.31 per-channel priority (START code 0xDD) is the sACN way of doing this from a console; the sACN input may map it onto the same table later.
-- The code has one mode and one loss action per universe (=UniverseStreamConfig=); the range table arrives with the ConfigStore (phase 7).
 
 ** Source loss
 - A source is lost when its session closes or times out (5 s, spec 06) or =SacnToWsc= reports sACN source loss (2.5 s).
@@ -132,7 +132,7 @@ struct ChannelRange {
   |        | <40>   |
   | kHold | keep sending the last value (keepalive continues); lighting default |
   | kRelease | stop sending; sACN sends stream termination. Whole universe, and only without exclusive ranges: DMX devices choose their own behaviour on signal loss, often holding the last value, so release is not a safety action |
-  | kSafeValue | send the configured safe value or command once (e.g. stop axis, fog off), then hold it |
+  | safe value (per range) | send the range's safe value once (e.g. stop axis, fog off), then hold it |
 - Safety rule (F-29): exclusive ranges and streams have no default loss action. A range table with an exclusive range and no loss action is rejected when it is saved. Streams with the kExclusive default (machine protocols, =MOTION= / =ENV= addresses) are refused with =STATE_ERROR(CONFIG_ERROR)= until one is configured. =STREAM_CHANNELS= has no WSC address, so on DMX-family streams the rule comes from the range table, not from the packet.
 
 * Feedback (=src/feedback/=)

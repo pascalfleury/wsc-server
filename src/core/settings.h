@@ -27,6 +27,10 @@ struct Settings {
   // (D-22, D-23).
   Arbitration sacn_arbitration = Arbitration::kPriorityHtp;
   LossAction sacn_loss_action = LossAction::kHold;
+  // Channel range tables per universe of each output (D-23, F-29).
+  RangeTables sacn_ranges;
+  RangeTables artnet_ranges;
+  RangeTables dmx512_ranges;
   // The same for the Art-Net output, whether it sends ArtSync, and whether
   // it follows Art-Net 4 to the letter (D-38).
   Arbitration artnet_arbitration = Arbitration::kPriorityHtp;

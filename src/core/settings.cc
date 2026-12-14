@@ -1,14 +1,18 @@
 #include "src/core/settings.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "libwsc/transport.h"
 #include "src/config/config_error.h"
@@ -21,6 +25,16 @@ namespace {
 
 using config::Json;
 using config::ValueError;
+
+// The universe numbers of an output.
+struct Universes {
+  int first;
+  int last;
+};
+constexpr Universes kSacnUniverses = {.first = 1, .last = 63999};
+constexpr Universes kPortAddresses = {.first = 0,
+                                      .last = 32767};  // Art-Net, 15 bits
+constexpr Universes kWscUniverses = {.first = 0, .last = 65535};
 
 // Applies at the next restart (D-40).
 Json Restart(Json schema) {
@@ -61,6 +75,152 @@ Json LossActionSchema() {
                   {"description",
                    "What a universe does when its last source is lost: hold "
                    "(keep sending the last levels) or release (stop)."}});
+}
+
+// The channel range tables of an output's universes (D-23).
+Json RangesSchema(Universes universes) {
+  const Json channel = {{"type", "integer"}, {"minimum", 1}, {"maximum", 512}};
+  return Restart(
+      {{"type", "object"},
+       {"description",
+        absl::StrCat("Per universe (", universes.first, "-", universes.last,
+                     "), its channel ranges: how each merges (htp, ltp, or "
+                     "exclusive: one owner) and what it does when its sources "
+                     "are lost (hold, or safe_value: one value per channel). "
+                     "Channels outside every range merge by `merge` and "
+                     "hold. An exclusive range needs on_loss, and its "
+                     "owner's loss locks it until released in "
+                     "state.")},
+       {"x-error-codes",
+        {{"bad_universe", {"key"}},
+         {"bad_range", {"first", "last"}},
+         {"no_loss_action", {"first", "last"}},
+         {"bad_safe_value", {"expected"}},
+         {"release_with_exclusive", Json::array()}}},
+       {"additionalProperties",
+        {{"type", "array"},
+         {"items",
+          {{"type", "object"},
+           {"additionalProperties", false},
+           {"required", {"first", "last", "merge"}},
+           {"properties",
+            {{"first", channel},
+             {"last", channel},
+             {"merge",
+              {{"type", "string"}, {"enum", {"htp", "ltp", "exclusive"}}}},
+             {"on_loss",
+              {{"type", "string"}, {"enum", {"hold", "safe_value"}}}},
+             {"safe_value",
+              {{"type", "array"},
+               {"items",
+                {{"type", "integer"},
+                 {"minimum", 0},
+                 {"maximum", 255}}}}}}}}}}}});
+}
+
+// Rules of a range table node the schema cannot express (F-29); `at` is
+// the path of `ranges`.
+void CheckRanges(const Json& ranges, std::string_view at, Universes universes,
+                 bool release, std::vector<ValueError>& errors) {
+  for (const auto& [key, table] : ranges.items()) {
+    const std::string path =
+        absl::StrCat(at, config::FormatPointer(std::vector<std::string>{key}));
+    int universe = -1;
+    if (!absl::SimpleAtoi(key, &universe) || universe < universes.first ||
+        universe > universes.last || absl::StrCat(universe) != key) {
+      errors.push_back(
+          {.path = path,
+           .code = "bad_universe",
+           .message = absl::StrCat("\"", key, "\" is not a universe ",
+                                   universes.first, "-", universes.last),
+           .params = {{"key", key}}});
+      continue;
+    }
+    std::vector<std::pair<int, int>> spans;
+    for (size_t i = 0; i < table.size(); ++i) {
+      const Json& range = table[i];
+      const int first = range["first"].get<int>();
+      const int last = range["last"].get<int>();
+      const std::string at_range = absl::StrCat(path, "/", i);
+      const Json params = {{"first", first}, {"last", last}};
+      const bool overlaps = std::ranges::any_of(spans, [&](const auto& span) {
+        return first <= span.second && span.first <= last;
+      });
+      if (first > last || overlaps) {
+        errors.push_back(
+            {.path = at_range,
+             .code = "bad_range",
+             .message = absl::StrCat(
+                 first, "-", last,
+                 first > last ? " is empty" : " overlaps another range"),
+             .params = params});
+      }
+      spans.emplace_back(first, last);
+      const bool exclusive = range["merge"] == "exclusive";
+      if (exclusive && !range.contains("on_loss")) {
+        errors.push_back(
+            {.path = at_range,
+             .code = "no_loss_action",
+             .message = absl::StrCat("exclusive range ", first, "-", last,
+                                     " needs on_loss (F-29)"),
+             .params = params});
+      }
+      if (exclusive && release) {
+        errors.push_back({.path = at_range,
+                          .code = "release_with_exclusive",
+                          .message = "loss_action release cannot apply to "
+                                     "an exclusive range: it holds its loss "
+                                     "action until released",
+                          .params = Json::object()});
+      }
+      const size_t expected =
+          range.value("on_loss", "hold") == "safe_value" && first <= last
+              ? static_cast<size_t>(last - first + 1)
+              : 0;
+      const size_t given = range.value("safe_value", Json::array()).size();
+      if (given != expected) {
+        errors.push_back({.path = absl::StrCat(at_range, "/safe_value"),
+                          .code = "bad_safe_value",
+                          .message = absl::StrCat("needs ", expected,
+                                                  " values, has ", given),
+                          .params = {{"expected", expected}}});
+      }
+    }
+  }
+}
+
+// The checks of an output node that has `ranges` and `loss_action`.
+std::function<std::vector<ValueError>(const Json&)> CheckOutput(
+    std::string path, Universes universes) {
+  return [path = std::move(path), universes](const Json& output) {
+    std::vector<ValueError> errors;
+    CheckRanges(output["ranges"], absl::StrCat(path, "/ranges"), universes,
+                output["loss_action"] == "release", errors);
+    return errors;
+  };
+}
+
+RangeTables ToRanges(const Json& ranges) {
+  RangeTables tables;
+  for (const auto& [key, table] : ranges.items()) {
+    int universe = 0;  // checked: a number
+    if (!absl::SimpleAtoi(key, &universe)) continue;
+    RangeTable& out = tables[static_cast<uint16_t>(universe)];
+    for (const Json& range : table) {
+      const std::string merge = range["merge"].get<std::string>();
+      out.push_back(
+          {.first = range["first"].get<uint16_t>(),
+           .last = range["last"].get<uint16_t>(),
+           .merge = merge == "exclusive" ? ChannelRange::Merge::kExclusive
+                    : merge == "ltp"     ? ChannelRange::Merge::kLtp
+                                         : ChannelRange::Merge::kHtp,
+           .on_loss = range.value("on_loss", "hold") == "safe_value"
+                          ? RangeLoss::kSafeValue
+                          : RangeLoss::kHold,
+           .safe_value = range.value("safe_value", std::vector<uint8_t>{})});
+    }
+  }
+  return tables;
 }
 
 absl::StatusOr<std::array<uint8_t, 4>> ParseInterface(std::string_view text) {
@@ -172,7 +332,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
     return subtree != nullptr ? *subtree : Json::object();
   };
   const Settings defaults;
-  const std::array<config::ConfigNode, 5> nodes = {{
+  const std::array<config::ConfigNode, 6> nodes = {{
       {.path = "/server",
        .schema = Object(
            {{"name",
@@ -207,15 +367,19 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
        .check = nullptr,
        .apply = nullptr},
       {.path = "/outputs/sacn",
-       .schema =
-           Object({{"merge", Merge()}, {"loss_action", LossActionSchema()}}),
-       .defaults = {{"merge", "htp"}, {"loss_action", "hold"}},
-       .check = nullptr,
+       .schema = Object({{"merge", Merge()},
+                         {"loss_action", LossActionSchema()},
+                         {"ranges", RangesSchema(kSacnUniverses)}}),
+       .defaults = {{"merge", "htp"},
+                    {"loss_action", "hold"},
+                    {"ranges", Json::object()}},
+       .check = CheckOutput("/outputs/sacn", kSacnUniverses),
        .apply = nullptr},
       {.path = "/outputs/artnet",
        .schema = Object(
            {{"merge", Merge()},
             {"loss_action", LossActionSchema()},
+            {"ranges", RangesSchema(kPortAddresses)},
             {"sync", Restart({{"type", "boolean"},
                               {"description",
                                "Broadcast an ArtSync after each round of "
@@ -227,9 +391,10 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                        "QLC+ does (D-38)."}})}}),
        .defaults = {{"merge", "htp"},
                     {"loss_action", "hold"},
+                    {"ranges", Json::object()},
                     {"sync", false},
                     {"strict", false}},
-       .check = nullptr,
+       .check = CheckOutput("/outputs/artnet", kPortAddresses),
        .apply = nullptr},
       {.path = "/inputs/sacn",
        .schema =
@@ -259,6 +424,17 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
        .defaults = Json::object(),
        .check = [](const Json& devices) { return CheckUsbDmxDevices(devices); },
        .apply = nullptr},
+      {.path = "/outputs/dmx512",
+       .schema = Object({{"ranges", RangesSchema(kWscUniverses)}}),
+       .defaults = {{"ranges", Json::object()}},
+       .check =
+           [](const Json& output) {
+             std::vector<ValueError> errors;
+             CheckRanges(output["ranges"], "/outputs/dmx512/ranges",
+                         kWscUniverses, false, errors);
+             return errors;
+           },
+       .apply = nullptr},
   }};
   for (const config::ConfigNode& node : nodes) {
     if (absl::Status status = store.Register(node, flags_at(node.path));
@@ -281,6 +457,9 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .max_event_streams = server["max_event_streams"].get<int>(),
       .sacn_arbitration = ToArbitration(sacn["merge"]),
       .sacn_loss_action = ToLossAction(sacn["loss_action"]),
+      .sacn_ranges = ToRanges(sacn["ranges"]),
+      .artnet_ranges = ToRanges(artnet["ranges"]),
+      .dmx512_ranges = ToRanges(cfg["outputs"]["dmx512"]["ranges"]),
       .artnet_arbitration = ToArbitration(artnet["merge"]),
       .artnet_loss_action = ToLossAction(artnet["loss_action"]),
       .artnet_sync = artnet["sync"].get<bool>(),

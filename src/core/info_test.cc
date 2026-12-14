@@ -1,10 +1,16 @@
 #include "src/core/info.h"
 
+#include <cstdint>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <vector>
 
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
+#include "src/config/config_error.h"
+#include "src/shaping/source_id.h"
+#include "src/shaping/universe_stream.h"
 
 namespace wsc_server {
 namespace {
@@ -84,6 +90,44 @@ TEST(InfoTest, MetricsNestEachCounterAtItsPathTwice) {
                               "frame_pool": {"exhausted": 0}},
               "since_restart": {"outputs": {"sacn": {"applied": 2}},
                                 "frame_pool": {"exhausted": 0}}})"));
+}
+
+TEST(InfoTest, LocksListAndReleaseLockedRanges) {
+  UniverseStreamConfig config;
+  config.ranges[4] = {{.first = 10,
+                       .last = 11,
+                       .merge = ChannelRange::Merge::kExclusive,
+                       .on_loss = RangeLoss::kSafeValue,
+                       .safe_value = {0, 0}}};
+  UniverseStream stream(config, 4);
+  constexpr SourceId kSource{1};
+  ASSERT_TRUE(stream.Apply(kSource, 100, 10, std::vector<uint8_t>{9, 9}).ok());
+  ASSERT_EQ(stream.Remove(kSource), UniverseStream::Removal::kRemaining);
+
+  config::LiveTree state;
+  ASSERT_TRUE(RegisterLocks(state, "sacn", [&stream](auto use) {
+                const NamedStream named{.where = "239.255.0.4:5568",
+                                        .universe = 4,
+                                        .stream = &stream};
+                use(std::span(&named, 1));
+              }).ok());
+  constexpr std::string_view kKey = "4:10-11@239.255.0.4:5568";
+  EXPECT_EQ(state.Get("/outputs/sacn/locks").value(),
+            config::Json({{kKey,
+                           {{"universe", 4},
+                            {"first", 10},
+                            {"last", 11},
+                            {"on_loss", "safe_value"},
+                            {"where", "239.255.0.4:5568"}}}}));
+
+  EXPECT_EQ(
+      config::ErrorCode(state.Patch("/outputs/sacn/locks", {{kKey, true}})),
+      "validation_failed");
+  ASSERT_TRUE(state.Patch("/outputs/sacn/locks", {{kKey, nullptr}}).ok());
+  EXPECT_TRUE(stream.Locks().empty());
+  EXPECT_EQ(state.Get("/outputs/sacn/locks").value(), config::Json::object());
+  // Idempotent: releasing it again changes nothing.
+  EXPECT_TRUE(state.Patch("/outputs/sacn/locks", {{kKey, nullptr}}).ok());
 }
 
 }  // namespace
