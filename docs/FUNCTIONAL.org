@@ -91,7 +91,7 @@ A bridge to help existing consoles and installations move to WSC: they can drive
 * Operation
 - F-80 :: Runs on Linux, Windows and macOS.
 - F-81 :: Runs as a service: systemd, Windows Service, launchd; plus a foreground mode for development.
-- F-82 :: =--install-service= / =--uninstall-service= command-line actions.
+- F-82 :: The packages install the service, stopped and not started at boot unless the user turns it on: a checkbox in the MSI, a choice in the macOS installer, =systemctl enable --now wsc-server= on Linux.
 - F-83 :: Metrics: frames in/out, drops (coalesced, pool exhaustion), repeats, errors, per adapter and stream.
 
 * Non-functional

@@ -2,7 +2,7 @@
 # wsc_asio to use it.
 add_library(wsc_platform
   deadline_timer.h foreground.cc foreground.h net_interfaces.cc net_interfaces.h
-  paths.cc paths.h service.cc service.h)
+  paths.cc paths.h service.h)
 if(WIN32)
   target_sources(wsc_platform PRIVATE service_windows.cc)
 else()
@@ -19,5 +19,4 @@ endif()
 
 wsc_add_test(net_interfaces_test wsc_platform)
 wsc_add_test(paths_test wsc_platform)
-wsc_add_test(service_test wsc_platform)
 wsc_add_test(foreground_test wsc_platform absl::synchronization)
