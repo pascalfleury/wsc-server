@@ -116,13 +116,15 @@ Top-level codes, with their HTTP status:
 
 | =code=              | Status | =params=                 |
 |---------------------+--------+--------------------------|
-| =bad_json=          | 400    | (none)                   |
+| =bad_json=          | 400    | =limit= when too deep    |
 | =bad_query=         | 400    | =name=, =value=          |
 | =validation_failed= | 400    | =count=; one detail each |
 | =not_found=         | 404    | =path=                   |
 | =read_only=         | 405    | =tree=                   |
 | =stale_revision=    | 412    | =expected=, =actual=     |
 | =too_many_streams=  | 503    | =limit=                  |
+
+A body that is not JSON, or nests deeper than 32 levels, is =bad_json=: the store merges values recursively, and no cfg value comes near that depth. Text the server quotes back, such as a request path, has bytes that are not UTF-8 replaced by U+FFFD. Both rules are =config::ParseJson= and =config::DumpJson= (=src/config/json_text.h=); the JSON library is built without exceptions, so a parse or dump outside them would abort the server.
 | =internal=          | 500    | (none)                   |
 
 Detail codes are the JSON Schema keyword the value broke, so a client can check the same rule itself from the schema: =type= (=expected=), =enum= (=allowed=), =minimum= / =maximum= (=limit=), =minLength= / =maxLength= (=limit=), =required= (=key=), =additionalProperties= (=key=), =pattern= (=pattern=). A rule no keyword expresses gets its own code from the node, listed in that node's schema under =x-error-codes= with the names of its params, e.g. ={"bad_route": ["value"]}= on =/inputs/sacn=. Every detail carries =value= when there is one.

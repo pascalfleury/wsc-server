@@ -8,6 +8,7 @@
 #include "absl/status/status.h"
 #include "absl/strings/cord.h"
 #include "absl/strings/str_cat.h"
+#include "src/config/json_text.h"
 
 namespace wsc_server::config {
 namespace {
@@ -47,11 +48,7 @@ absl::Status Error(std::string_view code, std::string_view message, Json params,
     error["details"] = std::move(list);
   }
   absl::Status status(StatusCodeFor(code), message);
-  // replace: params may quote request text that is not UTF-8, and a failed
-  // dump() aborts (JSON_NOEXCEPTION).
-  status.SetPayload(
-      kPayloadUrl,
-      absl::Cord(error.dump(-1, ' ', false, Json::error_handler_t::replace)));
+  status.SetPayload(kPayloadUrl, absl::Cord(DumpJson(error)));
   return status;
 }
 

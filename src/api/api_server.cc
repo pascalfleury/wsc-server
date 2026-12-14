@@ -28,11 +28,13 @@
 #include "absl/time/time.h"
 #include "httplib.h"
 #include "src/config/config_error.h"
+#include "src/config/json_text.h"
 #include "src/config/merge_patch.h"
 
 namespace wsc_server {
 
 using config::ConfigStore;
+using config::DumpJson;
 using config::Json;
 using config::LiveTree;
 using config::MergeDiff;
@@ -129,21 +131,15 @@ int HttpStatus(const absl::Status& status) {
   }
 }
 
-// Replaces bytes that are not UTF-8 (request text quoted back) instead of
-// failing: with JSON_NOEXCEPTION a failed dump() aborts the process.
-std::string Dump(const Json& json) {
-  return json.dump(-1, ' ', false, Json::error_handler_t::replace);
-}
-
 void Reply(httplib::Response& res, const Json& body) {
   res.status = 200;
-  res.set_content(Dump(body), std::string(kJson));
+  res.set_content(DumpJson(body), std::string(kJson));
 }
 
 void ReplyError(httplib::Response& res, const absl::Status& status) {
   res.status = HttpStatus(status);
   if (res.status == 405) res.set_header("Allow", "GET");
-  res.set_content(Dump(config::ErrorDocument(status)), std::string(kJson));
+  res.set_content(DumpJson(config::ErrorDocument(status)), std::string(kJson));
 }
 
 void ReplyResult(httplib::Response& res, const absl::StatusOr<Json>& result) {
@@ -216,8 +212,8 @@ void WatchTrees(const std::stop_token& stop, const LiveTree& state,
       if (watching) {
         const auto send = [&events, name](const std::string& path,
                                           const Json& patch) {
-          events.Append(
-              Dump(Json({{"tree", name}, {"path", path}, {"patch", patch}})));
+          events.Append(DumpJson(
+              Json({{"tree", name}, {"path", path}, {"patch", patch}})));
         };
         for (const auto& [path, value] : last[i]) {
           if (!now.contains(path)) send(path, nullptr);
@@ -238,10 +234,10 @@ void WatchTrees(const std::stop_token& stop, const LiveTree& state,
 }
 
 std::string Event(std::string_view tree, const ConfigStore::Change& change) {
-  return Dump(Json({{"tree", tree},
-                    {"path", change.path},
-                    {"patch", change.patch},
-                    {"revision", change.revision}}));
+  return DumpJson(Json({{"tree", tree},
+                        {"path", change.path},
+                        {"patch", change.patch},
+                        {"revision", change.revision}}));
 }
 
 void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
@@ -289,34 +285,13 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
                               {{"tree", tree}}));
           return;
         }
-        // The store copies and merges patches recursively: a deeply nested
-        // one would overflow the stack. No config value is nearly this deep.
-        constexpr int kMaxDepth = 32;
-        bool too_deep = false;
-        const Json patch = Json::parse(
-            req.body,
-            [&too_deep](int depth, Json::parse_event_t /*event*/,
-                        Json& /*parsed*/) {
-              too_deep = too_deep || depth > kMaxDepth;
-              return !too_deep;
-            },
-            false);
-        if (too_deep) {
-          ReplyError(
-              res,
-              config::Error(config::kBadJson,
-                            absl::StrCat("the request body nests deeper than ",
-                                         kMaxDepth, " levels"),
-                            {{"limit", kMaxDepth}}));
-          return;
-        }
-        if (patch.is_discarded()) {
-          ReplyError(res, config::Error(config::kBadJson,
-                                        "the request body is not JSON"));
+        const absl::StatusOr<Json> patch = config::ParseJson(req.body);
+        if (!patch.ok()) {
+          ReplyError(res, patch.status());
           return;
         }
         const absl::StatusOr<uint64_t> revision =
-            trees.cfg.Patch(path, patch, IfMatch(req));
+            trees.cfg.Patch(path, *patch, IfMatch(req));
         if (!revision.ok()) {
           ReplyError(res, revision.status());
           return;
@@ -371,7 +346,7 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
                 [restart = options.restart](const httplib::Request& /*req*/,
                                             httplib::Response& res) {
                   res.status = 202;  // the restart follows the answer
-                  res.set_content(Dump(restart()), std::string(kJson));
+                  res.set_content(DumpJson(restart()), std::string(kJson));
                 });
   }
 
