@@ -1,0 +1,12 @@
+{
+  "name": "wsc-server",
+  "display_name": "WSC Server",
+  "summary": "Web Show Control (WSC) gateway server",
+  "description": "Receives Web Show Control (WSC) traffic from consoles and forwards it to show-control protocols (Art-Net, sACN, DMX512 over USB, ...), and routes feedback from them back to the consoles.",
+  "homepage": "",
+  "license": "",
+  "author": "",
+  "email": "",
+  "app_id": "",
+  "icon": "icons/wsc-server.svg"
+}

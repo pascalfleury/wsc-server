@@ -36,6 +36,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: clang-format-18 --version
       - run: git ls-files '*.h' '*.cc' | xargs clang-format-18 --dry-run --Werror
+      # The files generated from assets/metadata.json are up to date.
+      - run: scripts/update_assets.sh --check
 
   sanitizers:
     name: ASan + UBSan + clang-tidy + fuzz

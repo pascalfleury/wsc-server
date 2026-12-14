@@ -1,6 +1,7 @@
 {
   "name": "wsc-server",
   "version-string": "0.1.0",
+  "description": "Web Show Control (WSC) gateway server",
   "dependencies": [
     "abseil",
     "asio",
