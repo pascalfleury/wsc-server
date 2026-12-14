@@ -164,7 +164,8 @@ void WsServer::OnClient(int /*server*/, int ws, void* ptr) {
   if (self == nullptr) return;
   std::array<char, 64> address{};  // "[v6]:port" fits
   const bool known =
-      rtcGetWebSocketRemoteAddress(ws, address.data(), address.size()) > 0;
+      rtcGetWebSocketRemoteAddress(ws, address.data(),
+                                   static_cast<int>(address.size())) > 0;
   {
     absl::MutexLock lock(self->mutex_);
     self->entries_.emplace(ws, Entry{.kind = Entry::Kind::kWebSocket,

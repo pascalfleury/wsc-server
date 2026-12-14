@@ -52,7 +52,7 @@ std::string EscapeLabel(std::string_view label) {
 
 std::wstring LocalHostName() {
   std::array<wchar_t, 256> host{};
-  DWORD size = host.size();
+  auto size = static_cast<DWORD>(host.size());
   if (GetComputerNameExW(ComputerNameDnsHostname, host.data(), &size) == 0) {
     return L"wsc-server.local";
   }
@@ -78,7 +78,7 @@ VOID WINAPI OnRegistered(DWORD status, PVOID context,
     LOG(WARNING) << "DNS-SD registration of " << service->type
                  << " failed: error " << status;
   }
-  const absl::MutexLock lock(&service->mutex);
+  const absl::MutexLock lock(service->mutex);
   ++service->callbacks;
 }
 
@@ -88,7 +88,7 @@ void Deregister(std::unique_ptr<Service> service) {
   const DWORD status = DnsServiceDeRegister(&service->request, nullptr);
   bool done = status != DNS_REQUEST_PENDING;
   if (!done) {
-    const absl::MutexLock lock(&service->mutex);
+    const absl::MutexLock lock(service->mutex);
     done = service->mutex.AwaitWithTimeout(
         absl::Condition(
             +[](Service* s) ABSL_EXCLUSIVE_LOCKS_REQUIRED(s->mutex) {
