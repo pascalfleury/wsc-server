@@ -263,3 +263,10 @@ The server exposes =cfg= (settings, persisted), =state= (runtime, writable) and 
 :STATUS: confirmed
 :END:
 Components are not reconfigured while they run. =POST /api/v1/restart= tears down everything built from the settings and builds it again from the current =cfg=, in the same process: the server ID, the config store and the change stream stay, and the JSON API restarts only when its own settings changed, which the API says beforehand. A client edits several values, then applies them in one step. WSC clients reconnect, and the lighting shows a short change: no levels, sequence numbers or streams carry across, which keeps that state out of the components; a hand-over can be added later if a blip must not show. Settings that fail to start fall back to the last ones that worked. Design: CONFIG.org.
+
+* D-41 Packages: deb, rpm, a macOS .pkg and MSI
+:PROPERTIES:
+:DATE: 2026-12-14
+:STATUS: confirmed
+:END:
+The server is a headless system service, so each package installs it as one. deb and rpm cover the Linux distributions, a =.pkg= installer places the executable and the LaunchDaemon on macOS, and an MSI installs the Windows service. Flatpak and AppImage are left out: Flatpak sandboxes desktop applications and cannot install a system service, and an AppImage is a single portable file that nothing installs as a service. A DMG is left out too: it holds an application to drag into Applications, not a daemon. The packages take their metadata and icons from =assets/= (=scripts/update_assets.sh=). Choices confirmed by the user on 2026-12-14.

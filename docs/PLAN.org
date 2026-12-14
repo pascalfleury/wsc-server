@@ -138,4 +138,4 @@ Each step ends green before the next one starts.
 * TODO Phase 13 — Hardening
 - [ ] Load test: many universes at 44 Hz (N-03)
 - [ ] API authentication (F-72)
-- [ ] Packaging per OS
+- [ ] Packaging per OS (D-41): deb and rpm, a macOS =.pkg=, MSI, built with CPack from the =WSC_*= metadata (=assets/=)
