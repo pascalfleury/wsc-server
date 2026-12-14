@@ -11,6 +11,14 @@
       }
     },
     {
+      "name": "release",
+      "displayName": "Release build for packages (scripts/build.sh)",
+      "inherits": "dev",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
       "name": "asan",
       "displayName": "Clang with ASan + UBSan",
       "inherits": "dev",
@@ -48,6 +56,11 @@
       "configurePreset": "dev"
     },
     {
+      "name": "release",
+      "configurePreset": "release",
+      "configuration": "Release"
+    },
+    {
       "name": "asan",
       "configurePreset": "asan"
     },
@@ -64,6 +77,14 @@
     {
       "name": "dev",
       "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "configuration": "Release",
       "output": {
         "outputOnFailure": true
       }

@@ -50,3 +50,5 @@ add_subdirectory(tools/wsc_send)
 if(WSC_FUZZ)
   add_subdirectory(fuzz)
 endif()
+
+include(cmake/Packaging.cmake)

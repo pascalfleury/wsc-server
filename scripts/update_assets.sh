@@ -1,7 +1,8 @@
 #!/bin/sh
 # Copies the project's metadata from assets/metadata.json to the files that
 # carry it:
-#   cmake/Metadata.cmake  WSC_* variables: project() and packaging read them
+#   cmake/Metadata.cmake  WSC_* variables: project() and cmake/Packaging.cmake
+#                         read them
 #   vcpkg.json            description, homepage, license, maintainers
 #
 #   scripts/update_assets.sh [--check]
@@ -30,7 +31,7 @@ check = sys.argv[2] == "--check"
 meta = json.loads((root / "assets/metadata.json").read_text())
 
 fields = ["name", "display_name", "summary", "description", "homepage",
-          "license", "author", "email", "app_id", "icon"]
+          "license", "author", "email", "app_id", "icon", "msi_upgrade_code"]
 unknown = set(meta) - set(fields)
 errors = [f"unknown field: {key}" for key in sorted(unknown)]
 value = {key: str(meta.get(key, "")).strip() for key in fields}
@@ -44,6 +45,10 @@ if value["email"] and not re.fullmatch(r"[^@\s<>]+@[^@\s<>]+", value["email"]):
 if value["app_id"] and not re.fullmatch(
         r"[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*){2,}", value["app_id"]):
     errors.append("app_id: reverse DNS, e.g. org.example.WscServer")
+if not re.fullmatch(r"[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}",
+                    value["msi_upgrade_code"]):
+    errors.append("msi_upgrade_code: an upper-case GUID; set once, never "
+                  "changed, or a new MSI cannot replace an old one")
 if errors:
     sys.exit("assets/metadata.json: " + "; ".join(errors))
 for key in fields:
