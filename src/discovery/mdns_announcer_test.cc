@@ -165,6 +165,9 @@ TEST(MdnsAnnouncerOnTheOsTest, ClientsResolveTheServerAndEachUpdate) {
       Optional(Field(&Resolved::txt, HasSubstr("name=" + announcement.name))));
 }
 
+#ifdef __linux__
+// Avahi refuses a name another program on this host has, and the announcer
+// numbers it. mDNSResponder (macOS) renames by itself, after its probing.
 TEST(MdnsAnnouncerOnTheOsTest, ASecondServerOfTheSameNameGetsANumber) {
   const Announcement first = {.name = absl::StrCat("wsc-twin-", getpid()),
                               .id = "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
@@ -181,13 +184,16 @@ TEST(MdnsAnnouncerOnTheOsTest, ASecondServerOfTheSameNameGetsANumber) {
   ASSERT_TRUE(one.ok()) << one.status();
   Announcement second = first;
   second.port = 47122;
+  second.api_port = 47123;
   const absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> two =
       MdnsAnnouncer::Create(second);
   ASSERT_TRUE(two.ok()) << two.status();
 
   EXPECT_TRUE(ResolvesOnPort(first.name, kWscServiceType, 47120));
   EXPECT_TRUE(ResolvesOnPort(first.name + " (2)", kWscServiceType, 47122));
+  EXPECT_TRUE(ResolvesOnPort(first.name + " (2)", kApiServiceType, 47123));
 }
+#endif  // __linux__
 #endif
 
 }  // namespace
