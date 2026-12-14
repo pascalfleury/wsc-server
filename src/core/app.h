@@ -1,6 +1,7 @@
 #ifndef WSC_SERVER_SRC_CORE_APP_H_
 #define WSC_SERVER_SRC_CORE_APP_H_
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <stop_token>
@@ -16,6 +17,7 @@
 #include "src/core/info.h"
 #include "src/core/settings.h"
 #include "src/core/uuid.h"
+#include "src/discovery/mdns_announcer.h"
 #include "src/metrics/metrics.h"
 
 namespace wsc_server {
@@ -68,6 +70,9 @@ class App {
   absl::StatusOr<Outcome> RunGeneration();
   // Starts the JSON API, or starts it again when its options changed.
   absl::Status EnsureApi(const ApiServer::Options& options);
+  // Announces the running endpoints with `port` the WebSocket port, starting
+  // the announcer when the API has none.
+  void Announce(uint16_t port) ABSL_LOCKS_EXCLUDED(announce_mutex_);
   Outcome WaitForStopOrRestart() ABSL_LOCKS_EXCLUDED(mutex_);
 
   Uuid server_id_;
@@ -83,6 +88,10 @@ class App {
   std::unique_ptr<ApiServer> api_;
   ApiServer::Options api_options_;  // what api_ runs with
   bool fallback_ = false;  // RunGeneration runs the last settings that worked
+  // What is announced over mDNS (F-60), for as long as the API runs.
+  absl::Mutex announce_mutex_;
+  Announcement announcement_ ABSL_GUARDED_BY(announce_mutex_);
+  std::unique_ptr<MdnsAnnouncer> announcer_ ABSL_GUARDED_BY(announce_mutex_);
 
   absl::Mutex mutex_;
   bool stopped_ ABSL_GUARDED_BY(mutex_) = false;

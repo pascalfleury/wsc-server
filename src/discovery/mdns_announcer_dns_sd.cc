@@ -1,15 +1,15 @@
-// MdnsAnnouncer on dns_sd.h: mDNSResponder on macOS, Avahi's compatibility
-// library on Linux (D-10).
+// MdnsRegistration on dns_sd.h: mDNSResponder on macOS, Avahi's
+// compatibility library on Linux (D-10).
 #include <arpa/inet.h>
 #include <dns_sd.h>
 #include <poll.h>
 
 #include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <utility>
 
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -17,6 +17,7 @@
 #include "absl/strings/str_cat.h"
 #include "libwsc_server/asio.h"
 #include "src/discovery/mdns_announcer.h"
+#include "src/platform/net_interfaces.h"
 
 namespace wsc_server {
 namespace {
@@ -40,120 +41,96 @@ void DNSSD_API OnRegistered(DNSServiceRef /*ref*/, DNSServiceFlags /*flags*/,
 
 }  // namespace
 
-// The registrations live on the strand: the descriptors' handlers and
-// Rename() never run at once.
-struct MdnsAnnouncer::State {
+struct MdnsRegistration {
   struct Service {
-    std::string_view type;
-    uint16_t port = 0;
     DNSServiceRef ref = nullptr;
     std::unique_ptr<asio::posix::stream_descriptor> socket;
   };
 
-  State(const asio::any_io_executor& executor, Announcement announcement)
-      : strand(asio::make_strand(executor)),
-        announcement(std::move(announcement)),
-        services{{{.type = kWscServiceType,
-                   .port = this->announcement.port,
-                   .ref = nullptr,
-                   .socket = nullptr},
-                  {.type = kApiServiceType,
-                   .port = this->announcement.api_port,
-                   .ref = nullptr,
-                   .socket = nullptr}}} {}
-  ~State() { Unregister(); }
-  State(const State&) = delete;
-  State& operator=(const State&) = delete;
-
-  absl::Status Register() {
-    const std::string name = InstanceName(announcement.name);
-    const std::string txt = EncodeTxt(Txt(announcement));
-    for (Service& service : services) {
-      const std::string type(service.type);
-      const DNSServiceErrorType error = DNSServiceRegister(
-          &service.ref, 0, kDNSServiceInterfaceIndexAny, name.c_str(),
-          type.c_str(), nullptr, nullptr, htons(service.port),
-          static_cast<uint16_t>(txt.size()), txt.data(), &OnRegistered,
-          nullptr);
-      if (error != kDNSServiceErr_NoError) {
-        service.ref = nullptr;
-        Unregister();
-        return absl::UnavailableError(
-            absl::StrCat("DNS-SD does not register ", type, ": error ", error));
-      }
-      service.socket = std::make_unique<asio::posix::stream_descriptor>(
-          strand, DNSServiceRefSockFD(service.ref));
-      Wait(service);
-    }
-    return absl::OkStatus();
-  }
-
-  // Hands the service's replies to the registration callback.
-  void Wait(Service& service) {
-    service.socket->async_wait(
-        asio::posix::stream_descriptor::wait_read,
-        [this, &service, ref = service.ref](const std::error_code& error) {
-          // A reply queued before Rename() replaced the registration
-          // belongs to the old one.
-          if (error || service.ref != ref) return;
-          // Readiness may be spurious (select(2), BUGS), and Avahi's
-          // DNSServiceProcessResult then blocks in its read while holding
-          // the lock its own thread needs: a deadlock. Wait again instead.
-          pollfd ready = {
-              .fd = DNSServiceRefSockFD(ref), .events = POLLIN, .revents = 0};
-          if (poll(&ready, 1, 0) != 1) {
-            Wait(service);
-            return;
-          }
-          const DNSServiceErrorType result = DNSServiceProcessResult(ref);
-          if (result != kDNSServiceErr_NoError) {
-            LOG(WARNING) << "DNS-SD stopped answering for " << service.type
-                         << ": error " << result;
-            return;
-          }
-          Wait(service);
-        });
-  }
-
-  void Unregister() {
+  MdnsRegistration() = default;
+  ~MdnsRegistration() {
     for (Service& service : services) {
       if (service.ref == nullptr) continue;
       // The registration owns the socket and closes it.
       if (service.socket != nullptr) (void)service.socket->release();
       service.socket.reset();
       DNSServiceRefDeallocate(service.ref);
-      service.ref = nullptr;
     }
   }
+  MdnsRegistration(const MdnsRegistration&) = delete;
+  MdnsRegistration& operator=(const MdnsRegistration&) = delete;
 
-  asio::strand<asio::any_io_executor> strand;
-  Announcement announcement;
+  // Hands the service's replies to OnRegistered.
+  void Wait(Service& service) {
+    service.socket->async_wait(
+        asio::posix::stream_descriptor::wait_read,
+        [this, &service,
+         token = std::weak_ptr<int>(alive)](const std::error_code& error) {
+          // The registration may have ended after the reply was queued; it
+          // ends only on this thread, so it lives on once checked here.
+          if (error || token.expired()) return;
+          // Readiness may be spurious (select(2), BUGS), and Avahi's
+          // DNSServiceProcessResult then blocks in its read while holding
+          // the lock its own thread needs: a deadlock. Wait again instead.
+          pollfd ready = {.fd = DNSServiceRefSockFD(service.ref),
+                          .events = POLLIN,
+                          .revents = 0};
+          if (poll(&ready, 1, 0) != 1) {
+            Wait(service);
+            return;
+          }
+          const DNSServiceErrorType result =
+              DNSServiceProcessResult(service.ref);
+          if (result != kDNSServiceErr_NoError) {
+            LOG(WARNING) << "DNS-SD stopped answering: error " << result;
+            return;
+          }
+          Wait(service);
+        });
+  }
+
   std::array<Service, 2> services;
+  std::shared_ptr<int> alive = std::make_shared<int>(0);  // see Wait()
 };
 
-absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> MdnsAnnouncer::Create(
-    const asio::any_io_executor& executor, Announcement announcement) {
-  auto state = std::make_unique<State>(executor, std::move(announcement));
-  if (absl::Status registered = state->Register(); !registered.ok()) {
-    return registered;
-  }
-  return std::unique_ptr<MdnsAnnouncer>(new MdnsAnnouncer(std::move(state)));
+void MdnsRegistrationDeleter::operator()(MdnsRegistration* registration) const {
+  delete registration;  // NOLINT(cppcoreguidelines-owning-memory)
 }
 
-MdnsAnnouncer::MdnsAnnouncer(std::unique_ptr<State> state)
-    : state_(std::move(state)) {}
-
-MdnsAnnouncer::~MdnsAnnouncer() = default;
-
-void MdnsAnnouncer::Rename(std::string name) {
-  asio::post(state_->strand, [state = state_.get(), name = std::move(name)] {
-    if (name == state->announcement.name) return;
-    state->Unregister();
-    state->announcement.name = name;
-    if (absl::Status registered = state->Register(); !registered.ok()) {
-      LOG(WARNING) << "Not announced as \"" << name << "\": " << registered;
+absl::StatusOr<MdnsRegistrationPtr> RegisterMdns(
+    const asio::any_io_executor& executor, const Announcement& announcement) {
+  uint32_t interface = kDNSServiceInterfaceIndexAny;
+  if (!announcement.address.empty()) {
+    const absl::StatusOr<uint32_t> index =
+        InterfaceIndexOf(announcement.address);
+    if (!index.ok()) return index.status();
+    if (*index != 0) interface = *index;
+  }
+  const std::string name = InstanceName(announcement.name);
+  const std::string txt = EncodeTxt(Txt(announcement));
+  MdnsRegistrationPtr registration(new MdnsRegistration);
+  const std::array<std::pair<std::string_view, uint16_t>, 2> types = {
+      {{kWscServiceType, announcement.port},
+       {kApiServiceType, announcement.api_port}}};
+  for (size_t i = 0; i < types.size(); ++i) {
+    const std::string type(types[i].first);
+    MdnsRegistration::Service& service = registration->services[i];
+    const DNSServiceErrorType error = DNSServiceRegister(
+        &service.ref, 0, interface, name.c_str(), type.c_str(), nullptr,
+        nullptr, htons(types[i].second), static_cast<uint16_t>(txt.size()),
+        txt.data(), &OnRegistered, nullptr);
+    if (error != kDNSServiceErr_NoError) {
+      service.ref = nullptr;
+      return absl::UnavailableError(
+          absl::StrCat("DNS-SD does not register ", type, ": error ", error));
     }
-  });
+    service.socket = std::make_unique<asio::posix::stream_descriptor>(
+        executor, DNSServiceRefSockFD(service.ref));
+  }
+  for (MdnsRegistration::Service& service : registration->services) {
+    registration->Wait(service);
+  }
+  return registration;
 }
 
 }  // namespace wsc_server

@@ -18,6 +18,6 @@ endif()
 wsc_target_defaults(wsc_discovery)
 target_link_libraries(wsc_discovery PUBLIC wsc_asio absl::status
   absl::statusor
-  PRIVATE absl::log absl::strings absl::synchronization absl::time)
+  PRIVATE wsc_platform absl::log absl::strings absl::synchronization absl::time)
 
 wsc_add_test(mdns_announcer_test wsc_discovery absl::synchronization)

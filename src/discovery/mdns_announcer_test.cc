@@ -14,13 +14,11 @@
 #include <unistd.h>
 
 #include <optional>
-#include <thread>
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
-#include "libwsc_server/asio.h"
 #endif
 
 namespace wsc_server {
@@ -48,7 +46,8 @@ TEST(MdnsAnnouncerTest, TxtHoldsTheServerKeys) {
            .version = "1.1.0",
            .outputs = {"artnet", "dmx512", "sacn"},
            .port = 8080,
-           .api_port = 8081}),
+           .api_port = 8081,
+           .address = ""}),
       ElementsAre(Pair("id", "6ba7b810-9dad-11d1-80b4-00c04fd430c8"),
                   Pair("name", "Stage Left"), Pair("ver", "1.1.0"),
                   Pair("outputs", "artnet,dmx512,sacn"), Pair("api", "8081")));
@@ -60,7 +59,8 @@ TEST(MdnsAnnouncerTest, TxtEntriesFit255Bytes) {
                               .version = "",
                               .outputs = {},
                               .port = 0,
-                              .api_port = 0});
+                              .api_port = 0,
+                              .address = ""});
   EXPECT_EQ(txt[1].second, std::string(250, 'n'));  // "name=" + 250
 }
 
@@ -112,53 +112,50 @@ std::optional<Resolved> Resolve(const std::string& name,
   return resolved;
 }
 
-class MdnsAnnouncerOnTheOsTest : public ::testing::Test {
- protected:
-  void SetUp() override {
-    thread_ = std::jthread([this] { io_.run(); });
+// Resolves `name` until it answers on `port`: the announcer registers again
+// on its own thread.
+bool ResolvesOnPort(const std::string& name, std::string_view type,
+                    uint16_t port) {
+  const absl::Time deadline = absl::Now() + absl::Seconds(10);
+  while (absl::Now() < deadline) {
+    const std::optional<Resolved> resolved = Resolve(name, type);
+    if (resolved.has_value() && resolved->port == port) return true;
   }
-  void TearDown() override {
-    work_.reset();
-    io_.stop();
-    thread_ = {};  // joins
-  }
+  return false;
+}
 
-  asio::io_context io_;
-  std::optional<asio::executor_work_guard<asio::io_context::executor_type>>
-      work_{asio::make_work_guard(io_)};
-  std::jthread thread_;
-};
-
-TEST_F(MdnsAnnouncerOnTheOsTest, ClientsResolveTheServerAndItsNewName) {
-  const std::string name = absl::StrCat("wsc-test-", getpid());
+TEST(MdnsAnnouncerOnTheOsTest, ClientsResolveTheServerAndEachUpdate) {
+  Announcement announcement = {.name = absl::StrCat("wsc-test-", getpid()),
+                               .id = "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+                               .version = "1.1.0",
+                               .outputs = {"sacn"},
+                               .port = 47110,
+                               .api_port = 47111,
+                               .address = ""};
   absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> announcer =
-      MdnsAnnouncer::Create(io_.get_executor(),
-                            {.name = name,
-                             .id = "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
-                             .version = "1.1.0",
-                             .outputs = {"sacn"},
-                             .port = 47110,
-                             .api_port = 47111});
+      MdnsAnnouncer::Create(announcement);
   if (absl::IsUnavailable(announcer.status())) {
     GTEST_SKIP() << "no DNS-SD service: " << announcer.status();
   }
   ASSERT_TRUE(announcer.ok()) << announcer.status();
 
   EXPECT_THAT(
-      Resolve(name, kWscServiceType),
+      Resolve(announcement.name, kWscServiceType),
       Optional(AllOf(Field(&Resolved::port, 47110),
                      Field(&Resolved::txt, HasSubstr("\x0coutputs=sacn")))));
-  EXPECT_THAT(Resolve(name, kApiServiceType),
-              Optional(Field(&Resolved::port, 47111)));
+  EXPECT_TRUE(ResolvesOnPort(announcement.name, kApiServiceType, 47111));
 
-  const std::string renamed = name + " renamed";
-  (*announcer)->Rename(renamed);
-  EXPECT_THAT(Resolve(renamed, kWscServiceType),
-              Optional(Field(&Resolved::txt, HasSubstr("name=" + renamed))));
-
-  // Destroyed while no thread runs the executor.
-  TearDown();
-  announcer->reset();
+  // A new name, new ports, and only the loopback interface.
+  announcement.name += " renamed";
+  announcement.port = 47112;
+  announcement.api_port = 47113;
+  announcement.address = "127.0.0.1";
+  (*announcer)->Update(announcement);
+  EXPECT_TRUE(ResolvesOnPort(announcement.name, kWscServiceType, 47112));
+  EXPECT_TRUE(ResolvesOnPort(announcement.name, kApiServiceType, 47113));
+  EXPECT_THAT(
+      Resolve(announcement.name, kWscServiceType),
+      Optional(Field(&Resolved::txt, HasSubstr("name=" + announcement.name))));
 }
 #endif
 

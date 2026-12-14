@@ -1,13 +1,17 @@
 #include "src/discovery/mdns_announcer.h"
 
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "absl/log/log.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "libwsc_server/asio.h"
 
 namespace wsc_server {
 namespace {
@@ -52,6 +56,45 @@ std::string EncodeTxt(
     record += entry;
   }
   return record;
+}
+
+absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> MdnsAnnouncer::Create(
+    Announcement announcement) {
+  std::unique_ptr<MdnsAnnouncer> announcer(
+      new MdnsAnnouncer(std::move(announcement)));
+  absl::StatusOr<MdnsRegistrationPtr> registration =
+      RegisterMdns(announcer->io_.get_executor(), announcer->announcement_);
+  if (!registration.ok()) return registration.status();
+  announcer->registration_ = *std::move(registration);
+  announcer->thread_ = std::jthread([io = &announcer->io_] { io->run(); });
+  return announcer;
+}
+
+MdnsAnnouncer::MdnsAnnouncer(Announcement announcement)
+    : work_(asio::make_work_guard(io_)),
+      announcement_(std::move(announcement)) {}
+
+MdnsAnnouncer::~MdnsAnnouncer() {
+  work_.reset();
+  io_.stop();
+  thread_ = {};  // joins
+  registration_.reset();
+}
+
+void MdnsAnnouncer::Update(Announcement announcement) {
+  asio::post(io_, [this, announcement = std::move(announcement)] {
+    if (announcement == announcement_ && registration_ != nullptr) return;
+    registration_.reset();
+    announcement_ = announcement;
+    absl::StatusOr<MdnsRegistrationPtr> registration =
+        RegisterMdns(io_.get_executor(), announcement_);
+    if (!registration.ok()) {
+      LOG(WARNING) << "Not announced as \"" << announcement_.name
+                   << "\": " << registration.status();
+      return;
+    }
+    registration_ = *std::move(registration);
+  });
 }
 
 }  // namespace wsc_server

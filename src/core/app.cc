@@ -132,6 +132,25 @@ config::Json App::RequestRestart() {
   return {{"generation", status_.generation() + 1}, {"api_restart", api}};
 }
 
+void App::Announce(uint16_t port) {
+  const absl::MutexLock lock(announce_mutex_);
+  announcement_.port = port;
+  announcement_.api_port = api_->port();
+  announcement_.address = settings_.bind_address;
+  if (announcer_ != nullptr) {
+    announcer_->Update(announcement_);
+    return;
+  }
+  absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> announcer =
+      MdnsAnnouncer::Create(announcement_);
+  if (!announcer.ok()) {
+    LOG(WARNING) << "Not announced over mDNS, clients need the address: "
+                 << announcer.status();
+    return;
+  }
+  announcer_ = *std::move(announcer);
+}
+
 App::Outcome App::WaitForStopOrRestart() {
   const absl::MutexLock lock(mutex_);
   mutex_.Await(absl::Condition(
@@ -150,6 +169,10 @@ absl::Status App::EnsureApi(const ApiServer::Options& options) {
       options.max_event_streams == api_options_.max_event_streams) {
     return absl::OkStatus();
   }
+  {
+    const absl::MutexLock lock(announce_mutex_);
+    announcer_.reset();  // lives as long as the API
+  }
   api_.reset();  // its clients reconnect
   absl::StatusOr<std::unique_ptr<ApiServer>> api = ApiServer::Start(
       options, {.cfg = *store_, .state = state_, .info = info_});
@@ -166,6 +189,31 @@ absl::Status App::Run(std::stop_token stop) {
   });
   RETURN_IF_ERROR(
       RegisterProcessInfo(info_, server_id_, *store_, status_, metrics_));
+  {
+    // Read before the lock: the store's listeners take it under the store's.
+    std::string name = store_->Get("/server/name").value().get<std::string>();
+    const absl::MutexLock lock(announce_mutex_);
+    announcement_ = {.name = std::move(name),
+                     .id = server_id_.ToString(),
+                     .version = absl::StrJoin(wsc::kVersion, "."),
+                     .outputs = {"artnet", "dmx512", "sacn"},
+                     .port = 0,
+                     .api_port = 0,
+                     .address = ""};
+  }
+  // A name change announces the new name right away (D-29); the ports and
+  // the address change with a generation.
+  const int renames =
+      store_->OnChange([this](const config::ConfigStore::Change& change) {
+        const auto name = change.patch.find("name");
+        if (change.path != "/server" || name == change.patch.end() ||
+            !name->is_string()) {
+          return;
+        }
+        const absl::MutexLock lock(announce_mutex_);
+        announcement_.name = name->get<std::string>();
+        if (announcer_ != nullptr) announcer_->Update(announcement_);
+      });
 
   // Starts a generation from `cfg`, an effective cfg tree.
   const auto run_from = [this](config::Json cfg) -> absl::StatusOr<Outcome> {
@@ -197,6 +245,11 @@ absl::Status App::Run(std::stop_token stop) {
     last_good = cfg_;
     if (*outcome == Outcome::kStop) break;
     LOG(INFO) << "restarting";
+  }
+  store_->RemoveOnChange(renames);
+  {
+    const absl::MutexLock lock(announce_mutex_);
+    announcer_.reset();
   }
   api_.reset();
   WsServer::ShutdownLibrary();
@@ -361,6 +414,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     stop_threads();
     return started;
   }
+  Announce((*ws)->port());
 
   store_->SetRunning(cfg_);
   status_.Started(status_.generation() + 1, (*ws)->port(), api_->port(),
@@ -370,33 +424,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
             << server_id_.ToString() << " generation " << status_.generation()
             << " running, WebSocket on port " << (*ws)->port()
             << " /ws, JSON API on port " << api_->port() << " /api/v1";
-  const std::string name =
-      store_->Get("/server/name").value().get<std::string>();
-  absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> announcer =
-      MdnsAnnouncer::Create(io.get_executor(),
-                            {.name = name,
-                             .id = server_id_.ToString(),
-                             .version = absl::StrJoin(wsc::kVersion, "."),
-                             .outputs = {"artnet", "dmx512", "sacn"},
-                             .port = (*ws)->port(),
-                             .api_port = api_->port()});
-  int renames = -1;
-  if (announcer.ok()) {
-    // A name change re-registers right away (D-29).
-    renames = store_->OnChange(
-        [&announcer](const config::ConfigStore::Change& change) {
-          const auto renamed = change.patch.find("name");
-          if (change.path == "/server" && renamed != change.patch.end() &&
-              renamed->is_string()) {
-            (*announcer)->Rename(renamed->get<std::string>());
-          }
-        });
-  } else {
-    LOG(WARNING) << "Not announced over mDNS, clients need the address: "
-                 << announcer.status();
-  }
   const Outcome outcome = WaitForStopOrRestart();
-  if (renames >= 0) store_->RemoveOnChange(renames);
   remove_info();
   ws->reset();  // closes the connections first
   stop_threads();
