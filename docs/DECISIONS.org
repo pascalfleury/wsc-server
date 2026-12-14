@@ -57,11 +57,12 @@ Back/front =shared_ptr= slots per stream on the adapter strand (no locks, no =at
 :END:
 Standalone Asio, thread pool, one strand per session and per adapter.
 
-* D-10 mDNS via OS services, mjansson/mdns as fallback
+* D-10 mDNS through the OS's DNS-SD service, with no built-in responder
 :PROPERTIES:
-:DATE: 2026-11-11
+:DATE: 2026-12-14
+:STATUS: confirmed
 :END:
-Avahi / dns_sd / Windows DNS-SD coexist correctly with other responders on port 5353; portable responder only as fallback.
+The OS's responder owns port 5353 and coexists with the other programs that announce on it. Two backends cover it: =dns_sd.h= on Linux (Avahi's compatibility library) and macOS (mDNSResponder), and =windns.h= on Windows 10 and later. No maintained C++ library abstracts these, and a portable responder (mjansson/mdns) only builds packets: probing, answers and conflicts would be ours to write, for machines that have no responder. Without the OS service the server runs unannounced, and clients connect by address. Choices confirmed by the user on 2026-12-14.
 
 * D-11 Config API on cpp-httplib, JSON via nlohmann (no-exception mode)
 :PROPERTIES:

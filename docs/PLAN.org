@@ -103,8 +103,7 @@ Each step ends green before the next one starts.
 - [X] Service wrappers: systemd, Windows SCM, launchd; install/uninstall
 
 * TODO Phase 8 — Discovery (F-60, F-61)
-- [ ] MdnsAnnouncer with Avahi, dns_sd, Windows DNS-SD
-- [ ] mjansson/mdns fallback
+- [X] MdnsAnnouncer on dns_sd.h (Linux through Avahi, macOS) and Windows DNS-SD; no built-in responder (D-10)
 - [ ] MdnsBrowser (needed by downstream discovery)
 
 * TODO Phase 9 — OSC & MIDI out (F-50)

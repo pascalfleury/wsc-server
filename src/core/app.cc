@@ -16,8 +16,10 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/time/time.h"
 #include "libwsc/status_macros.h"
+#include "libwsc/wsc_constants.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
 #include "libwsc_server/ws_server.h"
@@ -26,6 +28,7 @@
 #include "src/core/identity.h"
 #include "src/core/info.h"
 #include "src/core/version.h"
+#include "src/discovery/mdns_announcer.h"
 #include "src/e131/e131.h"
 #include "src/memory/frame_pool.h"
 #include "src/outputs/artnet/artnet_adapter.h"
@@ -367,7 +370,33 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
             << server_id_.ToString() << " generation " << status_.generation()
             << " running, WebSocket on port " << (*ws)->port()
             << " /ws, JSON API on port " << api_->port() << " /api/v1";
+  const std::string name =
+      store_->Get("/server/name").value().get<std::string>();
+  absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> announcer =
+      MdnsAnnouncer::Create(io.get_executor(),
+                            {.name = name,
+                             .id = server_id_.ToString(),
+                             .version = absl::StrJoin(wsc::kVersion, "."),
+                             .outputs = {"artnet", "dmx512", "sacn"},
+                             .port = (*ws)->port(),
+                             .api_port = api_->port()});
+  int renames = -1;
+  if (announcer.ok()) {
+    // A name change re-registers right away (D-29).
+    renames = store_->OnChange(
+        [&announcer](const config::ConfigStore::Change& change) {
+          const auto renamed = change.patch.find("name");
+          if (change.path == "/server" && renamed != change.patch.end() &&
+              renamed->is_string()) {
+            (*announcer)->Rename(renamed->get<std::string>());
+          }
+        });
+  } else {
+    LOG(WARNING) << "Not announced over mDNS, clients need the address: "
+                 << announcer.status();
+  }
   const Outcome outcome = WaitForStopOrRestart();
+  if (renames >= 0) store_->RemoveOnChange(renames);
   remove_info();
   ws->reset();  // closes the connections first
   stop_threads();

@@ -1,0 +1,23 @@
+# DNS-SD announcement through the OS's service (D-10): dns_sd.h on Linux
+# (Avahi's compatibility library) and macOS, windns.h on Windows.
+add_library(wsc_discovery mdns_announcer.cc mdns_announcer.h)
+if(WIN32)
+  target_sources(wsc_discovery PRIVATE mdns_announcer_windows.cc)
+  target_link_libraries(wsc_discovery PRIVATE dnsapi)
+else()
+  target_sources(wsc_discovery PRIVATE mdns_announcer_dns_sd.cc)
+  # macOS has dns_sd.h in the SDK and the functions in libSystem.
+  find_path(WSC_DNS_SD_INCLUDE dns_sd.h PATH_SUFFIXES avahi-compat-libdns_sd
+    REQUIRED)
+  target_include_directories(wsc_discovery SYSTEM PUBLIC ${WSC_DNS_SD_INCLUDE})
+  if(NOT APPLE)
+    find_library(WSC_DNS_SD_LIBRARY dns_sd REQUIRED)
+    target_link_libraries(wsc_discovery PUBLIC ${WSC_DNS_SD_LIBRARY})
+  endif()
+endif()
+wsc_target_defaults(wsc_discovery)
+target_link_libraries(wsc_discovery PUBLIC wsc_asio absl::status
+  absl::statusor
+  PRIVATE absl::log absl::strings absl::synchronization absl::time)
+
+wsc_add_test(mdns_announcer_test wsc_discovery absl::synchronization)

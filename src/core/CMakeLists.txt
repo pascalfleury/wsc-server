@@ -26,7 +26,7 @@ wsc_target_defaults(wsc_app)
 target_link_libraries(wsc_app PUBLIC wsc_api wsc_config wsc_core wsc_outputs
   wsc_sessions wsc_shaping wsc_translators wsc_usb_dmx absl::status
   absl::statusor absl::synchronization
-  PRIVATE wsc_artnet wsc_asio wsc_codec wsc_e131 wsc_memory wsc_platform
+  PRIVATE wsc_artnet wsc_asio wsc_codec wsc_discovery wsc_e131 wsc_memory wsc_platform
   wsc_routing wsc_usb_dmx_backend wsc_version
   absl::log absl::memory absl::random_random absl::strings
   absl::synchronization absl::time)

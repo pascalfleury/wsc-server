@@ -17,3 +17,9 @@ race:^usrsctp_
 # still being called on its poll thread (synchronized_stored_callback's flag).
 race:rtc::synchronized_stored_callback
 race:rtc::impl::Channel::resetCallbacks
+
+# libdbus (under Avahi's client library, which the mDNS announcer's dns_sd.h
+# uses on Linux) takes its connection and global locks in different orders
+# when a connection opens and when it closes (lock-order inversion inside
+# libdbus, no project locks involved). Reported against dbus 1.14.10.
+deadlock:libdbus-1.so

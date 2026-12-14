@@ -81,7 +81,7 @@ A bridge to help existing consoles and installations move to WSC: they can drive
 
 * Discovery
 - F-60 :: Announce the server via mDNS/DNS-SD under its display name (F-03) as instance name, with the server ID, display name, protocol version, API port and enabled outputs in TXT records.
-- F-61 :: Use the OS mDNS service (Avahi, Bonjour, Windows DNS-SD); fall back to a built-in responder when unavailable.
+- F-61 :: Use the OS mDNS service (Avahi, Bonjour, Windows DNS-SD). When it is unavailable the server runs unannounced and says so in its log.
 
 * Configuration API
 - F-70 :: REST/JSON API: server info, adapters and streams, rate policies, network interfaces, E1.31 mapping, feedback routing (source -> sessions), sessions status, metrics.
