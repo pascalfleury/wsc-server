@@ -91,7 +91,7 @@ class Dmx512AdapterTest : public testing::Test {
   UniverseStreamConfig config_{.limits = {},
                                .merge = {},
                                .loss_action = LossAction::kRelease,
-                               .safe_value = {}};
+                               .ranges = {}};
   Metrics metrics_;
   Dmx512Adapter adapter_{io_.get_executor(), clock_, directory_, config_,
                          metrics_};

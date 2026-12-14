@@ -61,7 +61,8 @@ class SacnReceiver {
     absl::flat_hash_map<Uuid, Source> sources;
     UniverseMerge merge{{.arbitration = Arbitration::kPriorityHtp,
                          .max_sources = kMaxSourcesPerUniverse,
-                         .partial_dmx = true}};
+                         .partial_dmx = true,
+                         .ranges = {}}};
     uint16_t held_for = 0;  // sync address the latest data waits for; 0: none
   };
   struct SyncState {

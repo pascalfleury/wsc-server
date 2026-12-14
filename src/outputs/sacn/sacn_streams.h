@@ -31,7 +31,7 @@ struct SacnConfig {
                  .keepalive_interval = absl::Seconds(1)},
       .merge = {},
       .loss_action = LossAction::kHold,
-      .safe_value = {}};
+      .ranges = {}};
 };
 
 // The CID of an sACN output: name-based UUID of "sacn-output/<output id>" in
@@ -64,6 +64,9 @@ class SacnStreams {
   // action sends stream termination and is dropped (D-23).
   void Remove(SourceId source);
 
+  // Each stream, for its locked ranges (D-23).
+  std::vector<NamedStream> Named();
+
   // Sends every stream that is due; returns the next deadline
   // (InfiniteFuture when no stream will be due).
   absl::Time Tick(absl::Time now);
@@ -82,8 +85,9 @@ class SacnStreams {
     }
   };
   struct Stream {
-    Stream(const UniverseStreamConfig& config, StreamCounters counters)
-        : universe(config, counters) {}
+    Stream(const UniverseStreamConfig& config, uint16_t universe_id,
+           StreamCounters counters)
+        : universe(config, universe_id, counters) {}
 
     UniverseStream universe;
     UniverseFrame last_sent;  // repeated in the termination packets

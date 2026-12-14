@@ -7,6 +7,25 @@
 
 namespace wsc_server {
 
+namespace {
+
+UniverseMerge::Config MergeConfig(const UniverseStreamConfig& config,
+                                  uint16_t universe) {
+  UniverseMerge::Config merge = config.merge;
+  if (const auto it = config.ranges.find(universe); it != config.ranges.end()) {
+    merge.ranges = it->second;
+  }
+  return merge;
+}
+
+}  // namespace
+
+UniverseStream::UniverseStream(const UniverseStreamConfig& config,
+                               uint16_t universe, StreamCounters counters)
+    : loss_action_(config.loss_action),
+      merge_(MergeConfig(config, universe)),
+      slot_(config.limits, counters) {}
+
 absl::Status UniverseStream::Apply(SourceId source, uint8_t priority,
                                    uint16_t start_channel,
                                    std::span<const uint8_t> values) {
@@ -25,21 +44,21 @@ UniverseStream::Removal UniverseStream::Remove(SourceId source) {
     Publish();
     return Removal::kRemaining;
   }
-  switch (config_.loss_action) {
-    case LossAction::kHold:
-      return Removal::kRemaining;
-    case LossAction::kRelease:
-      return Removal::kReleased;
-    case LossAction::kSafeValue:
-      slot_.Update(config_.safe_value);
-      return Removal::kRemaining;
+  // A locked range keeps its loss values whatever the universe does.
+  if (loss_action_ == LossAction::kRelease && merge_.Locks().empty()) {
+    return Removal::kReleased;
+  }
+  if (UniverseFrame loss = merge_.LossFrame(last_); loss != last_) {
+    last_ = loss;
+    slot_.Update(last_);
   }
   return Removal::kRemaining;
 }
 
 void UniverseStream::Publish() {
   priority_ = merge_.priority();
-  slot_.Update(merge_.Merged());
+  last_ = merge_.Merged();
+  slot_.Update(last_);
 }
 
 }  // namespace wsc_server

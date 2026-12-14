@@ -31,7 +31,7 @@ struct ArtNetConfig {
                  .keepalive_interval = absl::Seconds(1)},
       .merge = {},
       .loss_action = LossAction::kHold,
-      .safe_value = {}};
+      .ranges = {}};
   // Broadcast an ArtSync after each round of ArtDmx, so that nodes in sync
   // mode output all universes of the round together.
   bool sync = false;
@@ -77,6 +77,9 @@ class ArtNetStreams {
   // action stops (Art-Net has no stream termination).
   void Remove(SourceId source);
 
+  // Each stream, for its locked ranges (D-23).
+  std::vector<NamedStream> Named();
+
   // Records a node's subscriptions from its ArtPollReply, received at `now`.
   void OnPollReply(const artnet::Node& node, absl::Time now);
 
@@ -120,8 +123,9 @@ class ArtNetStreams {
     absl::Time last_seen;
   };
   struct Stream {
-    Stream(const UniverseStreamConfig& config, StreamCounters counters)
-        : universe(config, counters) {}
+    Stream(const UniverseStreamConfig& config, uint16_t universe_id,
+           StreamCounters counters)
+        : universe(config, universe_id, counters) {}
 
     UniverseStream universe;
     uint8_t sequence = 0;  // of the last packet sent; 0 before the first

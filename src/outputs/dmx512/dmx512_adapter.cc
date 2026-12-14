@@ -31,13 +31,12 @@ absl::Status Invalid(std::string_view message) {
 Dmx512Adapter::Dmx512Adapter(const asio::any_io_executor& executor,
                              const Clock& clock,
                              usb_dmx::DmxPortDirectory& ports,
-                             const UniverseStreamConfig& config,
-                             Metrics& metrics)
+                             UniverseStreamConfig config, Metrics& metrics)
     : strand_(asio::make_strand(executor)),
       timer_(strand_, [this] { Tick(); }),
       clock_(clock),
       ports_(ports),
-      config_(config),
+      config_(std::move(config)),
       metrics_(metrics),
       applied_(metrics.At({"outputs", "dmx512", "applied"})),
       rejected_(metrics.At({"outputs", "dmx512", "rejected"})) {}
@@ -47,6 +46,21 @@ void Dmx512Adapter::Submit(Message message) {
     const absl::Status status = Apply(message);
     (status.ok() ? applied_ : rejected_).Add();
     Report(message, status);
+    Tick();
+  });
+}
+
+void Dmx512Adapter::WithStreams(
+    absl::AnyInvocable<void(std::span<const NamedStream>)> use) {
+  asio::post(strand_, [this, use = std::move(use)]() mutable {
+    std::vector<NamedStream> named;
+    named.reserve(streams_.size());
+    for (auto& [id, stream] : streams_) {
+      named.push_back({.where = absl::StrCat("port ", id),
+                       .universe = stream.universe_id,
+                       .stream = &stream.universe});
+    }
+    use(named);
     Tick();
   });
 }
@@ -110,9 +124,11 @@ absl::Status Dmx512Adapter::Apply(const Message& message) {
           {"outputs", "dmx512", "streams", absl::StrCat(port->id()),
            absl::StrCat(channels->universe)});
       it = streams_
-               .try_emplace(port->id(), Stream{.port = port,
-                                               .universe = UniverseStream(
-                                                   config_, counters)})
+               .try_emplace(port->id(),
+                            Stream{.port = port,
+                                   .universe_id = channels->universe,
+                                   .universe = UniverseStream(
+                                       config_, channels->universe, counters)})
                .first;
     }
     if (absl::Status status = it->second.universe.Apply(

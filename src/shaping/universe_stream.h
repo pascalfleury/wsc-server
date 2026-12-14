@@ -3,7 +3,10 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
+#include <vector>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "src/metrics/metrics.h"
@@ -16,16 +19,21 @@ namespace wsc_server {
 
 // What a stream does when its last source is gone (D-23).
 enum class LossAction : uint8_t {
-  kHold,       // keep sending the last value (lighting default)
-  kRelease,    // stop sending; sACN sends stream termination
-  kSafeValue,  // send the configured safe value, then hold it
+  kHold,     // keep sending the last value (lighting default)
+  kRelease,  // stop sending; sACN sends stream termination. Not with
+             // exclusive ranges (D-23): those hold their loss values.
 };
+
+// Channel range tables by universe (D-23).
+using RangeTables = absl::flat_hash_map<uint16_t, RangeTable>;
 
 struct UniverseStreamConfig {
   RateLimits limits;
   UniverseMerge::Config merge;
+  // kHold: each channel range applies its own loss action (D-23).
   LossAction loss_action = LossAction::kHold;
-  UniverseFrame safe_value;  // for kSafeValue
+  // Per universe, the channel range table that replaces merge.ranges.
+  RangeTables ranges;
 };
 
 // One DMX-family output stream: the merge of its sources (D-22), shaped by a
@@ -39,15 +47,23 @@ class UniverseStream {
     kReleased,    // last source gone with kRelease: stop and drop the stream
   };
 
-  explicit UniverseStream(const UniverseStreamConfig& config,
-                          StreamCounters counters = {})
-      : config_(config), merge_(config.merge), slot_(config.limits, counters) {}
+  // A stream of `universe`, which picks its range table from config.ranges.
+  UniverseStream(const UniverseStreamConfig& config, uint16_t universe,
+                 StreamCounters counters = {});
 
   // A slice from `source` at `priority`; see UniverseMerge::Apply().
   absl::Status Apply(SourceId source, uint8_t priority, uint16_t start_channel,
                      std::span<const uint8_t> values);
 
   Removal Remove(SourceId source);
+
+  // The exclusive ranges whose owner was lost; see UniverseMerge.
+  [[nodiscard]] std::vector<LockedRange> Locks() const {
+    return merge_.Locks();
+  }
+  bool Release(uint16_t first, uint16_t last) {
+    return merge_.Release(first, last);
+  }
 
   // The frame to send now, or nullptr; see StreamSlot::Poll().
   const UniverseFrame* Poll(absl::Time now) { return slot_.Poll(now); }
@@ -58,10 +74,19 @@ class UniverseStream {
  private:
   void Publish();
 
-  UniverseStreamConfig config_;
+  LossAction loss_action_;
   UniverseMerge merge_;
   StreamSlot<UniverseFrame> slot_;
+  UniverseFrame last_;  // last published
   uint8_t priority_ = 0;
+};
+
+// A stream of an output as an operator sees it: where it goes (a
+// destination or a port) and its universe; for its locked ranges (D-23).
+struct NamedStream {
+  std::string where;
+  uint16_t universe;
+  UniverseStream* stream;
 };
 
 }  // namespace wsc_server

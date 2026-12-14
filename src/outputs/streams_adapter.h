@@ -19,6 +19,7 @@
 #include "src/routing/output_adapter.h"
 #include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
+#include "src/shaping/universe_stream.h"
 
 namespace wsc_server {
 
@@ -71,6 +72,13 @@ class StreamsAdapter final : public OutputAdapter {
     asio::post(strand_, [this, change = std::move(change)]() mutable {
       change(streams_, clock_.Now());
       Tick();
+    });
+  }
+
+  // Runs `use` on the strand with each stream.
+  void WithStreams(absl::AnyInvocable<void(std::span<const NamedStream>)> use) {
+    Post([use = std::move(use)](Streams& streams, absl::Time) mutable {
+      use(streams.Named());
     });
   }
 

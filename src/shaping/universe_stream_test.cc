@@ -16,6 +16,7 @@ using ::testing::ElementsAre;
 
 constexpr SourceId kA{1};
 constexpr SourceId kB{2};
+constexpr uint16_t kUniverse = 3;
 const absl::Time kStart = absl::UnixEpoch();
 const std::vector<uint8_t> kFull = {255};
 
@@ -25,9 +26,7 @@ UniverseStreamConfig Config(LossAction action) {
                  .keepalive_interval = absl::Seconds(1)},
       .merge = {},
       .loss_action = action,
-      .safe_value = {}};
-  config.safe_value.data[0] = 7;
-  config.safe_value.size = 512;
+      .ranges = {}};
   return config;
 }
 
@@ -36,7 +35,7 @@ uint8_t FirstChannel(const UniverseFrame* frame) {
 }
 
 TEST(UniverseStreamTest, LostSourceIsDroppedFromTheNextFrame) {
-  UniverseStream stream(Config(LossAction::kHold));
+  UniverseStream stream(Config(LossAction::kHold), kUniverse);
   ASSERT_TRUE(stream.Apply(kA, 100, 1, kFull).ok());
   ASSERT_TRUE(stream.Apply(kB, 100, 1, std::vector<uint8_t>{10}).ok());
   EXPECT_EQ(FirstChannel(stream.Poll(kStart)), 255);
@@ -47,7 +46,7 @@ TEST(UniverseStreamTest, LostSourceIsDroppedFromTheNextFrame) {
 }
 
 TEST(UniverseStreamTest, HoldKeepsRepeatingTheLastFrame) {
-  UniverseStream stream(Config(LossAction::kHold));
+  UniverseStream stream(Config(LossAction::kHold), kUniverse);
   ASSERT_TRUE(stream.Apply(kA, 120, 1, kFull).ok());
   ASSERT_NE(stream.Poll(kStart), nullptr);
   EXPECT_EQ(stream.Remove(kA), UniverseStream::Removal::kRemaining);
@@ -57,21 +56,42 @@ TEST(UniverseStreamTest, HoldKeepsRepeatingTheLastFrame) {
 }
 
 TEST(UniverseStreamTest, ReleaseTellsTheCallerToStop) {
-  UniverseStream stream(Config(LossAction::kRelease));
+  UniverseStream stream(Config(LossAction::kRelease), kUniverse);
   ASSERT_TRUE(stream.Apply(kA, 100, 1, kFull).ok());
   ASSERT_TRUE(stream.Apply(kB, 100, 1, kFull).ok());
   EXPECT_EQ(stream.Remove(kA), UniverseStream::Removal::kRemaining);
   EXPECT_EQ(stream.Remove(kB), UniverseStream::Removal::kReleased);
 }
 
-TEST(UniverseStreamTest, SafeValueReplacesTheLastFrame) {
-  UniverseStream stream(Config(LossAction::kSafeValue));
-  ASSERT_TRUE(stream.Apply(kA, 100, 1, kFull).ok());
+TEST(UniverseStreamTest, SafeValueRangeReplacesTheLastFrame) {
+  UniverseStreamConfig config = Config(LossAction::kHold);
+  config.ranges[kUniverse] = {{.first = 1,
+                               .last = 1,
+                               .merge = ChannelRange::Merge::kHtp,
+                               .on_loss = RangeLoss::kSafeValue,
+                               .safe_value = {7}}};
+  UniverseStream stream(config, kUniverse);
+  ASSERT_TRUE(stream.Apply(kA, 100, 1, std::vector<uint8_t>{255, 9}).ok());
   ASSERT_NE(stream.Poll(kStart), nullptr);
   EXPECT_EQ(stream.Remove(kA), UniverseStream::Removal::kRemaining);
   const UniverseFrame* frame = stream.Poll(kStart + absl::Milliseconds(25));
   ASSERT_NE(frame, nullptr);
-  EXPECT_THAT(frame->channels().first(2), ElementsAre(7, 0));
+  EXPECT_THAT(frame->channels().first(2), ElementsAre(7, 9));  // 2 holds
+}
+
+TEST(UniverseStreamTest, ReleaseWaitsForLockedRanges) {
+  UniverseStreamConfig config = Config(LossAction::kRelease);
+  config.ranges[kUniverse] = {{.first = 1,
+                               .last = 1,
+                               .merge = ChannelRange::Merge::kExclusive,
+                               .on_loss = RangeLoss::kHold,
+                               .safe_value = {}}};
+  UniverseStream stream(config, kUniverse);
+  ASSERT_TRUE(stream.Apply(kA, 100, 1, kFull).ok());
+  EXPECT_EQ(stream.Remove(kA), UniverseStream::Removal::kRemaining);
+  EXPECT_THAT(stream.Locks(), ElementsAre(LockedRange{1, 1, RangeLoss::kHold}));
+  EXPECT_TRUE(stream.Release(1, 1));
+  EXPECT_TRUE(stream.Locks().empty());
 }
 
 }  // namespace

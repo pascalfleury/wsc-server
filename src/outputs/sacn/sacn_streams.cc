@@ -71,7 +71,9 @@ absl::Status SacnStreams::Apply(SourceId source, const wsc::Packet& packet) {
   auto it = streams_.find(key);
   const bool inserted = it == streams_.end();
   if (inserted) {
-    it = streams_.try_emplace(key, config_.stream, CountersFor(key)).first;
+    it = streams_
+             .try_emplace(key, config_.stream, key.universe, CountersFor(key))
+             .first;
   }
   if (absl::Status status = it->second.universe.Apply(
           source, priority, channels->start_channel, channels->values);
@@ -129,6 +131,16 @@ void SacnStreams::Send(const Key& key, Stream& stream,
     LOG_EVERY_N_SEC(WARNING, 5)
         << "sACN universe " << key.universe << ": " << status;
   }
+}
+
+std::vector<NamedStream> SacnStreams::Named() {
+  std::vector<NamedStream> named;
+  for (auto& [key, stream] : streams_) {
+    named.push_back({.where = ToString(key.destination),
+                     .universe = key.universe,
+                     .stream = &stream.universe});
+  }
+  return named;
 }
 
 StreamCounters SacnStreams::CountersFor(const Key& key) {

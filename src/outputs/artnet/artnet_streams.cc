@@ -65,7 +65,10 @@ absl::Status ArtNetStreams::Apply(SourceId source, const wsc::Packet& packet) {
   auto it = streams_.find(key);
   const bool inserted = it == streams_.end();
   if (inserted) {
-    it = streams_.try_emplace(key, config_.stream, CountersFor(key)).first;
+    it = streams_
+             .try_emplace(key, config_.stream, key.port_address,
+                          CountersFor(key))
+             .first;
   }
   if (absl::Status status = it->second.universe.Apply(
           source, priority, channels->start_channel, channels->values);
@@ -179,6 +182,17 @@ void ArtNetStreams::Send(const Ipv4Endpoint& to,
     LOG_EVERY_N_SEC(WARNING, 5)
         << "Art-Net universe " << port_address << ": " << status;
   }
+}
+
+std::vector<NamedStream> ArtNetStreams::Named() {
+  std::vector<NamedStream> named;
+  for (auto& [key, stream] : streams_) {
+    named.push_back(
+        {.where = key.destination ? ToString(*key.destination) : "all",
+         .universe = key.port_address,
+         .stream = &stream.universe});
+  }
+  return named;
 }
 
 StreamCounters ArtNetStreams::CountersFor(const Key& key) {

@@ -7,6 +7,7 @@
 #include <memory>
 #include <span>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "libwsc/types.h"
 #include "libwsc_server/asio.h"
@@ -32,8 +33,8 @@ class Dmx512Adapter final : public OutputAdapter {
   // Counts into `metrics` under /outputs/dmx512; a stream's path has its
   // port_id (/info/usb_dmx) and universe.
   Dmx512Adapter(const asio::any_io_executor& executor, const Clock& clock,
-                usb_dmx::DmxPortDirectory& ports,
-                const UniverseStreamConfig& config, Metrics& metrics);
+                usb_dmx::DmxPortDirectory& ports, UniverseStreamConfig config,
+                Metrics& metrics);
 
   [[nodiscard]] wsc::Protocol protocol() const override {
     return wsc::Protocol::kDmx512;
@@ -49,11 +50,15 @@ class Dmx512Adapter final : public OutputAdapter {
   void Submit(Message message) override;
   void RemoveSource(SourceId source) override;
 
+  // Runs `use` on the strand with each stream ("port <id>").
+  void WithStreams(absl::AnyInvocable<void(std::span<const NamedStream>)> use);
+
  private:
   static constexpr std::array<wsc::Iface, 2> kIfaces = {wsc::Iface::kUsb,
                                                         wsc::Iface::kSerial};
   struct Stream {
     std::shared_ptr<usb_dmx::DmxPort> port;
+    uint16_t universe_id;
     UniverseStream universe;
   };
 
