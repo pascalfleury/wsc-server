@@ -1,8 +1,10 @@
 #include "src/platform/net_interfaces.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -43,6 +45,17 @@ TEST(NetInterfacesTest, ListsThisMachinesInterfacesWithoutLoopback) {
     EXPECT_NE(iface.address[0], 127) << iface.name;
     EXPECT_NE(iface.netmask[0], 0) << iface.name;
   }
+}
+
+TEST(NetInterfacesTest, FindsTheInterfaceOfAnAddress) {
+  const absl::StatusOr<uint32_t> loopback = InterfaceIndexOf("127.0.0.1");
+  ASSERT_TRUE(loopback.ok()) << loopback.status();
+  EXPECT_GT(*loopback, 0U);
+  EXPECT_EQ(InterfaceIndexOf("0.0.0.0").value_or(1), 0U);
+  EXPECT_EQ(InterfaceIndexOf("::").value_or(1), 0U);
+  // TEST-NET-3 (RFC 5737): no interface has it.
+  EXPECT_TRUE(absl::IsNotFound(InterfaceIndexOf("203.0.113.77").status()));
+  EXPECT_TRUE(absl::IsInvalidArgument(InterfaceIndexOf("stage-left").status()));
 }
 
 }  // namespace

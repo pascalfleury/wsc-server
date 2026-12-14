@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/statusor.h"
@@ -22,6 +23,11 @@ absl::StatusOr<std::vector<Ipv4Interface>> ListBroadcastInterfaces();
 
 // The interface's directed broadcast address: address | ~netmask.
 std::array<uint8_t, 4> DirectedBroadcast(const Ipv4Interface& iface);
+
+// The index of the interface that has `address` (IPv4 or IPv6, as text); 0
+// for an unspecified address (0.0.0.0, ::), which every interface has.
+// invalid_argument when it is no address, not_found when no interface has it.
+absl::StatusOr<uint32_t> InterfaceIndexOf(std::string_view address);
 
 // This machine's host name, without a domain; "wsc-server" when the OS
 // does not say.

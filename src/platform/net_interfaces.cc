@@ -4,12 +4,15 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "libwsc_server/asio.h"
 
 #if defined(_WIN32)
 // clang-format off: winsock2.h must come before the other Windows headers.
@@ -35,6 +38,38 @@ std::array<uint8_t, 4> Bytes(const sockaddr* address) {
               sizeof(in));
   std::memcpy(bytes.data(), &in, bytes.size());  // network byte order
   return bytes;
+}
+
+// Whether socket address `address` holds `wanted`.
+bool Holds(const sockaddr* address, const asio::ip::address& wanted) {
+  if (address == nullptr) return false;
+  if (address->sa_family == AF_INET && wanted.is_v4()) {
+    const std::array<uint8_t, 4> bytes = Bytes(address);
+    return asio::ip::make_address_v4(bytes) == wanted.to_v4();
+  }
+  if (address->sa_family == AF_INET6 && wanted.is_v6()) {
+    asio::ip::address_v6::bytes_type bytes{};
+    std::memcpy(bytes.data(),
+                &reinterpret_cast<const sockaddr_in6*>(address)->sin6_addr,
+                bytes.size());
+    return asio::ip::address_v6(bytes).to_bytes() == wanted.to_v6().to_bytes();
+  }
+  return false;
+}
+
+absl::StatusOr<asio::ip::address> ParseAddress(std::string_view text) {
+  std::error_code error;
+  asio::ip::address address = asio::ip::make_address(std::string(text), error);
+  if (error) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("\"", text, "\" is no IP address"));
+  }
+  return address;
+}
+
+absl::Status NoInterfaceHas(std::string_view address) {
+  return absl::NotFoundError(
+      absl::StrCat("no interface has the address ", address));
 }
 
 }  // namespace
@@ -94,7 +129,54 @@ absl::StatusOr<std::vector<Ipv4Interface>> ListBroadcastInterfaces() {
   return found;
 }
 
+absl::StatusOr<uint32_t> InterfaceIndexOf(std::string_view text) {
+  const absl::StatusOr<asio::ip::address> wanted = ParseAddress(text);
+  if (!wanted.ok()) return wanted.status();
+  if (wanted->is_unspecified()) return 0;
+  ULONG size = 16 * 1024;
+  std::vector<uint8_t> buffer;
+  ULONG result = ERROR_BUFFER_OVERFLOW;
+  for (int attempt = 0; attempt < 3 && result == ERROR_BUFFER_OVERFLOW;
+       ++attempt) {
+    buffer.resize(size);
+    result = GetAdaptersAddresses(
+        AF_UNSPEC, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr,
+        reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()), &size);
+  }
+  if (result != NO_ERROR) return NoInterfaceHas(text);
+  for (const auto* adapter =
+           reinterpret_cast<const IP_ADAPTER_ADDRESSES*>(buffer.data());
+       adapter != nullptr; adapter = adapter->Next) {
+    for (const IP_ADAPTER_UNICAST_ADDRESS* unicast =
+             adapter->FirstUnicastAddress;
+         unicast != nullptr; unicast = unicast->Next) {
+      if (Holds(unicast->Address.lpSockaddr, *wanted)) {
+        return wanted->is_v4() ? adapter->IfIndex : adapter->Ipv6IfIndex;
+      }
+    }
+  }
+  return NoInterfaceHas(text);
+}
+
 #else
+
+absl::StatusOr<uint32_t> InterfaceIndexOf(std::string_view text) {
+  const absl::StatusOr<asio::ip::address> wanted = ParseAddress(text);
+  if (!wanted.ok()) return wanted.status();
+  if (wanted->is_unspecified()) return 0;
+  ifaddrs* list = nullptr;
+  if (getifaddrs(&list) != 0) return NoInterfaceHas(text);
+  uint32_t index = 0;
+  for (const ifaddrs* entry = list; entry != nullptr && index == 0;
+       entry = entry->ifa_next) {
+    if (Holds(entry->ifa_addr, *wanted)) {
+      index = if_nametoindex(entry->ifa_name);
+    }
+  }
+  freeifaddrs(list);
+  if (index == 0) return NoInterfaceHas(text);
+  return index;
+}
 
 absl::StatusOr<std::vector<Ipv4Interface>> ListBroadcastInterfaces() {
   ifaddrs* list = nullptr;
