@@ -22,9 +22,10 @@ function(wsc_target_defaults target)
   if(MSVC)
     # C4702 fires inside Abseil's containers at code generation, past
     # /external; C4189 fires on the COUNTER of Abseil's LOG_EVERY_N macros.
-    # GCC and Clang still flag our unused variables.
+    # GCC and Clang still flag our unused variables. /utf-8: sources and
+    # string literals are UTF-8, as with GCC and Clang (not code page 1252).
     target_compile_options(${target} PRIVATE /W4 /WX /permissive- /EHs-c- /GR-
-      /wd4702 /wd4189)
+      /utf-8 /wd4702 /wd4189)
     target_compile_definitions(${target} PRIVATE
       _HAS_EXCEPTIONS=0 NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
   else()
