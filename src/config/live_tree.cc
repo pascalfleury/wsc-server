@@ -1,5 +1,8 @@
 #include "src/config/live_tree.h"
 
+#include <algorithm>
+#include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -59,6 +62,76 @@ std::vector<std::pair<std::string, Json>> LiveTree::Values() const {
     values.emplace_back(entry.node.path, entry.node.get());
   }
   return values;
+}
+
+absl::Status LiveTree::Patch(std::string_view path, const Json& patch) const {
+  absl::StatusOr<Pointer> tokens = ParsePointer(path);
+  if (!tokens.ok()) return NotFound(path);
+  const absl::ReaderMutexLock lock(mutex_);
+  std::vector<std::pair<const Node*, Json>> parts;
+  for (const Entry& entry : entries_) {
+    if (StartsWith(*tokens, entry.path)) {  // at or below the node
+      Json part = patch;
+      for (size_t i = tokens->size(); i > entry.path.size(); --i) {
+        part = Json({{(*tokens)[i - 1], std::move(part)}});
+      }
+      parts.emplace_back(&entry.node, std::move(part));
+    } else if (StartsWith(entry.path, *tokens)) {  // the node is below
+      const std::span<const std::string> below =
+          std::span(entry.path).subspan(tokens->size());
+      if (const Json* part = Find(patch, below)) {
+        parts.emplace_back(&entry.node, *part);
+      }
+    }
+  }
+  std::vector<ValueError> errors;
+  CheckKeys(*tokens, patch, errors);
+  if (!errors.empty()) return ValidationFailed(errors);
+  if (parts.empty()) return NotFound(path);
+  for (const auto& [node, part] : parts) {
+    if (!node->patch) {
+      return Error(kReadOnly, absl::StrCat(node->path, " is read-only"),
+                   {{"path", node->path}});
+    }
+  }
+  for (const auto& [node, part] : parts) {
+    if (absl::Status status = node->patch(part); !status.ok()) return status;
+  }
+  return absl::OkStatus();
+}
+
+void LiveTree::CheckKeys(Pointer& at, const Json& patch,
+                         std::vector<ValueError>& errors) const {
+  bool reaches = false;
+  for (const Entry& entry : entries_) {
+    if (StartsWith(at, entry.path)) return;  // the node's handler decides
+    reaches = reaches || StartsWith(entry.path, at);
+  }
+  if (!reaches) return;  // not_found, unless a sibling reaches a node
+  if (!patch.is_object()) {
+    errors.push_back({.path = FormatPointer(at),
+                      .code = "type",
+                      .message = "a patch above the nodes must be an object",
+                      .params = {{"expected", Json::array({"object"})}}});
+    return;
+  }
+  for (const auto& [key, member] : patch.items()) {
+    at.push_back(key);
+    const bool known = std::ranges::any_of(
+        entries_, [&at](const Entry& e) { return Related(at, e.path); });
+    if (known) {
+      CheckKeys(at, member, errors);
+    } else {
+      at.pop_back();
+      errors.push_back(
+          {.path = FormatPointer(at),
+           .code = "additionalProperties",
+           .message = absl::StrCat("\"", key, "\" reaches no state node"),
+           .params = {{"key", key}}});
+      continue;
+    }
+    at.pop_back();
+  }
 }
 
 absl::StatusOr<Json> LiveTree::Schema(std::string_view path) const {

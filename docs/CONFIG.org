@@ -77,6 +77,8 @@ A =cfg= patch applies fully or not at all:
 3. the store writes the stored layer to =<state_dir>/config.json= (temporary file, then rename);
 4. the store increments the tree's revision and hands each changed subtree to its owner's apply callback.
 
+A =state= patch goes to the nodes it reaches, each node's handler getting its own part as a merge patch of its subtree; a patch above several nodes is split among them. A key that reaches no node fails the patch (=validation_failed=), and so does a node without a handler (=read_only=). The nodes apply their parts one after the other: =state= has no transactions, and each node's handler checks its own part. The answer is the value at the path afterwards.
+
 Every response carries the server's ID (=/info/server/id=) in =X-WSC-Server-Id=, so a client sees at once when an address now reaches another server.
 
 Each tree has a revision number, returned as the =ETag=. A write may carry =If-Match=: a stale revision fails with 412, so two clients cannot overwrite each other unknowingly.
@@ -120,12 +122,12 @@ Top-level codes, with their HTTP status:
 | =bad_query=         | 400    | =name=, =value=          |
 | =validation_failed= | 400    | =count=; one detail each |
 | =not_found=         | 404    | =path=                   |
-| =read_only=         | 405    | =tree=                   |
+| =read_only=         | 405    | =tree= or =path=         |
 | =stale_revision=    | 412    | =expected=, =actual=     |
 | =too_many_streams=  | 503    | =limit=                  |
+| =internal=          | 500    | (none)                   |
 
 A body that is not JSON, or nests deeper than 32 levels, is =bad_json=: the store merges values recursively, and no cfg value comes near that depth. Text the server quotes back, such as a request path, has bytes that are not UTF-8 replaced by U+FFFD. Both rules are =config::ParseJson= and =config::DumpJson= (=src/config/json_text.h=); the JSON library is built without exceptions, so a parse or dump outside them would abort the server.
-| =internal=          | 500    | (none)                   |
 
 Detail codes are the JSON Schema keyword the value broke, so a client can check the same rule itself from the schema: =type= (=expected=), =enum= (=allowed=), =minimum= / =maximum= (=limit=), =minLength= / =maxLength= (=limit=), =required= (=key=), =additionalProperties= (=key=), =pattern= (=pattern=). A rule no keyword expresses gets its own code from the node, listed in that node's schema under =x-error-codes= with the names of its params, e.g. ={"bad_route": ["value"]}= on =/inputs/sacn=. Every detail carries =value= when there is one.
 

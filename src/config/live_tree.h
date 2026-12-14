@@ -12,6 +12,7 @@
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
 #include "nlohmann/json.hpp"
+#include "src/config/config_error.h"
 #include "src/config/json_pointer.h"
 
 namespace wsc_server::config {
@@ -26,6 +27,9 @@ class LiveTree {
     std::string path;  // JSON Pointer of the subtree the node owns
     Json schema;
     std::function<Json()> get;  // thread-safe
+    // state only: applies a merge patch of the node's subtree; thread-safe.
+    // Null: the node is read-only.
+    std::function<absl::Status(const Json& patch)> patch = nullptr;
   };
 
   // Fails when the path overlaps another node's.
@@ -44,6 +48,15 @@ class LiveTree {
   [[nodiscard]] std::vector<std::pair<std::string, Json>> Values() const
       ABSL_LOCKS_EXCLUDED(mutex_);
 
+  // Hands `patch`, a merge patch of the value at `path`, to the nodes it
+  // reaches, each its own part rooted at the node's path. Fails with
+  // not_found when it reaches no node, validation_failed for keys that
+  // reach none, and read_only for a node without a patch handler; else with
+  // the first handler's error. The nodes are patched one after the other,
+  // not as one transaction.
+  absl::Status Patch(std::string_view path, const Json& patch) const
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
   // The JSON Schema of the value at `path`; not_found when it has none.
   [[nodiscard]] absl::StatusOr<Json> Schema(std::string_view path) const
       ABSL_LOCKS_EXCLUDED(mutex_);
@@ -53,6 +66,13 @@ class LiveTree {
     Node node;
     Pointer path;
   };
+
+  // Adds a ValueError for each key of `patch`, at `at` above the nodes,
+  // that reaches no node.
+  void CheckKeys(Pointer& at, const Json& patch,
+                 std::vector<ValueError>& errors) const
+      ABSL_SHARED_LOCKS_REQUIRED(mutex_);
+
   mutable absl::Mutex mutex_;
   std::vector<Entry> entries_ ABSL_GUARDED_BY(mutex_);
 };

@@ -276,18 +276,24 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
       [trees](const httplib::Request& req, httplib::Response& res) {
         const std::string tree = req.matches[1];
         const std::string path = req.matches[2];
-        if (tree != "cfg") {
-          // shortcut: no state node takes writes yet; the channel-range
-          // release (D-23) brings the first one.
-          ReplyError(res, config::Error(
-                              config::kReadOnly,
-                              absl::StrCat("the ", tree, " tree is read-only"),
-                              {{"tree", tree}}));
+        if (tree == "info") {
+          ReplyError(res, config::Error(config::kReadOnly,
+                                        "the info tree is read-only",
+                                        {{"tree", tree}}));
           return;
         }
         const absl::StatusOr<Json> patch = config::ParseJson(req.body);
         if (!patch.ok()) {
           ReplyError(res, patch.status());
+          return;
+        }
+        if (tree == "state") {
+          if (const absl::Status status = trees.state.Patch(path, *patch);
+              !status.ok()) {
+            ReplyError(res, status);
+            return;
+          }
+          ReplyResult(res, trees.state.Get(path));
           return;
         }
         const absl::StatusOr<uint64_t> revision =

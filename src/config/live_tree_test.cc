@@ -36,6 +36,55 @@ TEST(LiveTreeTest, ReadsOnlyTheNodesOnThePath) {
   EXPECT_EQ(ErrorCode(tree.Get("/nope").status()), "not_found");
 }
 
+// A state node holding an object; its handler applies merge patches.
+struct Patchable {
+  Json value = Json::object();
+  LiveTree::Node Node(std::string path) {
+    return {.path = std::move(path),
+            .schema = {{"type", "object"}},
+            .get = [this] { return value; },
+            .patch =
+                [this](const Json& patch) {
+                  value.merge_patch(patch);
+                  return absl::OkStatus();
+                }};
+  }
+};
+
+TEST(LiveTreeTest, HandsEachNodeItsPartOfAPatch) {
+  LiveTree tree;
+  Patchable sacn{.value = {{"locks", {{"a", 1}, {"b", 2}}}}};
+  Patchable artnet{.value = {{"locks", {{"c", 3}}}}};
+  ASSERT_TRUE(tree.Register(sacn.Node("/outputs/sacn")).ok());
+  ASSERT_TRUE(tree.Register(artnet.Node("/outputs/artnet")).ok());
+
+  // At the node, below it (rooted at the node), and above two nodes.
+  ASSERT_TRUE(tree.Patch("/outputs/sacn", {{"locks", {{"a", nullptr}}}}).ok());
+  ASSERT_TRUE(tree.Patch("/outputs/sacn/locks/b", nullptr).ok());
+  EXPECT_EQ(sacn.value, Json({{"locks", Json::object()}}));
+  ASSERT_TRUE(
+      tree.Patch("", {{"outputs", {{"artnet", {{"locks", {{"c", nullptr}}}}}}}})
+          .ok());
+  EXPECT_EQ(artnet.value, Json({{"locks", Json::object()}}));
+}
+
+TEST(LiveTreeTest, RefusesPatchesNoNodeTakes) {
+  LiveTree tree;
+  Patchable sacn;
+  ASSERT_TRUE(tree.Register(sacn.Node("/outputs/sacn")).ok());
+  ASSERT_TRUE(tree.Register({.path = "/server",
+                             .schema = {{"type", "object"}},
+                             .get = [] { return Json::object(); }})
+                  .ok());
+
+  EXPECT_EQ(ErrorCode(tree.Patch("/nope", {{"a", 1}})), "not_found");
+  EXPECT_EQ(ErrorCode(tree.Patch("/server", {{"a", 1}})), "read_only");
+  EXPECT_EQ(ErrorCode(tree.Patch("", {{"outputs", {{"midi", 1}}}})),
+            "validation_failed");
+  EXPECT_EQ(ErrorCode(tree.Patch("/outputs", 1)), "validation_failed");
+  EXPECT_EQ(sacn.value, Json::object());
+}
+
 TEST(LiveTreeTest, ComposesTheSchema) {
   LiveTree tree;
   ASSERT_TRUE(tree.Register({.path = "/artnet/devices",

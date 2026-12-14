@@ -177,6 +177,29 @@ TEST_F(ApiServerTest, RejectsDeeplyNestedPatches) {
   EXPECT_EQ(Body(deep)["error"]["code"], "bad_json");
 }
 
+TEST_F(ApiServerTest, PatchesStateNodes) {
+  Json locks = {{"a", 1}};
+  ASSERT_TRUE(
+      state_
+          .Register({.path = "/outputs/sacn",
+                     .schema = {{"type", "object"}},
+                     .get = [&locks] { return Json({{"locks", locks}}); },
+                     .patch =
+                         [&locks](const Json& patch) {
+                           locks.merge_patch(patch["locks"]);
+                           return absl::OkStatus();
+                         }})
+          .ok());
+
+  httplib::Result patched =
+      Patch("/api/v1/state/outputs/sacn/locks", {{"a", nullptr}});
+  ASSERT_TRUE(patched);
+  EXPECT_EQ(patched->status, 200);
+  EXPECT_EQ(Body(patched), Json::object());
+  EXPECT_EQ(locks, Json::object());
+  state_.Unregister("/outputs/sacn");  // `locks` goes before the server
+}
+
 TEST_F(ApiServerTest, StaleIfMatchIsRejected) {
   ASSERT_EQ(
       Patch("/api/v1/cfg/outputs/artnet/sync", false, {{"If-Match", "\"1\""}})
