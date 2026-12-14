@@ -87,7 +87,7 @@ Each step ends green before the next one starts.
 - [ ] Register an Art-Net OEM code, and put the Art-Net credit in the user guide (ADAPTERS.org)
 - Milestone: =wsc-send= -> server -> ArtDmx visible in an Art-Net viewer, and the server listed by a controller's ArtPoll; over loopback both work with the real binaries, with a viewer and a controller on the network still to check
 
-* TODO Phase 7 — Config & operations (F-70..F-72, F-81..F-83)
+* DONE Phase 7 — Config & operations (F-70..F-72, F-81..F-83)
 - [X] =ConfigStore=: the =cfg= document with its stored, flag and default layers, validation by the owning nodes, persistence, revisions (CONFIG.org, D-39)
 - [X] Node registry for =cfg=, =state= and =info=, with JSON Schema per node; the existing flags become =cfg= nodes (=src/core/settings.h=)
 - [X] Restart in the process (D-40): =POST /api/v1/restart=, generations, the API rebuilt only when its settings changed, fallback to the last settings that worked
@@ -100,7 +100,7 @@ Each step ends green before the next one starts.
 - [X] Channel ranges per DMX-family universe (D-23): merge mode and loss action per range, exclusive ranges with their owner and operator release, F-29 check when a table is saved; expanded into per-channel arrays for =UniverseMerge= / =UniverseStream=
 - [X] USB DMX assignments in the ConfigStore (kind and universes per serial number or socket, set by the operator) (USB_DMX.org)
 - [X] Metrics (F-83): =/info/metrics=, counted since the start and since the last restart (=src/metrics/=)
-- [ ] Service wrappers: systemd, Windows SCM, launchd; install/uninstall
+- [X] Service wrappers: systemd, Windows SCM, launchd; install/uninstall
 
 * TODO Phase 8 — Discovery (F-60, F-61)
 - [ ] MdnsAnnouncer with Avahi, dns_sd, Windows DNS-SD

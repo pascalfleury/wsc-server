@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -20,11 +21,12 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "libwsc/status_macros.h"
 #include "src/config/json_pointer.h"
 #include "src/core/app.h"
 #include "src/core/version.h"
-#include "src/platform/foreground.h"
 #include "src/platform/paths.h"
+#include "src/platform/service.h"
 #include "src/usb_dmx/usb_dmx_config.h"
 #include "src/usb_dmx/widget.h"
 
@@ -122,6 +124,39 @@ absl::StatusOr<config::Json> UsbDmxDevices() {
   return devices;
 }
 
+// --install-service / --uninstall-service (F-82): absl flags cannot have
+// a '-' in their name, so these are taken out of argv before it is parsed.
+enum class Action : uint8_t { kRun, kInstall, kUninstall };
+
+Action TakeAction(std::vector<char*>& args) {
+  Action action = Action::kRun;
+  std::erase_if(args, [&action](const char* arg) {
+    const std::string_view word = arg;
+    if (word == "--install-service") action = Action::kInstall;
+    if (word == "--uninstall-service") action = Action::kUninstall;
+    return word == "--install-service" || word == "--uninstall-service";
+  });
+  return action;
+}
+
+// The service runs this executable with the flags given at install, and
+// its own state directory unless they name one.
+absl::Status Install(std::span<char* const> flags) {
+  absl::StatusOr<std::filesystem::path> executable = CurrentExecutable();
+  if (!executable.ok()) return executable.status();
+  ServiceSpec spec{.executable = *std::move(executable),
+                   .args = {flags.begin(), flags.end()}};
+  if (absl::GetFlag(FLAGS_state_dir).empty()) {
+    absl::StatusOr<std::filesystem::path> dir = ServiceStateDir();
+    if (!dir.ok()) return dir.status();
+    spec.args.insert(spec.args.begin(),
+                     absl::StrCat("--state_dir=", dir->string()));
+  }
+  RETURN_IF_ERROR(InstallService(spec));
+  LOG(INFO) << "installed and started the " << kServiceName << " service";
+  return absl::OkStatus();
+}
+
 absl::Status Main() {
   std::filesystem::path state_dir = absl::GetFlag(FLAGS_state_dir);
   if (state_dir.empty()) {
@@ -138,25 +173,41 @@ absl::Status Main() {
   const auto app =
       App::Create({.state_dir = state_dir, .cfg_flags = std::move(cfg_flags)});
   if (!app.ok()) return app.status();
-  return RunInForeground(
-      [&app](std::stop_token stop) { return (*app)->Run(stop); });
+  return RunService([&app](std::stop_token stop) { return (*app)->Run(stop); });
 }
 
 }  // namespace
 }  // namespace wsc_server
 
 int main(int argc, char** argv) {
-  absl::SetProgramUsageMessage("Web Show Control (WSC) gateway server.");
+  absl::SetProgramUsageMessage(
+      "Web Show Control (WSC) gateway server.\n"
+      "  --install-service    install and start it as an OS service with the "
+      "other flags given (needs root or an administrator)\n"
+      "  --uninstall-service  stop and remove that service");
   absl::FlagsUsageConfig usage;
   usage.version_string = [] {
     return absl::StrCat(wsc_server::Version(), "\n");
   };
   absl::SetFlagsUsageConfig(usage);
-  absl::ParseCommandLine(argc, argv);
+  std::vector<char*> args(argv, argv + argc);
+  const wsc_server::Action action = wsc_server::TakeAction(args);
+  absl::ParseCommandLine(static_cast<int>(args.size()), args.data());
   absl::InitializeLog();
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kInfo);
 
-  const absl::Status status = wsc_server::Main();
+  absl::Status status;
+  switch (action) {
+    case wsc_server::Action::kRun:
+      status = wsc_server::Main();
+      break;
+    case wsc_server::Action::kInstall:
+      status = wsc_server::Install(std::span(args).subspan(1));
+      break;
+    case wsc_server::Action::kUninstall:
+      status = wsc_server::UninstallService();
+      break;
+  }
   if (status.ok()) return EXIT_SUCCESS;
 
   LOG(ERROR) << status;

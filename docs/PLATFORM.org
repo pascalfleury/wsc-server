@@ -48,9 +48,15 @@ Third-party libraries that use exceptions internally are built as separate targe
 | Interface listing | =getifaddrs=                              | =GetAdaptersAddresses=                                          | =getifaddrs=                               |
 | Socket options    | =SO_REUSEADDR/PORT=, multicast by ifindex | =SO_REUSEADDR= semantics differ, =IP_ADD_MEMBERSHIP= by address | as Linux                                   |
 | Service           | systemd unit (+ optional =sd_notify=)     | SCM: =ServiceMain=, =SetServiceStatus=                          | launchd plist                              |
-- Service wrappers translate the OS stop request into the =StopToken=.
-- Foreground mode: =asio::signal_set= (SIGINT/SIGTERM) -> stop.
-- CLI: =--install-service=, =--uninstall-service=, =--foreground=.
+- Service wrappers translate the OS stop request into the =StopToken= (=src/platform/service.h=). systemd and launchd stop a service with SIGTERM, so there the service runs the foreground mode: =asio::signal_set= (SIGINT/SIGTERM) -> stop. On Windows, =RunService= hands the process to the service control manager (=ServiceMain=, =SetServiceStatus=; stop and shutdown request stop) and falls back to the foreground mode when the SCM did not start it, so the same executable runs from a console.
+- CLI: =--install-service= installs the service, starts it and has it start at boot, replacing an installed one; =--uninstall-service= stops and removes it. Both need root or an administrator. The service runs the same executable with the other flags given at install, plus =--state_dir= set to the service's state directory unless they name one. Without either action the server runs in the foreground.
+- Service definitions:
+  | OS      | Definition                                             | Runs as                                              | State dir                                |
+  |---------+--------------------------------------------------------+------------------------------------------------------+------------------------------------------|
+  |         |                                                        | <40>                                                 |                                          |
+  | Linux   | =/etc/systemd/system/wsc-server.service=, =systemctl= | =DynamicUser=, group =dialout= for USB DMX ports      | =/var/lib/wsc-server= (=StateDirectory=) |
+  | macOS   | =/Library/LaunchDaemons/wsc-server.plist=, =launchctl= | root (a LaunchDaemon)                                | =/Library/Application Support/wsc-server= |
+  | Windows | SCM service =wsc-server=, automatic start               | LocalSystem: writes =%ProgramData%= and opens COM ports | =%ProgramData%\wsc-server=              |
 
 * Discovery (=src/discovery/=)
 - =MdnsAnnouncer= (announce) and =MdnsBrowser= (browse, used by downstream discovery for OSC and RDMnet Brokers) interfaces; backends: Avahi (Linux), =dns_sd= (macOS), =DnsServiceRegister= (Windows 10+). Fallback: mjansson/mdns built-in responder if the OS service is unavailable.
