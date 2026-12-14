@@ -14,6 +14,12 @@ add_subdirectory(shaping)
 add_subdirectory(usb_dmx)
 
 add_executable(wsc-server main.cc)
+if(WIN32 AND WSC_ICON_DIR)
+  # The executable's icon in Explorer and the service list.
+  cmake_path(SET icon NORMALIZE "${WSC_ICON_DIR}/wsc-server.ico")
+  file(CONFIGURE OUTPUT wsc-server.rc CONTENT "1 ICON \"${icon}\"\n")
+  target_sources(wsc-server PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/wsc-server.rc)
+endif()
 wsc_target_defaults(wsc-server)
 target_link_libraries(wsc-server PRIVATE
   wsc_app wsc_config wsc_platform wsc_usb_dmx wsc_version

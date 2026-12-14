@@ -51,4 +51,14 @@ endif()
 set(CPACK_WIX_VERSION 4)
 set(CPACK_WIX_UPGRADE_GUID ${WSC_MSI_UPGRADE_CODE})
 
+# The icon scaled by scripts/update_assets.sh: in Add/Remove Programs, and as
+# the macOS installer's background. Linux: a service has no desktop entry.
+if(WSC_ICON_DIR)
+  set(CPACK_WIX_PRODUCT_ICON ${WSC_ICON_DIR}/wsc-server.ico)
+  set(CPACK_PRODUCTBUILD_RESOURCES_DIR ${WSC_ICON_DIR})
+  set(CPACK_PRODUCTBUILD_BACKGROUND wsc-server-256.png)
+  set(CPACK_PRODUCTBUILD_BACKGROUND_ALIGNMENT bottomleft)
+  set(CPACK_PRODUCTBUILD_BACKGROUND_SCALING none)
+endif()
+
 include(CPack)
