@@ -8,7 +8,9 @@
 #   raspi    the same for arm64: on a Raspberry Pi 4 or 5 with a 64-bit OS,
 #            or another arm64 Linux machine
 #   osx      .pkg (productbuild)
-#   windows  MSI; from Git Bash, with WiX 4 (`dotnet tool install -g wix`)
+#   windows  MSI; from Git Bash, with WiX 4 or later and its UI extension
+#            (`dotnet tool install -g wix`, then
+#            `wix extension add -g WixToolset.UI.wixext`)
 #
 # The build is build/release/, the packages land in build/packages/. Needs
 # VCPKG_ROOT, as every preset does.

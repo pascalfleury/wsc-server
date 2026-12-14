@@ -1,0 +1,15 @@
+#!/bin/sh
+# The server package's postinstall. A first install leaves the LaunchDaemon
+# disabled: it neither starts now nor at boot. An upgrade keeps the user's
+# choice and starts an enabled service again. The "Start at boot" choice
+# (startup-postinstall) enables it.
+[ "$3" = / ] || exit 0  # $3: the target volume
+# "=> disabled" / "=> true": disabled; "=> enabled" / "=> false": enabled.
+state=$(launchctl print-disabled system | grep '"wsc-server" =>')
+case "$state" in
+  *enabled* | *false*)
+    exec launchctl bootstrap system /Library/LaunchDaemons/wsc-server.plist ;;
+  *disabled* | *true*) ;;
+  *) launchctl disable system/wsc-server ;;
+esac
+exit 0

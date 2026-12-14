@@ -1,0 +1,15 @@
+[Unit]
+Description=Web Show Control (WSC) gateway server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/wsc-server --state_dir=/var/lib/wsc-server
+Restart=on-failure
+# No account to create; dialout opens USB DMX ports (60-wsc-server-usb-dmx.rules).
+DynamicUser=yes
+SupplementaryGroups=dialout
+StateDirectory=wsc-server
+
+[Install]
+WantedBy=multi-user.target

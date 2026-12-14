@@ -4,11 +4,39 @@
 # packages with scripts/build.sh; they land in build/packages/.
 include(GNUInstallDirs)
 
-install(TARGETS wsc-server RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  # Relative: under /usr in the packages (/usr/lib/udev/rules.d).
+# Each package installs the server as a service but leaves it off: the user
+# starts it (PLATFORM.org "Service"). The service definitions and install
+# scripts are in packaging/.
+set(pkg ${PROJECT_SOURCE_DIR}/packaging)
+if(APPLE)
+  # Prefix /: the plist goes to /Library/LaunchDaemons. Two components, each
+  # a choice in the installer: the server, and "Start at boot", unchecked.
+  # The installer runs them in name order: server, then startup.
+  set(CPACK_PACKAGING_INSTALL_PREFIX /)
+  install(TARGETS wsc-server RUNTIME DESTINATION usr/local/bin
+    COMPONENT server)
+  install(FILES packaging/macos/wsc-server.plist
+    DESTINATION Library/LaunchDaemons COMPONENT server)
+  # startup has no files, but its package needs a root directory.
+  install(CODE "file(MAKE_DIRECTORY \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/Library/LaunchDaemons\")"
+    COMPONENT startup)
+  set(CPACK_PREFLIGHT_SERVER_SCRIPT ${pkg}/macos/preinstall)
+  set(CPACK_POSTFLIGHT_SERVER_SCRIPT ${pkg}/macos/postinstall)
+  set(CPACK_POSTFLIGHT_STARTUP_SCRIPT ${pkg}/macos/startup-postinstall)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # deb and rpm install under /usr.
+  set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+  install(TARGETS wsc-server RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(FILES packaging/linux/wsc-server.service
+    DESTINATION lib/systemd/system)
   install(FILES packaging/udev/60-wsc-server-usb-dmx.rules
     DESTINATION lib/udev/rules.d)
+else()
+  install(TARGETS wsc-server RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  # The service, and the dialog with the "Start the server" checkbox.
+  set(CPACK_WIX_PATCH_FILE ${pkg}/windows/service.xml)
+  set(CPACK_WIX_EXTRA_SOURCES ${pkg}/windows/ui.wxs)
+  set(CPACK_WIX_UI_REF WscServerUI)
 endif()
 
 set(CPACK_PACKAGE_NAME ${WSC_NAME})
@@ -27,22 +55,27 @@ else()
 endif()
 set(CPACK_STRIP_FILES ON)
 
-# deb and rpm install under /usr, with dependencies found from the binary.
-set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+# deb and rpm: dependencies found from the binary; one set of install
+# scripts for both.
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION net)
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_RECOMMENDS avahi-daemon)
+set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA ${pkg}/linux/postinst
+  ${pkg}/linux/prerm ${pkg}/linux/postrm)
+set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION ON)
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 set(CPACK_RPM_PACKAGE_GROUP "Applications/Networking")
 if(WSC_LICENSE)
   set(CPACK_RPM_PACKAGE_LICENSE ${WSC_LICENSE})
 endif()
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION /usr/lib/udev
-  /usr/lib/udev/rules.d)
+  /usr/lib/udev/rules.d /usr/lib/systemd /usr/lib/systemd/system)
+set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE ${pkg}/linux/postinst)
+set(CPACK_RPM_PRE_UNINSTALL_SCRIPT_FILE ${pkg}/linux/prerm)
+set(CPACK_RPM_POST_UNINSTALL_SCRIPT_FILE ${pkg}/linux/postrm)
 
 if(APPLE)
-  set(CPACK_PACKAGING_INSTALL_PREFIX /usr/local)
   if(WSC_APP_ID)
     set(CPACK_PRODUCTBUILD_IDENTIFIER ${WSC_APP_ID})
   endif()
@@ -62,3 +95,10 @@ if(WSC_ICON_DIR)
 endif()
 
 include(CPack)
+
+if(APPLE)
+  cpack_add_component(server DISPLAY_NAME "WSC Server" REQUIRED
+    DESCRIPTION "The server and its LaunchDaemon, installed but off.")
+  cpack_add_component(startup DISPLAY_NAME "Start at boot" DISABLED
+    DESCRIPTION "Starts the server now and whenever the Mac starts.")
+endif()

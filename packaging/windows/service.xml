@@ -1,0 +1,14 @@
+<CPackWiXPatch>
+  <!-- The service: LocalSystem, the state in %ProgramData%\wsc-server. It is
+       installed with a manual start; the "Start the server" checkbox
+       (ui.wxs) makes it start now and at boot. CM_CP_bin.wsc_server.exe is
+       CPack's component for bin/wsc-server.exe. -->
+  <CPackWiXFragment Id="CM_CP_bin.wsc_server.exe">
+    <ServiceInstall Id="WscServerService" Name="wsc-server"
+        DisplayName="Web Show Control (WSC) gateway server"
+        Type="ownProcess" Start="demand" ErrorControl="normal" Vital="yes"
+        Arguments="&quot;--state_dir=[CommonAppDataFolder]wsc-server&quot;"/>
+    <ServiceControl Id="WscServerControl" Name="wsc-server"
+        Stop="both" Remove="uninstall" Wait="yes"/>
+  </CPackWiXFragment>
+</CPackWiXPatch>

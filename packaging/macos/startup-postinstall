@@ -1,0 +1,8 @@
+#!/bin/sh
+# The "Start at boot" choice: enables the LaunchDaemon and starts it, unless
+# the server package's postinstall already did. It installs after the server
+# package.
+[ "$3" = / ] || exit 0  # $3: the target volume
+launchctl enable system/wsc-server
+launchctl print system/wsc-server >/dev/null 2>&1 && exit 0
+exec launchctl bootstrap system /Library/LaunchDaemons/wsc-server.plist

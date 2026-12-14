@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stops a running service before the .pkg replaces its files; postinstall
+# starts it again if the user enabled it.
+[ "$3" = / ] || exit 0  # $3: the target volume
+launchctl bootout system/wsc-server 2>/dev/null || true
+exit 0

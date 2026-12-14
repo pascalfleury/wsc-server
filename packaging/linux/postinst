@@ -1,0 +1,11 @@
+#!/bin/sh
+# deb postinst and rpm %post: makes systemd see the unit, but neither enables
+# nor starts it: the user does (systemctl enable --now wsc-server). On an
+# upgrade a running service restarts on the new version. deb passes
+# "configure", rpm 1 (install) or 2 (upgrade).
+set -e
+case "$1" in configure | 1 | 2) ;; *) exit 0 ;; esac
+[ -d /run/systemd/system ] || exit 0  # no systemd running, e.g. a container
+systemctl daemon-reload
+systemctl try-restart wsc-server.service ||
+  echo "wsc-server: the service did not restart; see journalctl -u wsc-server" >&2
