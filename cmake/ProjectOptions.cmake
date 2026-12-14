@@ -30,6 +30,12 @@ function(wsc_target_defaults target)
   else()
     target_compile_options(${target} PRIVATE
       -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti)
+    # Optimized GCC flags Abseil's InlinedVector as uninitialized when it is
+    # moved (it copies its unused inline buffer on purpose), e.g. in
+    # TransportDescriptor. GCC debug builds and all Clang builds (the
+    # sanitizer and coverage jobs) keep both checks.
+    target_compile_options(${target} PRIVATE
+      $<$<AND:$<CXX_COMPILER_ID:GNU>,$<NOT:$<CONFIG:Debug>>>:-Wno-uninitialized -Wno-maybe-uninitialized>)
   endif()
   if(WSC_SANITIZE)
     target_compile_options(${target} PRIVATE
