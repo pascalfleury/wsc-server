@@ -28,6 +28,45 @@ jobs:
       - run: cmake --build --preset dev --config Debug
       - run: ctest --preset dev -C Debug
 
+  packages:
+    name: Packages (${{ matrix.platform }})
+    # scripts/build.sh on each platform: release build, tests, packages.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, platform: linux }
+          - { os: ubuntu-24.04-arm, platform: raspi }
+          - { os: macos-latest, platform: osx }
+          - { os: windows-latest, platform: windows }
+    env:
+      # WiX 5 targets .NET 6; the runner has a newer one.
+      DOTNET_ROLL_FORWARD: Major
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vcpkg
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y rpm
+      # Pinned: WiX 5 is MS-RL; 6 and later need their maintenance-fee EULA
+      # accepted.
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          dotnet tool install -g wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+      - shell: bash
+        run: scripts/build.sh ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.platform }}
+          path: |
+            build/packages/*.deb
+            build/packages/*.rpm
+            build/packages/*.pkg
+            build/packages/*.msi
+          if-no-files-found: error
+
   format:
     name: clang-format
     # Pinned: formatting differs between clang-format versions; match the local one (18).
