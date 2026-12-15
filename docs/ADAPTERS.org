@@ -38,7 +38,7 @@ class InputTranslator {          // foreign protocol -> WSC frames
 | Art-Net | cyclic        | UDP 6454, uni/broadcast                 | 1 s / 44 Hz                   | ArtDmx, optional ArtSync, ArtPoll; universe = Port-Address (D-37); =MC= -> broadcast (D-38) |
 | USB DMX | cyclic        | USB serial widget (TD iface USB/SERIAL) | 1 s / 44 Hz (Open DMX: 30 Hz) | per widget type, see USB DMX widgets                                                     |
 | OSC     | event         | UDP (TCP later)                         | n/a / 100 Hz per parameter    | target mapping, see below                                                                |
-| MIDI    | event         | libremidi C API                         | n/a / bandwidth-limited       | notes, CC, MSC, MTC; target mapping                                                      |
+| MIDI    | event         | libremidi (D-43)                        | n/a / bandwidth-limited       | notes, CC, MSC, MTC; target mapping                                                      |
 | RDM     | transactional | Art-Net ArtRdm, USB DMX, RDMnet (E1.33) | request-driven                | self-contained module, see below                                                         |
 | RAW     | event         | per TD iface                            | n/a / configurable            | =TUNNEL_RAW= passthrough                                                                 |
 Art-Net (=src/outputs/artnet/=, codec =src/artnet/=):

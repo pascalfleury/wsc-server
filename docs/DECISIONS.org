@@ -13,7 +13,7 @@ Required to run on Linux, Windows, macOS. vcpkg is the smoothest on Windows. CI 
 :PROPERTIES:
 :DATE: 2026-11-11
 :END:
-Coding guideline. Abseil provides Status/StatusOr, containers, logging, flags, time — replaces tl::expected and spdlog. Libraries with throwing C++ APIs (libdatachannel, libremidi) are used through their C APIs.
+Coding guideline. Abseil provides Status/StatusOr, containers, logging, flags, time — replaces tl::expected and spdlog. Libraries with throwing C++ APIs (libdatachannel) are used through their C APIs; libremidi is the exception (D-43).
 
 * D-03 Stateless forward router, descriptor-only
 :PROPERTIES:
@@ -277,3 +277,10 @@ The server is a headless system service, so each package installs it as one. deb
 :STATUS: confirmed
 :END:
 The whole project is under GPL-3.0-or-later (=LICENSE=, =packaging/copyright=). It is compatible with the upstream WSC project (GPL-3.0-only), to which =libwsc= is to be offered, and with the licenses of our dependencies. =libwsc= may move to Apache-2.0 if closed products, such as consoles, need to embed it; that takes the consent of everyone who holds copyright in it. Confirmed by the user on 2026-12-15.
+
+* D-43 MIDI on libremidi's C++ API, in one file with exceptions on
+:PROPERTIES:
+:DATE: 2026-12-16
+:STATUS: confirmed
+:END:
+libremidi covers ALSA, JACK, PipeWire, CoreMIDI, WinMM and Windows MIDI Services, reports ports that come and go, names ports instead of numbering them, and supports MIDI 2.0; RtMidi, from which it derives, has none of the last three. Its C++ headers do not compile with exceptions off (checked with 5.4.3). So one source file wraps them behind our own MIDI port interface and is built with exceptions on. It catches every exception at its boundary, callbacks included, and returns =absl::Status=; no other file includes a libremidi header. The adapter is tested with a fake of the interface. The C API would need no special build, but hand-written wrappers for handles and callbacks. Confirmed by the user on 2026-12-16.
