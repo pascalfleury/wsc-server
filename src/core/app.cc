@@ -141,14 +141,7 @@ void App::Announce(uint16_t port) {
     announcer_->Update(announcement_);
     return;
   }
-  absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> announcer =
-      MdnsAnnouncer::Create(announcement_);
-  if (!announcer.ok()) {
-    LOG(WARNING) << "Not announced over mDNS, clients need the address: "
-                 << announcer.status();
-    return;
-  }
-  announcer_ = *std::move(announcer);
+  announcer_ = std::make_unique<MdnsAnnouncer>(announcement_);
 }
 
 App::Outcome App::WaitForStopOrRestart() {

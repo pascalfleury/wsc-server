@@ -5,7 +5,8 @@ if(WIN32)
   target_sources(wsc_discovery PRIVATE mdns_announcer_windows.cc)
   target_link_libraries(wsc_discovery PRIVATE dnsapi)
 else()
-  target_sources(wsc_discovery PRIVATE mdns_announcer_dns_sd.cc)
+  target_sources(wsc_discovery PRIVATE dns_sd_operation.cc
+    dns_sd_operation.h mdns_announcer_dns_sd.cc)
   # macOS has dns_sd.h in the SDK and the functions in libSystem.
   find_path(WSC_DNS_SD_INCLUDE dns_sd.h PATH_SUFFIXES avahi-compat-libdns_sd
     REQUIRED)
@@ -16,8 +17,8 @@ else()
   endif()
 endif()
 wsc_target_defaults(wsc_discovery)
-target_link_libraries(wsc_discovery PUBLIC wsc_asio absl::status
-  absl::statusor
+target_link_libraries(wsc_discovery PUBLIC wsc_asio absl::any_invocable
+  absl::status absl::statusor
   PRIVATE wsc_platform absl::log absl::strings absl::synchronization absl::time)
 
 wsc_add_test(mdns_announcer_test wsc_discovery absl::synchronization)

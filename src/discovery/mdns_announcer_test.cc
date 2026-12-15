@@ -15,7 +15,6 @@
 
 #include <optional>
 
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
@@ -78,6 +77,21 @@ TEST(MdnsAnnouncerTest, EncodesTxtWithALengthBytePerEntry) {
 }
 
 #ifndef _WIN32
+// Whether the OS's DNS-SD service runs, asked by a browse that ends at once.
+bool HasDnsSd() {
+  DNSServiceRef ref = nullptr;
+  if (DNSServiceBrowse(
+          &ref, 0, kDNSServiceInterfaceIndexAny,
+          std::string(kWscServiceType).c_str(), "local.",
+          [](DNSServiceRef, DNSServiceFlags, uint32_t, DNSServiceErrorType,
+             const char*, const char*, const char*, void*) {},
+          nullptr) != kDNSServiceErr_NoError) {
+    return false;
+  }
+  DNSServiceRefDeallocate(ref);
+  return true;
+}
+
 // What a resolve of one service instance found.
 struct Resolved {
   uint16_t port = 0;
@@ -132,6 +146,7 @@ bool ResolvesOnPort(const std::string& name, std::string_view type,
 }
 
 TEST(MdnsAnnouncerOnTheOsTest, ClientsResolveTheServerAndEachUpdate) {
+  if (!HasDnsSd()) GTEST_SKIP() << "no DNS-SD service";
   Announcement announcement = {.name = absl::StrCat("wsc-test-", getpid()),
                                .id = "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
                                .version = "1.1.0",
@@ -139,12 +154,7 @@ TEST(MdnsAnnouncerOnTheOsTest, ClientsResolveTheServerAndEachUpdate) {
                                .port = 47110,
                                .api_port = 47111,
                                .address = ""};
-  absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> announcer =
-      MdnsAnnouncer::Create(announcement);
-  if (absl::IsUnavailable(announcer.status())) {
-    GTEST_SKIP() << "no DNS-SD service: " << announcer.status();
-  }
-  ASSERT_TRUE(announcer.ok()) << announcer.status();
+  MdnsAnnouncer announcer(announcement);
 
   EXPECT_THAT(
       Resolve(announcement.name, kWscServiceType),
@@ -157,7 +167,7 @@ TEST(MdnsAnnouncerOnTheOsTest, ClientsResolveTheServerAndEachUpdate) {
   announcement.port = 47112;
   announcement.api_port = 47113;
   announcement.address = "127.0.0.1";
-  (*announcer)->Update(announcement);
+  announcer.Update(announcement);
   EXPECT_TRUE(ResolvesOnPort(announcement.name, kWscServiceType, 47112));
   EXPECT_TRUE(ResolvesOnPort(announcement.name, kApiServiceType, 47113));
   EXPECT_THAT(
@@ -169,6 +179,7 @@ TEST(MdnsAnnouncerOnTheOsTest, ClientsResolveTheServerAndEachUpdate) {
 // Avahi refuses a name another program on this host has, and the announcer
 // numbers it. mDNSResponder (macOS) renames by itself, after its probing.
 TEST(MdnsAnnouncerOnTheOsTest, ASecondServerOfTheSameNameGetsANumber) {
+  if (!HasDnsSd()) GTEST_SKIP() << "no DNS-SD service";
   const Announcement first = {.name = absl::StrCat("wsc-twin-", getpid()),
                               .id = "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
                               .version = "1.1.0",
@@ -176,20 +187,13 @@ TEST(MdnsAnnouncerOnTheOsTest, ASecondServerOfTheSameNameGetsANumber) {
                               .port = 47120,
                               .api_port = 47121,
                               .address = ""};
-  absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> one =
-      MdnsAnnouncer::Create(first);
-  if (absl::IsUnavailable(one.status())) {
-    GTEST_SKIP() << "no DNS-SD service: " << one.status();
-  }
-  ASSERT_TRUE(one.ok()) << one.status();
+  const MdnsAnnouncer one(first);
+  ASSERT_TRUE(ResolvesOnPort(first.name, kWscServiceType, 47120));
   Announcement second = first;
   second.port = 47122;
   second.api_port = 47123;
-  const absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> two =
-      MdnsAnnouncer::Create(second);
-  ASSERT_TRUE(two.ok()) << two.status();
+  const MdnsAnnouncer two(second);
 
-  EXPECT_TRUE(ResolvesOnPort(first.name, kWscServiceType, 47120));
   EXPECT_TRUE(ResolvesOnPort(first.name + " (2)", kWscServiceType, 47122));
   EXPECT_TRUE(ResolvesOnPort(first.name + " (2)", kApiServiceType, 47123));
 }

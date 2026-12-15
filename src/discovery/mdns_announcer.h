@@ -2,6 +2,7 @@
 #define WSC_SERVER_SRC_DISCOVERY_MDNS_ANNOUNCER_H_
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -10,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "libwsc_server/asio.h"
 
@@ -57,36 +59,41 @@ using MdnsRegistrationPtr =
     std::unique_ptr<MdnsRegistration, MdnsRegistrationDeleter>;
 // unavailable when the OS service does not take it, e.g. when it does not
 // run. Its replies are handled on `executor`, which runs one thread.
+// `on_failed` runs there when the registration ends by itself, e.g. because
+// the OS service stopped, maybe once per service type; it must not delete the
+// registration. Windows only logs such a failure.
 absl::StatusOr<MdnsRegistrationPtr> RegisterMdns(
-    const asio::any_io_executor& executor, const Announcement& announcement);
+    const asio::any_io_executor& executor, const Announcement& announcement,
+    std::function<void(absl::Status)> on_failed);
 
 // Announces the server through the OS's DNS-SD service (Avahi,
 // mDNSResponder, Windows DNS-SD) until it is destroyed, on a thread of its
 // own. The OS renames the instance when another one on the network has its
-// name.
+// name. While the OS service does not take the registration, the announcer
+// tries again every 10 s.
 class MdnsAnnouncer {
  public:
-  // unavailable when the OS service does not take the registration.
-  static absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> Create(
-      Announcement announcement);
-
+  explicit MdnsAnnouncer(Announcement announcement);
   ~MdnsAnnouncer();
   MdnsAnnouncer(const MdnsAnnouncer&) = delete;
   MdnsAnnouncer& operator=(const MdnsAnnouncer&) = delete;
 
   // Registers again when `announcement` differs from the one announced, or
   // when the last registration failed (D-29). Thread-safe and does not
-  // wait; failures are logged.
+  // wait.
   void Update(Announcement announcement);
 
  private:
-  explicit MdnsAnnouncer(Announcement announcement);
+  void Register();
+  void Fail(const absl::Status& status);
 
   // Declaration order is teardown order in reverse: the thread is joined,
   // then the registration ends, then the io_context goes.
   asio::io_context io_;
   asio::executor_work_guard<asio::io_context::executor_type> work_;
+  asio::steady_timer retry_;          // on the thread
   Announcement announcement_;         // on the thread
+  bool failing_ = false;              // on the thread; logged already
   MdnsRegistrationPtr registration_;  // on the thread; null when it failed
   std::jthread thread_;
 };

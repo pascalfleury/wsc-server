@@ -1,13 +1,17 @@
 #include "src/discovery/mdns_announcer.h"
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <utility>
 
 #include "absl/log/log.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -18,6 +22,7 @@ namespace {
 
 constexpr size_t kMaxLabel = 63;
 constexpr size_t kMaxTxtEntry = 255;
+constexpr std::chrono::seconds kRetryInterval{10};
 
 // `text` cut to at most `max` bytes, before a UTF-8 continuation byte.
 std::string_view CutUtf8(std::string_view text, size_t max) {
@@ -60,21 +65,13 @@ std::string EncodeTxt(
   return record;
 }
 
-absl::StatusOr<std::unique_ptr<MdnsAnnouncer>> MdnsAnnouncer::Create(
-    Announcement announcement) {
-  std::unique_ptr<MdnsAnnouncer> announcer(
-      new MdnsAnnouncer(std::move(announcement)));
-  absl::StatusOr<MdnsRegistrationPtr> registration =
-      RegisterMdns(announcer->io_.get_executor(), announcer->announcement_);
-  if (!registration.ok()) return registration.status();
-  announcer->registration_ = *std::move(registration);
-  announcer->thread_ = std::jthread([io = &announcer->io_] { io->run(); });
-  return announcer;
-}
-
 MdnsAnnouncer::MdnsAnnouncer(Announcement announcement)
     : work_(asio::make_work_guard(io_)),
-      announcement_(std::move(announcement)) {}
+      retry_(io_),
+      announcement_(std::move(announcement)) {
+  asio::post(io_, [this] { Register(); });
+  thread_ = std::jthread([this] { io_.run(); });
+}
 
 MdnsAnnouncer::~MdnsAnnouncer() {
   work_.reset();
@@ -86,16 +83,38 @@ MdnsAnnouncer::~MdnsAnnouncer() {
 void MdnsAnnouncer::Update(Announcement announcement) {
   asio::post(io_, [this, announcement = std::move(announcement)] {
     if (announcement == announcement_ && registration_ != nullptr) return;
-    registration_.reset();
     announcement_ = announcement;
-    absl::StatusOr<MdnsRegistrationPtr> registration =
-        RegisterMdns(io_.get_executor(), announcement_);
-    if (!registration.ok()) {
-      LOG(WARNING) << "Not announced as \"" << announcement_.name
-                   << "\": " << registration.status();
-      return;
-    }
-    registration_ = *std::move(registration);
+    Register();
+  });
+}
+
+void MdnsAnnouncer::Register() {
+  retry_.cancel();
+  registration_.reset();
+  absl::StatusOr<MdnsRegistrationPtr> registration = RegisterMdns(
+      io_.get_executor(), announcement_, [this](const absl::Status& status) {
+        // Posted: Fail() deletes the registration that is calling.
+        asio::post(io_, [this, status] { Fail(status); });
+      });
+  if (!registration.ok()) {
+    Fail(registration.status());
+    return;
+  }
+  registration_ = *std::move(registration);
+  failing_ = false;
+}
+
+void MdnsAnnouncer::Fail(const absl::Status& status) {
+  if (!failing_) {
+    LOG(WARNING) << "Not announced over mDNS as \"" << announcement_.name
+                 << "\", clients need the address: " << status;
+  }
+  failing_ = true;
+  registration_.reset();
+  // Also cancels the wait of an earlier failure of the same registration.
+  retry_.expires_after(kRetryInterval);
+  retry_.async_wait([this](const std::error_code& error) {
+    if (!error) Register();
   });
 }
 
