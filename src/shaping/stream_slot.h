@@ -31,18 +31,14 @@ class StreamSlot {
   // The value to send now, or nullptr when nothing is due. The returned value
   // stays valid until the next Update() or Poll().
   const Value* Poll(absl::Time now) {
-    if (now < NextDeadline()) return nullptr;
-    if (dirty_) {
-      std::swap(front_, back_);
-      dirty_ = false;
-      has_front_ = true;
-    } else {
-      Count(counters_.repeats);
-    }
-    Count(counters_.sent);
-    last_sent_ = now;
-    return &front_;
+    return now < NextDeadline() ? nullptr : Take(now);
   }
+
+  // The newest value if it has not been sent, however short ago the last send
+  // was; nullptr when there is none. For an event that must not overtake it.
+  const Value* Flush(absl::Time now) { return dirty_ ? Take(now) : nullptr; }
+
+  [[nodiscard]] absl::Time last_sent() const { return last_sent_; }
 
   // When Poll() has something to send next; InfiniteFuture when nothing will
   // be due until the next Update().
@@ -57,6 +53,19 @@ class StreamSlot {
   }
 
  private:
+  const Value* Take(absl::Time now) {
+    if (dirty_) {
+      std::swap(front_, back_);
+      dirty_ = false;
+      has_front_ = true;
+    } else {
+      Count(counters_.repeats);
+    }
+    Count(counters_.sent);
+    last_sent_ = now;
+    return &front_;
+  }
+
   static void Count(Counter* counter) {
     if (counter != nullptr) counter->Add();
   }

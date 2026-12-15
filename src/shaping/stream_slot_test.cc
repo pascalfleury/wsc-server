@@ -40,6 +40,22 @@ TEST(StreamSlotTest, CoalescesUpdatesWithinTheMinimumInterval) {
   EXPECT_EQ(Sent(slot, kStart + absl::Milliseconds(25)), 3);  // 2 never sent
 }
 
+TEST(StreamSlotTest, FlushSendsAnUnsentValueBeforeTheMinimumInterval) {
+  StreamSlot<int> slot(kLimits);
+  EXPECT_EQ(slot.Flush(kStart), nullptr);
+  slot.Update(1);
+  ASSERT_EQ(Sent(slot, kStart), 1);
+  EXPECT_EQ(slot.Flush(kStart), nullptr);  // sent already
+  slot.Update(2);
+  const absl::Time soon = kStart + absl::Milliseconds(1);
+  const int* value = slot.Flush(soon);
+  ASSERT_NE(value, nullptr);
+  EXPECT_EQ(*value, 2);
+  EXPECT_EQ(slot.last_sent(), soon);
+  slot.Update(3);  // the interval counts from the flush
+  EXPECT_EQ(slot.NextDeadline(), soon + absl::Milliseconds(25));
+}
+
 TEST(StreamSlotTest, RepeatsTheLastValueAtTheKeepaliveInterval) {
   StreamSlot<int> slot(kLimits);
   slot.Update(7);
