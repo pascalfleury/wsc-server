@@ -53,6 +53,7 @@ esac
   exit 1
 }
 
+set --  # more options for configuring
 case $platform in
   linux | raspi)
     command -v rpmbuild >/dev/null || {
@@ -62,7 +63,13 @@ case $platform in
     generators="DEB;RPM"
     ;;
   osx) generators=productbuild ;;
-  windows) generators=WIX ;;
+  windows)
+    generators=WIX
+    # The libraries and the C++ runtime go into the executable, the only
+    # program file in the MSI: no DLLs to ship.
+    set -- -DVCPKG_TARGET_TRIPLET=x64-windows-static \
+      -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+    ;;
 esac
 
 if [ -z "${CMAKE_BUILD_PARALLEL_LEVEL:-}" ]; then
@@ -73,7 +80,7 @@ fi
 
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 scripts/update_assets.sh --check
-cmake --preset release
+cmake --preset release "$@"
 cmake --build --preset release
 ctest --preset release
 (cd build/release && cpack -G "$generators" -C Release)

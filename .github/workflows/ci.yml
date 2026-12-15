@@ -66,6 +66,39 @@ jobs:
             build/packages/*.pkg
             build/packages/*.msi
           if-no-files-found: error
+      # Installs the MSI silently, without and with its "Start the server"
+      # checkbox.
+      - if: runner.os == 'Windows'
+        name: Install the MSI
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem build/packages/*.msi).FullName
+          $exe = "$env:ProgramFiles\WSC Server\bin\wsc-server.exe"
+          function Msi([string]$arguments) {
+            $p = Start-Process msiexec "$arguments /qn /l*v msi.log" -Wait -PassThru
+            if ($p.ExitCode -ne 0) {
+              Get-Content msi.log -Tail 150
+              throw "msiexec $arguments failed: $($p.ExitCode)"
+            }
+          }
+          function Check([string]$start, [string]$status) {
+            $s = Get-Service wsc-server
+            if ("$($s.StartType)" -ne $start) { throw "start type $($s.StartType), not $start" }
+            $s.WaitForStatus($status, "00:00:30")
+            "service: $start, $status"
+          }
+          Msi "/i `"$msi`""
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw "wsc-server does not run: $LASTEXITCODE" }
+          # The runner has the C++ runtime, a user's machine may not.
+          $bytes = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($exe))
+          if ($bytes -cmatch "(VCRUNTIME|MSVCP)\w*\.dll") { throw "needs $($Matches[0])" }
+          Check Manual Stopped
+          Msi "/x `"$msi`""
+          if (Get-Service wsc-server -ErrorAction Ignore) { throw "the service is still there" }
+          Msi "/i `"$msi`" AUTOSTART=1"
+          Check Automatic Running
+          Msi "/x `"$msi`""
 
   format:
     name: clang-format
