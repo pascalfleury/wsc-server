@@ -3,11 +3,11 @@
   "display_name": "WSC Server",
   "summary": "Web Show Control (WSC) gateway server",
   "description": "Receives Web Show Control (WSC) traffic from consoles and forwards it to show-control protocols (Art-Net, sACN, DMX512 over USB, ...), and routes feedback from them back to the consoles.",
-  "homepage": "",
+  "homepage": "http://wsc-server.dramacontrol.org",
   "license": "",
-  "author": "",
-  "email": "",
-  "app_id": "",
+  "author": "Pascal Fleury",
+  "email": "fleury@dramacontrol.org",
+  "app_id": "org.dramacontrol.wsc-server",
   "icon": "logo.png",
   "msi_upgrade_code": "D8A2D7FB-3071-4D1E-8398-E17D82A915B7"
 }

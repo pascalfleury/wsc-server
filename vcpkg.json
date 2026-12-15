@@ -2,6 +2,10 @@
   "name": "wsc-server",
   "version-string": "0.1.0",
   "description": "Web Show Control (WSC) gateway server",
+  "homepage": "http://wsc-server.dramacontrol.org",
+  "maintainers": [
+    "Pascal Fleury <fleury@dramacontrol.org>"
+  ],
   "dependencies": [
     "abseil",
     "asio",
