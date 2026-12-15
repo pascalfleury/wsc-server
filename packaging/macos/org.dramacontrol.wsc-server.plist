@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>wsc-server</string>
+  <string>org.dramacontrol.wsc-server</string>
   <key>ProgramArguments</key>
   <array>
     <string>/usr/local/bin/wsc-server</string>

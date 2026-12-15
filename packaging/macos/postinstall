@@ -5,11 +5,11 @@
 # (startup-postinstall) enables it.
 [ "$3" = / ] || exit 0  # $3: the target volume
 # "=> disabled" / "=> true": disabled; "=> enabled" / "=> false": enabled.
-state=$(launchctl print-disabled system | grep '"wsc-server" =>')
+state=$(launchctl print-disabled system | grep -F '"org.dramacontrol.wsc-server" =>')
 case "$state" in
   *enabled* | *false*)
-    exec launchctl bootstrap system /Library/LaunchDaemons/wsc-server.plist ;;
+    exec launchctl bootstrap system /Library/LaunchDaemons/org.dramacontrol.wsc-server.plist ;;
   *disabled* | *true*) ;;
-  *) launchctl disable system/wsc-server ;;
+  *) launchctl disable system/org.dramacontrol.wsc-server ;;
 esac
 exit 0

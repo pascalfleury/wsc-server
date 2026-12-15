@@ -15,7 +15,7 @@ if(APPLE)
   set(CPACK_PACKAGING_INSTALL_PREFIX /)
   install(TARGETS wsc-server RUNTIME DESTINATION usr/local/bin
     COMPONENT server)
-  install(FILES packaging/macos/wsc-server.plist
+  install(FILES packaging/macos/org.dramacontrol.wsc-server.plist
     DESTINATION Library/LaunchDaemons COMPONENT server)
   install(FILES LICENSE packaging/copyright
     DESTINATION usr/local/share/doc/wsc-server COMPONENT server)
