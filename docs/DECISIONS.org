@@ -270,3 +270,10 @@ Components are not reconfigured while they run. =POST /api/v1/restart= tears dow
 :STATUS: confirmed
 :END:
 The server is a headless system service, so each package installs it as one. deb and rpm cover the Linux distributions, a =.pkg= installer places the executable and the LaunchDaemon on macOS, and an MSI installs the Windows service. Flatpak and AppImage are left out: Flatpak sandboxes desktop applications and cannot install a system service, and an AppImage is a single portable file that nothing installs as a service. A DMG is left out too: it holds an application to drag into Applications, not a daemon. The packages take their metadata and icons from =assets/= (=scripts/update_assets.sh=). Choices confirmed by the user on 2026-12-14.
+
+* D-42 License: GPL-3.0-or-later
+:PROPERTIES:
+:DATE: 2026-12-15
+:STATUS: confirmed
+:END:
+The whole project is under GPL-3.0-or-later (=LICENSE=, =packaging/copyright=). It is compatible with the upstream WSC project (GPL-3.0-only), to which =libwsc= is to be offered, and with the licenses of our dependencies. =libwsc= may move to Apache-2.0 if closed products, such as consoles, need to embed it; that takes the consent of everyone who holds copyright in it. Confirmed by the user on 2026-12-15.

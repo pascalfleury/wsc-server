@@ -3,6 +3,7 @@
   "version-string": "0.1.0",
   "description": "Web Show Control (WSC) gateway server",
   "homepage": "http://wsc-server.dramacontrol.org",
+  "license": "GPL-3.0-or-later",
   "maintainers": [
     "Pascal Fleury <fleury@dramacontrol.org>"
   ],

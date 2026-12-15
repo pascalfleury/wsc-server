@@ -17,6 +17,8 @@ if(APPLE)
     COMPONENT server)
   install(FILES packaging/macos/wsc-server.plist
     DESTINATION Library/LaunchDaemons COMPONENT server)
+  install(FILES LICENSE packaging/copyright
+    DESTINATION usr/local/share/doc/wsc-server COMPONENT server)
   # startup has no files, but its package needs a root directory.
   install(CODE "file(MAKE_DIRECTORY \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/Library/LaunchDaemons\")"
     COMPONENT startup)
@@ -31,8 +33,11 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     DESTINATION lib/systemd/system)
   install(FILES packaging/udev/60-wsc-server-usb-dmx.rules
     DESTINATION lib/udev/rules.d)
+  install(FILES LICENSE packaging/copyright
+    DESTINATION share/doc/wsc-server)
 else()
   install(TARGETS wsc-server RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(FILES LICENSE packaging/copyright DESTINATION .)
   # The service, and the dialog with the "Start the server" checkbox.
   set(CPACK_WIX_PATCH_FILE ${pkg}/windows/service.xml)
   set(CPACK_WIX_EXTRA_SOURCES ${pkg}/windows/ui.wxs)
@@ -54,6 +59,9 @@ else()
   set(CPACK_PACKAGE_CONTACT "${WSC_NAME} maintainers")
 endif()
 set(CPACK_STRIP_FILES ON)
+# The MSI's and the .pkg's license page; WiX takes only .txt and .rtf.
+configure_file(LICENSE ${PROJECT_BINARY_DIR}/LICENSE.txt COPYONLY)
+set(CPACK_RESOURCE_FILE_LICENSE ${PROJECT_BINARY_DIR}/LICENSE.txt)
 
 # deb and rpm: dependencies found from the binary; one set of install
 # scripts for both.
