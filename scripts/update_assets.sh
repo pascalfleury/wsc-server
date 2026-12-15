@@ -24,7 +24,12 @@ case ${1:-} in
 esac
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
-exec python3 - "$root" "${1:-}" <<'PYTHON'
+# Windows often has python, not python3.
+python=$(command -v python3 || command -v python) || {
+  echo "update_assets.sh: needs python3" >&2
+  exit 1
+}
+exec "$python" - "$root" "${1:-}" <<'PYTHON'
 import hashlib
 import json
 import pathlib
