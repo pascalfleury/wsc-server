@@ -3,7 +3,7 @@
 set(WSC_NAME "wsc-server")
 set(WSC_DISPLAY_NAME "WSC Server")
 set(WSC_SUMMARY "Web Show Control (WSC) gateway server")
-set(WSC_DESCRIPTION "Receives Web Show Control (WSC) traffic from consoles and forwards it to show-control protocols (Art-Net, sACN, DMX512 over USB, ...), and routes feedback from them back to the consoles.")
+set(WSC_DESCRIPTION "Receives Web Show Control (WSC) traffic from consoles and forwards it to show-control protocols (Art-Net, sACN, DMX over USB, MIDI, OSC, RDM, ...), and routes feedback from them back to the consoles.")
 set(WSC_HOMEPAGE "http://wsc-server.dramacontrol.org")
 set(WSC_LICENSE "GPL-3.0-or-later")
 set(WSC_AUTHOR "Pascal Fleury")
