@@ -73,7 +73,7 @@ struct StreamSlot {
 - Timers: one timer per adapter, not one per stream. Each tick sends the due streams and re-arms the timer for the earliest =NextDeadline()= (a scan over the adapter's streams; a min-heap if a single adapter ever carries enough streams to make the scan show up).
 
 ** FIFO (kFifo)
-Bounded ring of =shared_ptr<const Frame>=, drained at max rate. Never coalesced or repeated. Overflow -> =STATE_ERROR= to originator.
+Bounded ring of =shared_ptr<const Frame>=, drained at max rate. Never coalesced or repeated. Overflow -> =STATE_ERROR= to originator. The OSC output has no max rate for cues and needs no ring: each goes out as it arrives.
 
 * Arbitration and source loss (=src/shaping/=)
 WSC says nothing about several consoles driving the same target. Each output stream has an arbiter, on the adapter strand, between the router and the shaper (D-22, D-23). A *source* is a session or the =SacnToWsc= virtual session; for sACN input, each upstream sACN source is already resolved by =SacnToWsc=.
@@ -101,7 +101,7 @@ enum class LossAction : uint8_t { kHold, kRelease, kSafeValue };
 | kExclusive | first source owns the stream until it stops or is lost; others get =STATE_ERROR(CONFIG_ERROR)= | machine protocols (Modbus, CANopen, EtherCAT, PROFINET), =MOTION= and =ENV= addresses |
 | kLastWriter | latest update wins, no per-slot merge | event and transactional streams |
 - Cues (=CONTROL_CUE=) are never arbitrated: all go out in arrival order. Timecode: kExclusive.
-- The code has the two DMX-family modes (=Arbitration= in =universe_merge.h=); =kExclusive= and =kLastWriter= arrive with the first adapter that needs them.
+- The code has the two DMX-family modes in =Arbitration= (=universe_merge.h=); the OSC output applies kLastWriter and kExclusive per parameter itself (=osc_streams.cc=).
 - sACN output: by default the server merges and sends as one source (one CID per output). Option: one sACN source (own CID) per session, so downstream sACN receivers merge instead.
 - sACN CIDs are derived, never stored (D-28): =CID = UUIDv5(namespace = server ID, name)= with name =sacn-output/<output id>= per output, or =sacn-session/<stable client identity>= per session. The same server and output always get the same CID across restarts, and two servers never share one. The per-session form needs a client identity that survives reconnects (open point below).
 

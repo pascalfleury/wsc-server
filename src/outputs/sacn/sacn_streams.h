@@ -15,6 +15,7 @@
 #include "src/e131/e131.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
@@ -47,6 +48,7 @@ class SacnStreams {
   using Config = SacnConfig;
   static constexpr std::string_view kName = "sacn";  // in metric paths
   static constexpr wsc::Protocol kProtocol = wsc::Protocol::kSacn;
+  static constexpr DeliveryModel kModel = DeliveryModel::kCyclic;
 
   // Counts into `metrics` under /outputs/sacn (CONFIG.org, "Metrics").
   SacnStreams(SacnConfig config, DatagramSender& sender, Metrics& metrics)

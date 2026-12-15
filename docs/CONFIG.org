@@ -23,6 +23,7 @@ The paths each component owns:
 | =cfg=   | =/outputs/sacn=          | =merge=, =loss_action=, =ranges=                                                     | sACN output     |
 | =cfg=   | =/outputs/artnet=        | =merge=, =loss_action=, =ranges=, =sync=, =strict=                                   | Art-Net output  |
 | =cfg=   | =/outputs/dmx512=        | =ranges=                                                                             | DMX512 output   |
+| =cfg=   | =/outputs/osc=           | =map=                                                                                | OSC output      |
 | =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                                                | E1.31 input     |
 | =cfg=   | =/usb_dmx/devices/{key}= | =kind=, =universes=                                                                  | USB DMX service |
 | =info=  | =/server=                | =id=, =name=, =version=, =port=, =api_port=, =generation=, =started=, =last_restart= | =App=           |
@@ -35,6 +36,20 @@ The paths each component owns:
 | =state= | =/outputs/{output}/locks= | the locked exclusive ranges of =sacn=, =artnet=, =dmx512=; =null= releases one       | each output     |
 
 =ranges= holds each universe's channel range table (D-23, DATAPATH.org "Channel ranges"), keyed by the universe (sACN 1-63999, Art-Net port address 0-32767, DMX512 the WSC universe): an array of ={"first", "last", "merge", "on_loss", "safe_value"}=, where =merge= is =htp=, =ltp= or =exclusive=, =on_loss= is =hold= (default) or =safe_value=, and =safe_value= has one value per channel. Ranges do not overlap. An exclusive range without =on_loss= is rejected when saved (F-29), and so is one on an output whose =loss_action= is =release=. A lock is keyed =<universe>:<first>-<last>@<where>=, where =where= is the stream's destination (=all= for Art-Net to every node) or =port <id>= for DMX512; its value repeats those fields and =on_loss=.
+
+=map= of =/outputs/osc= is the target map (D-24, ADAPTERS.org "Target mapping"): an array of entries, of which the first that matches a message is used.
+| Key           | Holds                                                                                                        |
+|---------------+--------------------------------------------------------------------------------------------------------------|
+| =address=     | the WSC address in dot notation; =INDEX= stands for any number; a custom segment is written as its text       |
+| =message=     | =cue= or =param=                                                                                             |
+| =path=        | the OSC address; each ={index}= takes the next =INDEX=, ={action}= the cue's action in lower case             |
+| =destination= | optional: only messages to this =a.b.c.d[:port]=                                                             |
+| =action=      | optional, cues: only this action (=load=, =start=, =stop=, =pause=, =resume=, =release=)                     |
+| =type=        | optional, parameters: =int32=, =int64=, =float32=, =float64=, =bool= or =string=                             |
+| =on_loss=     | parameters: =hold= or =safe_value=; makes the parameter exclusive, required for =motion= and =env= addresses |
+| =safe_value=  | the value sent when the owner is lost, with =on_loss= =safe_value=; needs =type=                             |
+
+={"address": "lighting.cue.INDEX", "message": "cue", "action": "start", "path": "/eos/cue/{index}/fire"}=
 
 =/usb_dmx/devices/{key}= is a collection node: =/usb_dmx= hands =devices= to it, and =key= is the device's serial number or USB socket. Device tables live in =info= at =/{protocol}/devices= (F-54). Times in =info= are UTC wall clock times (RFC 3339); state names are stable lowercase words (=no_access=, =unassigned=, ...) that clients may key their own texts on.
 
@@ -152,11 +167,11 @@ At most =/server/max_event_streams= clients (default 4) follow the stream at onc
 |----------------------------------------------------------+------------------------------------------------------------------------------|
 | =frame_pool/exhausted=                                   | packets dropped because the frame pool reached its memory cap               |
 | =outputs/{output}/applied=, =rejected=                   | packets the output took, and those it answered with an error               |
-| =outputs/{output}/send_errors=                           | datagrams that could not be encoded or sent (sACN, Art-Net)                 |
+| =outputs/{output}/send_errors=                           | datagrams that could not be encoded or sent (sACN, Art-Net, OSC)            |
 | =outputs/{output}/streams/{to}/{universe}/updates=       | values the stream received                                                   |
 | =.../sent=, =.../repeats=, =.../coalesced=               | values sent (repeats included), sent again for keepalive, overwritten unsent |
 
-={output}= is =sacn=, =artnet= or =dmx512=. ={to}= is the destination =a.b.c.d:port=, =all= for an Art-Net stream sent to every node of its universe, or the =port_id= of a USB DMX port (=/info/usb_dmx=). A stream's counters stay after the stream ends. For example:
+={output}= is =sacn=, =artnet=, =dmx512= or =osc=. The OSC output counts all its parameters together under =outputs/osc/params/= (=updates=, =sent=, =coalesced=) and its cues under =outputs/osc/cues/sent=. ={to}= is the destination =a.b.c.d:port=, =all= for an Art-Net stream sent to every node of its universe, or the =port_id= of a USB DMX port (=/info/usb_dmx=). A stream's counters stay after the stream ends. For example:
 
 ={"since_start": {"outputs": {"sacn": {"applied": 1200, "streams": {"239.255.0.1:5568": {"1": {"sent": 980, "coalesced": 220}}}}}}, "since_restart": {...}}=
 

@@ -37,7 +37,7 @@ class InputTranslator {          // foreign protocol -> WSC frames
 | sACN    | cyclic        | UDP 5568, multicast/unicast             | 1 s / 44 Hz                   | priority from TD =PRIORITY= (default 100), sync, termination (3 pkts); =MC= -> multicast |
 | Art-Net | cyclic        | UDP 6454, uni/broadcast                 | 1 s / 44 Hz                   | ArtDmx, optional ArtSync, ArtPoll; universe = Port-Address (D-37); =MC= -> broadcast (D-38) |
 | USB DMX | cyclic        | USB serial widget (TD iface USB/SERIAL) | 1 s / 44 Hz (Open DMX: 30 Hz) | per widget type, see USB DMX widgets                                                     |
-| OSC     | event         | UDP (TCP later)                         | n/a / configurable            | target mapping, see below                                                                |
+| OSC     | event         | UDP (TCP later)                         | n/a / 100 Hz per parameter    | target mapping, see below                                                                |
 | MIDI    | event         | libremidi C API                         | n/a / bandwidth-limited       | notes, CC, MSC, MTC; target mapping                                                      |
 | RDM     | transactional | Art-Net ArtRdm, USB DMX, RDMnet (E1.33) | request-driven                | self-contained module, see below                                                         |
 | RAW     | event         | per TD iface                            | n/a / configurable            | =TUNNEL_RAW= passthrough                                                                 |
@@ -48,6 +48,14 @@ Art-Net (=src/outputs/artnet/=, codec =src/artnet/=):
 - The =ArtNetListener= owns UDP port 6454. While the Art-Net output has at least one stream, it sends an ArtPoll to the directed broadcast addresses every 2.5 s, as Art-Net 4 requires of every controller, and from port 6454, so that replies reach it; like QLC+, it does not poll while nothing uses Art-Net. It answers each ArtPoll with an ArtPollReply sent to the poller: style controller, no DMX ports, the address the poller reaches the server at. It hands each ArtPollReply to =ArtNetStreams=, which keeps the subscriptions (Port-Addresses of the node's input and output ports) per node and drops a node that has not answered for 5.5 s. In strict mode it gives a targeted ArtPoll no reply (the server has no ports in any range) and waits a random 0-1 s before each reply. When another program holds the port without sharing it, the server logs a warning and runs without the listener.
 - ArtDmx and ArtSync leave from the shared UDP sender's port, not from 6454.
 - Not yet: the node table in =DISCOVER= (phase 10b), ArtTimeCode, ArtRdm (RDM module).
+
+OSC (=src/outputs/osc/=, codec =src/osc/=):
+- Takes =CONTROL_CUE= and =CONTROL_PARAM= with a TD IPv4 address; port 0 means 8000, spec 05's default. =STREAM_CHANNELS= and =STREAM_TIMECODE= carry no WSC address to map and get =STATE_ERROR(VALIDATION_FAILED)=.
+- Each message is one OSC 1.0 message in one datagram, without bundles: a cue has no argument, a parameter has one.
+- The target map (=/outputs/osc/map=, CONFIG.org) gives the OSC address and the argument type. Without an entry, the OSC address is the WSC address with slashes, and a cue's ends with its action, as the upstream JS server sends it: =/lighting/cue/42/START=. Without the action, a STOP would look like a GO.
+- Without a configured type, integers and booleans become int32 (int64 when they do not fit), floats float32, strings strings. A value that does not fit the configured type gets =STATE_ERROR(VALIDATION_FAILED)=. So does an address with characters that OSC reserves for patterns (=# * , ? [ ] { }=), or with spaces or non-ASCII characters.
+- Cues leave at once, in arrival order, without a rate limit: a datagram does not wait for the device, so no queue builds up. Each parameter is a stream of its latest value, at most every 10 ms, without repeats. A parameter value that still waits is sent before a cue to the same destination, so a cue never overtakes what the console set before it.
+- A parameter whose entry has =on_loss= is exclusive: the first source that writes it owns it, others get =STATE_ERROR(CONFIG_ERROR)=. When the owner is lost, the safe value is sent, or nothing (hold), and the next source that writes the parameter owns it. =motion= and =env= parameters are refused without such an entry (F-29). Other parameters take the latest write. Cues are never arbitrated.
 
 44 Hz is the DMX512 frame-rate ceiling for a full 512-slot universe. sACN receivers declare a source lost after 2.5 s without data, so keepalive must stay well under that.
 Later: KiNET, MIDI 2.0, NDI, VISCA, Modbus, ... per WSC protocol list. Expected models: KiNET cyclic; MIDI 2.0, MQTT, WebSocket, tally, GPI/GPO event; Modbus, HTTP, VISCA, CANopen SDO transactional; EtherCAT / PROFINET cyclic. The model list is our own reading of these protocols, to check when each adapter is designed.
@@ -64,7 +72,7 @@ Spec 03 and 04 say that software-specific identifiers (OSC path, QLab cue number
   | VISCA    | command (preset recall, pan/tilt)                                                    |
   | HTTP     | method + path + body template                                                        |
   | MQTT     | topic + payload template                                                             |
-- =INDEX= segments become placeholders. Without a configured entry, OSC and MQTT fall back to the dot notation as path/topic (=lighting.cue.42= -> =/lighting/cue/42=); other protocols answer =STATE_ERROR(NO_ROUTE)=.
+- =INDEX= segments become placeholders. Without a configured entry, OSC and MQTT fall back to the dot notation as path/topic (=lighting.layer.2.intensity= -> =/lighting/layer/2/intensity=); other protocols answer =STATE_ERROR(NO_ROUTE)=.
 - The same map, read backwards, turns OSC/MIDI feedback into WSC addresses for the feedback JSON (F-41).
 - Not the router's job: the router stays stateless and only picks the adapter; the adapter resolves the item.
 - Upstream proposal: a TD param (e.g. =0x06 TARGET=, UTF-8) carrying the protocol item, so consoles can send it directly. When present, it overrides the map.
@@ -135,7 +143,7 @@ Each adapter that can find devices keeps its own device table, refreshed in the 
 - Not included: KiNET, AES70/OCA, NDI, Dante discovery (later, with their adapters).
 
 * Open points
-- [ ] =TargetMap= config schema per protocol (OSC and MIDI first).
+- [ ] =TargetMap= config schema per protocol after OSC (MIDI next).
 - [ ] Defaults above come from secondary sources (vendor docs, forums); check against the E1.31 and Art-Net 4 texts when available.
 - [ ] Art-Net OEM code: Artistic Licence requires every implementation to register one; the ArtPoll and ArtPollReply carry =0x00FF= until then (QLC+ sends =0xFFFF=), and ESTA =0x7FF0= (prototype range) until the server has an ESTA manufacturer ID.
 - [ ] Art-Net user guide credit: "Art-Net™ Designed by and Copyright Artistic Licence", required of every implementation.

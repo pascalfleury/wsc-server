@@ -1,9 +1,13 @@
 // Restarts of the whole server in its process (D-40) with WSC clients
 // connected over loopback.
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 
@@ -12,7 +16,12 @@
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
+#include "libwsc/packet.h"
 #include "libwsc/testing/packets.h"
+#include "libwsc/transport.h"
+#include "libwsc/types.h"
+#include "libwsc_server/asio.h"
+#include "src/config/config_error.h"
 #include "src/core/app.h"
 #include "tests/ws_client.h"
 
@@ -92,6 +101,68 @@ TEST_F(AppRestartTest, InfoReadsTheSameWhileNothingChanges) {
   stop.request_stop();
   runner.join();
   EXPECT_TRUE(result.ok()) << result;
+}
+
+// The configured map at work: a cue arrives over WebSocket and leaves as an
+// OSC message over UDP.
+TEST_F(AppRestartTest, SendsACueAsTheMappedOscMessage) {
+  asio::io_context io;
+  asio::ip::udp::socket device(io, {asio::ip::make_address_v4("127.0.0.1"), 0});
+  device.non_blocking(true);
+  const uint16_t device_port = device.local_endpoint().port();
+  const auto app = App::Create(
+      {.state_dir = dir_,
+       .cfg_flags = {
+           {"server",
+            {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}},
+           {"outputs",
+            {{"osc",
+              {{"map", config::Json::array(
+                           {{{"address", "lighting.cue.INDEX"},
+                             {"message", "cue"},
+                             {"path", "/eos/cue/{index}/fire"}}})}}}}}}});
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  absl::Status result;
+  std::thread runner([&] { result = (*app)->Run(stop.get_token()); });
+  ASSERT_TRUE(WaitForGeneration(**app, 1));
+  const auto port = (*app)->info().Get("/server/port").value().get<int>();
+  Client client(absl::StrCat("ws://127.0.0.1:", port, "/ws"));
+  ASSERT_TRUE(client.WaitOpen());
+
+  const std::array<uint8_t, 6> to = {127,
+                                     0,
+                                     0,
+                                     1,
+                                     static_cast<uint8_t>(device_port >> 8),
+                                     static_cast<uint8_t>(device_port & 0xFF)};
+  constexpr std::array<uint8_t, 5> kCue42 = {0x01, 0x19, 0x80, 42, 0x00};
+  client.Send(EncodeOrDie(
+      {.header = {.flags = wsc::flags::kTransport | wsc::flags::kGateway,
+                  .id = 1},
+       .transport = wsc::TransportDescriptor{.protocol = wsc::Protocol::kOsc,
+                                             .iface = wsc::Iface::kUdp,
+                                             .addr_type = wsc::AddrType::kIpv4,
+                                             .addr_data = to,
+                                             .params = {}},
+       .body = wsc::ControlCue{.address = kCue42,
+                               .action = wsc::CueAction::kStart}}));
+
+  std::array<char, 100> buffer{};
+  size_t size = 0;
+  for (int i = 0; i < 500 && size == 0; ++i) {
+    asio::error_code ec;
+    size = device.receive(asio::buffer(buffer), 0, ec);
+    if (ec) {
+      size = 0;
+      absl::SleepFor(absl::Milliseconds(10));
+    }
+  }
+  stop.request_stop();
+  runner.join();
+  EXPECT_TRUE(result.ok()) << result;
+  EXPECT_EQ(std::string_view(buffer.data(), size),
+            std::string_view("/eos/cue/42/fire\0\0\0\0,\0\0\0", 24));
 }
 
 }  // namespace

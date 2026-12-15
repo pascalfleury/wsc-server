@@ -17,6 +17,7 @@
 #include "libwsc/transport.h"
 #include "src/config/config_error.h"
 #include "src/config/json_pointer.h"
+#include "src/core/osc_settings.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/widget.h"
 
@@ -332,7 +333,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
     return subtree != nullptr ? *subtree : Json::object();
   };
   const Settings defaults;
-  const std::array<config::ConfigNode, 6> nodes = {{
+  const std::array<config::ConfigNode, 7> nodes = {{
       {.path = "/server",
        .schema = Object(
            {{"name",
@@ -435,6 +436,16 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
              return errors;
            },
        .apply = nullptr},
+      {.path = "/outputs/osc",
+       .schema = Object({{"map", Restart(OscMapSchema())}}),
+       .defaults = {{"map", Json::array()}},
+       .check =
+           [](const Json& output) {
+             std::vector<ValueError> errors;
+             ReadOscMap(output["map"], "/outputs/osc/map", errors);
+             return errors;
+           },
+       .apply = nullptr},
   }};
   for (const config::ConfigNode& node : nodes) {
     if (absl::Status status = store.Register(node, flags_at(node.path));
@@ -460,6 +471,7 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .sacn_ranges = ToRanges(sacn["ranges"]),
       .artnet_ranges = ToRanges(artnet["ranges"]),
       .dmx512_ranges = ToRanges(cfg["outputs"]["dmx512"]["ranges"]),
+      .osc_map = {},
       .artnet_arbitration = ToArbitration(artnet["merge"]),
       .artnet_loss_action = ToLossAction(artnet["loss_action"]),
       .artnet_sync = artnet["sync"].get<bool>(),
@@ -476,6 +488,10 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
          .universes = device.value("universes", std::vector<uint16_t>{})});
   }
   // The nodes' checks passed: these parse.
+  std::vector<ValueError> errors;
+  settings.osc_map =
+      ReadOscMap(cfg["outputs"]["osc"]["map"], "/outputs/osc/map", errors);
+  if (!errors.empty()) return config::ValidationFailed(errors);
   for (const Json& route : input["routes"]) {
     absl::StatusOr<SacnInputRoute> parsed =
         ParseSacnInputRoute(route.get<std::string>());

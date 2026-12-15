@@ -9,6 +9,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "src/config/config_store.h"
+#include "src/outputs/osc/osc_map.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
 #include "src/translators/sacn/sacn_to_wsc.h"
@@ -31,6 +32,8 @@ struct Settings {
   RangeTables sacn_ranges;
   RangeTables artnet_ranges;
   RangeTables dmx512_ranges;
+  // Where OSC messages go, by WSC address (D-24).
+  std::vector<OscMapping> osc_map;
   // The same for the Art-Net output, whether it sends ArtSync, and whether
   // it follows Art-Net 4 to the letter (D-38).
   Arbitration artnet_arbitration = Arbitration::kPriorityHtp;

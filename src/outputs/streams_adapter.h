@@ -23,13 +23,13 @@
 
 namespace wsc_server {
 
-// The output adapter of a UDP universe protocol (sACN, Art-Net): runs its
+// The output adapter of a UDP protocol (sACN, Art-Net, OSC): runs its
 // `Streams` on its own strand, with one timer for all streams (DATAPATH.org).
 // `Streams` is the protocol's pure logic: built from a `Streams::Config` and
 // a DatagramSender, with Apply(SourceId, const wsc::Packet&) -> absl::Status,
 // Remove(SourceId) and Tick(absl::Time) -> the next deadline; `kProtocol` is
-// its TD protocol. Must outlive the io_context's run; destroy it only after
-// the io_context has stopped.
+// its TD protocol and `kModel` its delivery model. Must outlive the
+// io_context's run; destroy it only after the io_context has stopped.
 template <typename Streams>
 class StreamsAdapter final : public OutputAdapter {
  public:
@@ -52,9 +52,7 @@ class StreamsAdapter final : public OutputAdapter {
   [[nodiscard]] std::span<const wsc::Iface> ifaces() const override {
     return kIfaces;
   }
-  [[nodiscard]] DeliveryModel model() const override {
-    return DeliveryModel::kCyclic;
-  }
+  [[nodiscard]] DeliveryModel model() const override { return Streams::kModel; }
   [[nodiscard]] bool enabled() const override { return true; }
 
   void Submit(Message message) override {

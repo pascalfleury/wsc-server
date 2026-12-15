@@ -13,7 +13,8 @@
 namespace wsc_server {
 
 // Sends IPv4 UDP datagrams, unicast, multicast or broadcast, from one socket.
-// Send() is synchronous and is called from one strand at a time.
+// Send() is synchronous; the adapters' strands may call it at the same time
+// (Asio allows concurrent send_to() on one socket).
 class UdpSender final : public DatagramSender {
  public:
   static absl::StatusOr<std::unique_ptr<UdpSender>> Create(

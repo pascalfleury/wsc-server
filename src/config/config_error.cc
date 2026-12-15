@@ -50,8 +50,7 @@ absl::Status Error(std::string_view code, std::string_view message, Json params,
   absl::Status status(StatusCodeFor(code), message);
   // Through string_view: Cord's std::string constructor has another symbol
   // name in Clang 18 than in GCC, and Clang builds link a GCC-built abseil.
-  status.SetPayload(kPayloadUrl,
-                    absl::Cord(std::string_view(DumpJson(error))));
+  status.SetPayload(kPayloadUrl, absl::Cord(std::string_view(DumpJson(error))));
   return status;
 }
 

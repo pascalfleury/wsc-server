@@ -107,7 +107,7 @@ Each step ends green before the next one starts.
 - [X] MdnsBrowser (needed by downstream discovery)
 
 * TODO Phase 9 — OSC & MIDI out (F-50)
-- [ ] =TargetMap= (D-24), OSC adapter with dot-notation fallback
+- [X] =TargetMap= (D-24), OSC adapter with dot-notation fallback
 - [ ] MIDI adapter (libremidi C API): notes, CC, MSC, MTC
 
 * TODO Phase 10 — Feedback (F-40..F-45)

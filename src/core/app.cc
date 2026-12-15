@@ -36,6 +36,7 @@
 #include "src/outputs/artnet/artnet_streams.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/dmx512/dmx512_adapter.h"
+#include "src/outputs/osc/osc_adapter.h"
 #include "src/outputs/sacn/sacn_adapter.h"
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/outputs/udp_sender.h"
@@ -189,7 +190,7 @@ absl::Status App::Run(std::stop_token stop) {
     announcement_ = {.name = std::move(name),
                      .id = server_id_.ToString(),
                      .version = absl::StrJoin(wsc::kVersion, "."),
-                     .outputs = {"artnet", "dmx512", "sacn"},
+                     .outputs = {"artnet", "dmx512", "osc", "sacn"},
                      .port = 0,
                      .api_port = 0,
                      .address = ""};
@@ -324,6 +325,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   Dmx512Adapter dmx512(io.get_executor(), clock, usb_dmx,
                        std::move(dmx512_config), metrics_);
   RETURN_IF_ERROR(router.Register(dmx512));
+  OscAdapter osc(io.get_executor(), clock, {.map = settings_.osc_map}, **udp,
+                 metrics_);
+  RETURN_IF_ERROR(router.Register(osc));
 
   std::unique_ptr<SacnInput> sacn_input;
   if (!settings_.sacn_input.empty()) {

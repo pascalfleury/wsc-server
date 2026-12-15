@@ -165,6 +165,39 @@ TEST_F(AppTest, RangeTablesAreCheckedWhenSaved) {
   ASSERT_TRUE(patch("/outputs/dmx512/ranges", {{"7", {safe}}}).ok());
 }
 
+TEST_F(AppTest, OscMapIsCheckedWhenSaved) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  const auto codes = [&store](const config::Json& changes) {
+    config::Json entry = {{"address", "env.zone.INDEX.density"},
+                          {"message", "param"},
+                          {"path", "/fog/{index}"},
+                          {"type", "float32"},
+                          {"on_loss", "safe_value"},
+                          {"safe_value", 0}};
+    entry.merge_patch(changes);
+    return Codes(
+        store.Patch("/outputs/osc/map", config::Json::array({entry})).status());
+  };
+  using testing::ElementsAre;
+  EXPECT_THAT(codes({{"address", "zone.INDEX"}}), ElementsAre("bad_address"));
+  EXPECT_THAT(codes({{"destination", "fog-machine"}}),
+              ElementsAre("bad_destination"));
+  EXPECT_THAT(codes({{"path", "/{index}/{index}"}}), ElementsAre("bad_path"));
+  EXPECT_THAT(codes({{"action", "start"}}), ElementsAre("wrong_message"));
+  EXPECT_THAT(codes({{"on_loss", nullptr}, {"safe_value", nullptr}}),
+              ElementsAre("no_loss_action"));  // F-29
+  EXPECT_THAT(codes({{"safe_value", nullptr}}), ElementsAre("bad_safe_value"));
+  EXPECT_THAT(codes({{"safe_value", "off"}}), ElementsAre("bad_safe_value"));
+  EXPECT_THAT(codes({{"type", nullptr}}), ElementsAre("bad_safe_value"));
+  EXPECT_THAT(codes({{"type", "int8"}}), ElementsAre("enum"));
+  EXPECT_THAT(codes(config::Json::object()), testing::IsEmpty());
+  const config::Json pending = store.PendingRestart();
+  ASSERT_EQ(pending.size(), 1u);
+  EXPECT_EQ(pending[0]["path"], "/outputs/osc/map");
+}
+
 TEST_F(AppTest, RunReturnsAtOnceWhenStopWasAlreadyRequested) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();

@@ -1,0 +1,2 @@
+/outputs/osc
+{"map":[{"address":"env.zone.INDEX.density","message":"param","path":"/fog/{index}","type":"float32","on_loss":"safe_value","safe_value":0}]}
