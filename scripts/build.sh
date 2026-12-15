@@ -4,13 +4,17 @@
 #
 #   scripts/build.sh linux|raspi|osx|windows
 #
-#   linux    deb, and rpm when rpmbuild is installed (x86-64 Linux)
+#   linux    deb and rpm (x86-64 Linux; rpm needs rpmbuild, e.g. the
+#            Debian and Ubuntu package rpm)
 #   raspi    the same for arm64: on a Raspberry Pi 4 or 5 with a 64-bit OS,
 #            or another arm64 Linux machine
 #   osx      .pkg (productbuild)
-#   windows  MSI; from Git Bash, with WiX 4 or later and its UI extension
-#            (`dotnet tool install -g wix`, then
-#            `wix extension add -g WixToolset.UI.wixext`)
+#   windows  MSI; from Git Bash, with WiX 5 and its UI extension:
+#              dotnet tool install -g wix --version 5.0.2
+#              wix extension add -g WixToolset.UI.wixext/5.0.2
+#            WiX 5 is MS-RL; WiX 6 and later need their Open Source
+#            Maintenance Fee EULA accepted first. On a newer .NET than 6:
+#            DOTNET_ROLL_FORWARD=Major.
 #
 # The build is build/release/, the packages land in build/packages/. Needs
 # VCPKG_ROOT, as every preset does.
@@ -51,12 +55,11 @@ esac
 
 case $platform in
   linux | raspi)
-    generators=DEB
-    if command -v rpmbuild >/dev/null; then
-      generators="DEB;RPM"
-    else
-      echo "note: rpmbuild is not installed: no rpm" >&2
-    fi
+    command -v rpmbuild >/dev/null || {
+      echo "rpmbuild is missing: install rpm (apt install rpm)" >&2
+      exit 1
+    }
+    generators="DEB;RPM"
     ;;
   osx) generators=productbuild ;;
   windows) generators=WIX ;;
