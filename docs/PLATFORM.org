@@ -23,7 +23,7 @@ Project targets build with =-fno-exceptions= (MSVC: =/EHs-c- _HAS_EXCEPTIONS=0=)
 | cppitertools    | Header-only; only headers without =throw= (=enumerate=, =zip=, ...)                                |
 | Asio            | =ASIO_NO_EXCEPTIONS=, own =asio::detail::throw_exception= (log+abort), =error_code= overloads only |
 | libdatachannel  | C API (=rtc.h=) wrapped by our classes                                                         |
-| RtMidi          | C API (=rtmidi_c.h=)                                                                           |
+| libremidi       | C API (=libremidi-c.h=)                                                                        |
 | nlohmann/json   | =JSON_NOEXCEPTION=, =parse(s, nullptr, false)= + =is_discarded()=, =contains()=/=value()= only       |
 | cpp-httplib     | =CPPHTTPLIB_NO_EXCEPTIONS=                                                                     |
 | RDMnet + EtcPal | C library, no exceptions; via CMake FetchContent if no vcpkg port                            |

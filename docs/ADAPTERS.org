@@ -38,7 +38,7 @@ class InputTranslator {          // foreign protocol -> WSC frames
 | Art-Net | cyclic        | UDP 6454, uni/broadcast                 | 1 s / 44 Hz                   | ArtDmx, optional ArtSync, ArtPoll; universe = Port-Address (D-37); =MC= -> broadcast (D-38) |
 | USB DMX | cyclic        | USB serial widget (TD iface USB/SERIAL) | 1 s / 44 Hz (Open DMX: 30 Hz) | per widget type, see USB DMX widgets                                                     |
 | OSC     | event         | UDP (TCP later)                         | n/a / configurable            | target mapping, see below                                                                |
-| MIDI    | event         | RtMidi C API                            | n/a / bandwidth-limited       | notes, CC, MSC, MTC; target mapping                                                      |
+| MIDI    | event         | libremidi C API                         | n/a / bandwidth-limited       | notes, CC, MSC, MTC; target mapping                                                      |
 | RDM     | transactional | Art-Net ArtRdm, USB DMX, RDMnet (E1.33) | request-driven                | self-contained module, see below                                                         |
 | RAW     | event         | per TD iface                            | n/a / configurable            | =TUNNEL_RAW= passthrough                                                                 |
 Art-Net (=src/outputs/artnet/=, codec =src/artnet/=):
@@ -128,7 +128,7 @@ Each adapter that can find devices keeps its own device table, refreshed in the 
 | sACN     | listen to Universe Discovery packets (E1.31-2016, universe 64214)                                                  | sources: CID, name, universes they send                                    | receivers can't be discovered with sACN                                       |
 | RDM      | RDM module: Art-Net TOD, USB widget discovery, RDMnet Broker client list                                           | UIDs, plus =DEVICE_INFO= when fetched                                      | see RDM module                                                                |
 | OSC      | DNS-SD browse =_osc._udp=, =_osc._tcp=, =_oscjson._tcp=; for OSCQuery services, fetch the JSON namespace over HTTP | host, port, name; for OSCQuery the address tree with types, ranges, access | OSCQuery is a de-facto standard (Vidvox), not part of OSC 1.0                 |
-| MIDI     | enumerate local ports (RtMidi), send Identity Request SysEx (=F0 7E 7F 06 01 F7=), collect Identity Replies        | port names, manufacturer, family, model, version                           | network MIDI (RTP-MIDI =_apple-midi._udp=) appears as OS ports; MIDI-CI later |
+| MIDI     | enumerate local ports (libremidi), send Identity Request SysEx (=F0 7E 7F 06 01 F7=), collect Identity Replies        | port names, manufacturer, family, model, version                           | network MIDI (RTP-MIDI =_apple-midi._udp=) appears as OS ports; MIDI-CI later |
 
 - Discovery traffic is sent only on interfaces/ports enabled for that protocol, and at a low, configurable rate (it shares the wire with show data).
 - JSON entries share a common envelope: ={"protocol": "artnet", "id": "<stable key>", "name": "...", "address": {...}, "details": {...}}=; =id= is what later changes refer to.

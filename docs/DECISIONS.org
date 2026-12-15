@@ -13,7 +13,7 @@ Required to run on Linux, Windows, macOS. vcpkg is the smoothest on Windows. CI 
 :PROPERTIES:
 :DATE: 2026-11-11
 :END:
-Coding guideline. Abseil provides Status/StatusOr, containers, logging, flags, time — replaces tl::expected and spdlog. Libraries with throwing C++ APIs (libdatachannel, RtMidi) are used through their C APIs.
+Coding guideline. Abseil provides Status/StatusOr, containers, logging, flags, time — replaces tl::expected and spdlog. Libraries with throwing C++ APIs (libdatachannel, libremidi) are used through their C APIs.
 
 * D-03 Stateless forward router, descriptor-only
 :PROPERTIES:

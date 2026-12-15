@@ -108,7 +108,7 @@ Each step ends green before the next one starts.
 
 * TODO Phase 9 — OSC & MIDI out (F-50)
 - [ ] =TargetMap= (D-24), OSC adapter with dot-notation fallback
-- [ ] MIDI adapter (RtMidi C API): notes, CC, MSC, MTC
+- [ ] MIDI adapter (libremidi C API): notes, CC, MSC, MTC
 
 * TODO Phase 10 — Feedback (F-40..F-45)
 - [ ] FeedbackRouter, FeedbackRoutes (config), session return shaper
