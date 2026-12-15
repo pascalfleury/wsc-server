@@ -108,7 +108,7 @@ void MdnsRegistrationDeleter::operator()(MdnsRegistration* registration) const {
 
 absl::StatusOr<MdnsRegistrationPtr> RegisterMdns(
     const asio::any_io_executor& /*executor*/, const Announcement& announcement,
-    std::function<void(absl::Status)> /*on_failed*/) {
+    const std::function<void(absl::Status)>& /*on_failed*/) {
   ULONG interface = 0;  // all
   if (!announcement.address.empty()) {
     const absl::StatusOr<uint32_t> index =

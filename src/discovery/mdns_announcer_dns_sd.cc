@@ -53,7 +53,7 @@ void MdnsRegistrationDeleter::operator()(MdnsRegistration* registration) const {
 
 absl::StatusOr<MdnsRegistrationPtr> RegisterMdns(
     const asio::any_io_executor& executor, const Announcement& announcement,
-    std::function<void(absl::Status)> on_failed) {
+    const std::function<void(absl::Status)>& on_failed) {
   uint32_t interface = kDNSServiceInterfaceIndexAny;
   if (!announcement.address.empty()) {
     const absl::StatusOr<uint32_t> index =

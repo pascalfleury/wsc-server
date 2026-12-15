@@ -64,7 +64,7 @@ using MdnsRegistrationPtr =
 // registration. Windows only logs such a failure.
 absl::StatusOr<MdnsRegistrationPtr> RegisterMdns(
     const asio::any_io_executor& executor, const Announcement& announcement,
-    std::function<void(absl::Status)> on_failed);
+    const std::function<void(absl::Status)>& on_failed);
 
 // Announces the server through the OS's DNS-SD service (Avahi,
 // mDNSResponder, Windows DNS-SD) until it is destroyed, on a thread of its
