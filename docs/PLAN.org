@@ -104,7 +104,7 @@ Each step ends green before the next one starts.
 
 * TODO Phase 8 — Discovery (F-60, F-61)
 - [X] MdnsAnnouncer on dns_sd.h (Linux through Avahi, macOS) and Windows DNS-SD; no built-in responder (D-10)
-- [ ] MdnsBrowser (needed by downstream discovery)
+- [X] MdnsBrowser (needed by downstream discovery)
 
 * TODO Phase 9 — OSC & MIDI out (F-50)
 - [ ] =TargetMap= (D-24), OSC adapter with dot-notation fallback

@@ -23,6 +23,7 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "libwsc_server/asio.h"
+#include "src/discovery/windows_names.h"
 #include "src/platform/net_interfaces.h"
 
 namespace wsc_server {
@@ -30,26 +31,6 @@ namespace {
 
 // How long deregistration may take before the request is left to the OS.
 constexpr absl::Duration kDeregisterWait = absl::Seconds(2);
-
-std::wstring Wide(std::string_view utf8) {
-  if (utf8.empty()) return {};
-  const int size = MultiByteToWideChar(
-      CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
-  std::wstring wide(static_cast<size_t>(size), L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()),
-                      wide.data(), size);
-  return wide;
-}
-
-// A DNS label in a name: . and \ escaped.
-std::string EscapeLabel(std::string_view label) {
-  std::string escaped;
-  for (const char c : label) {
-    if (c == '.' || c == '\\') escaped += '\\';
-    escaped += c;
-  }
-  return escaped;
-}
 
 std::wstring LocalHostName() {
   std::array<wchar_t, 256> host{};
