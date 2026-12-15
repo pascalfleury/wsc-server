@@ -14,4 +14,7 @@ details.
 The license is in the file LICENSE next to this one; on Debian systems also
 in /usr/share/common-licenses/GPL-3.
 
+The libraries built into the program have their own licenses, in the file
+THIRD_PARTY_LICENSES.
+
 SPDX-License-Identifier: GPL-3.0-or-later
