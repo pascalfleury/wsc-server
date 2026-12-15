@@ -103,5 +103,19 @@ TEST(AddressTest, RejectsMalformedWireForms) {
   EXPECT_TRUE(CheckAddress(std::vector<uint8_t>{0x00}).ok());
 }
 
+TEST(AddressTest, WritesSegmentsInDotNotation) {
+  const auto text = [](const Segment& segment) {
+    std::string out;
+    AppendText(segment, out);
+    return out;
+  };
+  EXPECT_EQ(text(Segment::Token(kLighting)), "lighting");
+  EXPECT_EQ(text(Segment::Token(0x54)), "dimmer_curve");
+  EXPECT_EQ(text(Segment::Token(0xD4)), "value");
+  EXPECT_EQ(text(Segment::Token(0x0A)), "0x0a");  // not in the registry
+  EXPECT_EQ(text(Segment::Index(300)), "300");
+  EXPECT_EQ(text(Segment::Custom("house_lights_on")), "house_lights_on");
+}
+
 }  // namespace
 }  // namespace wsc

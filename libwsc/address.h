@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "absl/container/inlined_vector.h"
@@ -17,6 +18,11 @@ namespace token {
 inline constexpr uint8_t kNone = 0x00;
 inline constexpr uint8_t kIndex = 0x80;
 inline constexpr uint8_t kCustom = 0xFE;
+// Every address begins with a domain: lighting, audio, ... network.
+inline constexpr uint8_t kFirstDomain = 0x01;
+inline constexpr uint8_t kMotion = 0x04;
+inline constexpr uint8_t kEnv = 0x05;
+inline constexpr uint8_t kLastDomain = 0x06;
 }  // namespace token
 
 struct Segment {
@@ -55,6 +61,14 @@ absl::StatusOr<Segments> ParseAddress(std::span<const uint8_t> bytes);
 // back as one u16 index (CODEC.org, index ambiguity).
 absl::StatusOr<size_t> EncodeAddress(std::span<const Segment> segments,
                                      std::span<uint8_t> out);
+
+// The name of a token in dot notation, "lighting" or "cue"; empty when it has
+// none.
+std::string_view TokenName(uint8_t token);
+
+// Appends the segment as dot notation writes it: a token's name (0x5a when it
+// has none), an index in decimal, a custom segment's text.
+void AppendText(const Segment& segment, std::string& out);
 
 }  // namespace wsc
 
