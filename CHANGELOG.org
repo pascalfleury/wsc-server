@@ -6,8 +6,6 @@ Changes per version, newest first. Add each change under "Unreleased";
 * Unreleased
 
 * 0.2.1 (2026-12-16)
-
-* 0.2.0 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
 
 - WSC clients connect over WebSocket (port 4515, =/ws=) or a WebRTC data channel.
@@ -20,6 +18,7 @@ First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends 
 - The server announces itself on the network over mDNS (through Avahi on Linux).
 - Packages: deb and rpm for Linux on x86-64 and arm64 (Raspberry Pi 4 and 5), pkg for macOS on Apple Silicon, MSI for Windows. Each installs a system service that stays off until you turn it on.
 - License: GPL-3.0-or-later.
+- Releases are tagged with the full version, vX.Y.Z.
 
 Known limits:
 - MIDI and RDM are not supported yet, and no feedback from devices reaches the consoles.
