@@ -7,6 +7,9 @@ runs:
       with:
         path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
         key: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*') }}
+        # The newest cache of the same vcpkg otherwise, e.g. after a version
+        # change in vcpkg.json; vcpkg builds only what is missing from it.
+        restore-keys: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ env.VCPKG_COMMIT }}-
     # dns_sd.h for the mDNS announcer (D-10); macOS has it in the SDK.
     - if: runner.os == 'Linux'
       shell: bash
