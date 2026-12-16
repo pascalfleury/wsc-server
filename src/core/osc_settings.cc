@@ -44,14 +44,14 @@ Json String(std::string_view description) {
 }
 
 // The schema allows only known names.
-OscType TypeNamed(const Json& name) {
+OscType TypeNamed(std::string_view name) {
   for (const auto& [text, type] : kTypes) {
     if (name == text) return type;
   }
   return OscType::kString;
 }
 
-wsc::CueAction ActionNamed(const Json& name) {
+wsc::CueAction ActionNamed(std::string_view name) {
   for (const wsc::CueAction action : kActions) {
     if (name == ActionName(action)) return action;
   }
@@ -124,8 +124,12 @@ std::optional<OscMapping> ReadEntry(const Json& entry, const std::string& at,
            absl::StrCat("a ", cue ? "cue" : "param", " entry has no ", key));
     }
   }
-  if (entry.contains("action")) mapping.action = ActionNamed(entry["action"]);
-  if (entry.contains("type")) mapping.type = TypeNamed(entry["type"]);
+  if (entry.contains("action")) {
+    mapping.action = ActionNamed(entry["action"].get<std::string>());
+  }
+  if (entry.contains("type")) {
+    mapping.type = TypeNamed(entry["type"].get<std::string>());
+  }
 
   const std::string loss = entry.value("on_loss", "");
   if (!loss.empty()) mapping.on_loss = OscLoss{};
