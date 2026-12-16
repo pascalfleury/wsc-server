@@ -140,8 +140,10 @@ VOID WINAPI OnBrowsed(DWORD status, PVOID context, PDNS_RECORD records) {
     return;
   }
   const std::string suffix = absl::StrCat(".", type->type, ".local");
-  for (const DNS_RECORDW* record = records; record != nullptr;
-       record = record->pNext) {
+  // The header types the records by UNICODE, which is not set here; the
+  // DNS-SD functions always hand over wide strings.
+  for (const auto* record = reinterpret_cast<const DNS_RECORDW*>(records);
+       record != nullptr; record = record->pNext) {
     if (record->wType != DNS_TYPE_PTR ||
         record->Data.PTR.pNameHost == nullptr) {
       continue;
