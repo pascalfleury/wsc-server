@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The OSC output's target map and parameter handling are shared code that other outputs can use.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

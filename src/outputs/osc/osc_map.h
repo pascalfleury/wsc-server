@@ -14,6 +14,7 @@
 #include "src/osc/osc.h"
 #include "src/outputs/address_pattern.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/shaping/param_streams.h"
 
 namespace wsc_server {
 
@@ -26,11 +27,7 @@ enum class OscType : uint8_t {
   kString
 };
 
-// What an exclusive parameter does when the source that owns it is lost
-// (F-28, F-29): sends the safe value, or holds the last one without it.
-struct OscLoss {
-  std::optional<osc::Argument> safe_value;
-};
+using OscLoss = ParamLoss<osc::Argument>;
 
 // One entry of the OSC output's target map (D-24): where the messages to the
 // matching WSC addresses go.
@@ -50,9 +47,6 @@ struct OscMapping {
   // Parameters: set when one source at a time may own the parameter.
   std::optional<OscLoss> on_loss;
 };
-
-// "load", "start", ...; empty for an unknown action.
-std::string_view ActionName(wsc::CueAction action);
 
 // Whether `path` is an OSC address with at most `index_count` {index}
 // placeholders, and {action} only with `cue`.

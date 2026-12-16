@@ -36,8 +36,8 @@ class Dmx512Adapter final : public OutputAdapter {
                 usb_dmx::DmxPortDirectory& ports, UniverseStreamConfig config,
                 Metrics& metrics);
 
-  [[nodiscard]] wsc::Protocol protocol() const override {
-    return wsc::Protocol::kDmx512;
+  [[nodiscard]] std::span<const wsc::Protocol> protocols() const override {
+    return kProtocols;
   }
   [[nodiscard]] std::span<const wsc::Iface> ifaces() const override {
     return kIfaces;
@@ -54,6 +54,7 @@ class Dmx512Adapter final : public OutputAdapter {
   void WithStreams(absl::AnyInvocable<void(std::span<const NamedStream>)> use);
 
  private:
+  static constexpr std::array kProtocols = {wsc::Protocol::kDmx512};
   static constexpr std::array<wsc::Iface, 2> kIfaces = {wsc::Iface::kUsb,
                                                         wsc::Iface::kSerial};
   struct Stream {

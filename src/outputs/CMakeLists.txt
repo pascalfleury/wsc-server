@@ -3,7 +3,7 @@ add_library(wsc_outputs
   address_pattern.cc address_pattern.h
   artnet/artnet_adapter.h artnet/artnet_streams.cc artnet/artnet_streams.h
   artnet/artnet_listener.cc artnet/artnet_listener.h
-  datagram_sender.h streams_adapter.h udp_sender.cc udp_sender.h
+  datagram_sender.h streams_adapter.h target_map.cc target_map.h udp_sender.cc udp_sender.h
   dmx512/dmx512_adapter.cc dmx512/dmx512_adapter.h
   osc/osc_adapter.h osc/osc_map.cc osc/osc_map.h
   osc/osc_streams.cc osc/osc_streams.h
@@ -19,7 +19,8 @@ target_link_libraries(wsc_outputs PUBLIC
   PRIVATE absl::log absl::random_distributions)
 
 foreach(test address_pattern_test artnet/artnet_streams_test
-    dmx512/dmx512_adapter_test osc/osc_map_test osc/osc_streams_test sacn/sacn_streams_test
+    dmx512/dmx512_adapter_test
+    osc/osc_map_test osc/osc_streams_test sacn/sacn_streams_test
     sacn/sacn_adapter_test)
   cmake_path(GET test FILENAME name)
   add_executable(${name} ${test}.cc)

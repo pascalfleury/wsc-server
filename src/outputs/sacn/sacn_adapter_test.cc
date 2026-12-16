@@ -54,7 +54,7 @@ TEST(SacnAdapterTest, SendsOnTheStrandAndCoalescesBurstUpdates) {
   Metrics metrics;
   SacnAdapter adapter(io.get_executor(), clock,
                       {.cid = SacnCid(server_id, "main")}, sender, metrics);
-  EXPECT_EQ(adapter.protocol(), wsc::Protocol::kSacn);
+  EXPECT_EQ(adapter.protocols().front(), wsc::Protocol::kSacn);
 
   const std::vector<uint8_t> a(4, 1);
   const std::vector<uint8_t> b(4, 2);

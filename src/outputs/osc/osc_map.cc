@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,12 +15,12 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
-#include "absl/strings/strip.h"
 #include "libwsc/error.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
 #include "libwsc/wire.h"
 #include "src/osc/osc.h"
+#include "src/outputs/target_map.h"
 
 namespace wsc_server {
 namespace {
@@ -63,24 +64,6 @@ absl::StatusOr<osc::Argument> FromInt(int64_t value,
 
 }  // namespace
 
-std::string_view ActionName(wsc::CueAction action) {
-  switch (action) {
-    case wsc::CueAction::kLoad:
-      return "load";
-    case wsc::CueAction::kStart:
-      return "start";
-    case wsc::CueAction::kStop:
-      return "stop";
-    case wsc::CueAction::kPause:
-      return "pause";
-    case wsc::CueAction::kResume:
-      return "resume";
-    case wsc::CueAction::kRelease:
-      return "release";
-  }
-  return {};
-}
-
 absl::Status CheckOscPath(std::string_view path, size_t index_count, bool cue) {
   std::string plain(path);
   const int indices = absl::StrReplaceAll({{kIndexField, "0"}}, &plain);
@@ -107,20 +90,8 @@ absl::Status CheckOscPath(std::string_view path, size_t index_count, bool cue) {
 void AppendOscPath(std::string_view path,
                    const AddressPattern::Indices& indices,
                    std::string_view action, std::string& out) {
-  size_t next = 0;
-  while (!path.empty()) {
-    const size_t literal = path.find('{');
-    absl::StrAppend(&out, path.substr(0, literal));
-    if (literal == std::string_view::npos) return;
-    path.remove_prefix(literal);
-    if (absl::ConsumePrefix(&path, kIndexField)) {
-      absl::StrAppend(&out, indices[next++]);
-    } else if (absl::ConsumePrefix(&path, kActionField)) {
-      absl::StrAppend(&out, action);
-    } else {
-      return;  // CheckOscPath() does not allow it
-    }
-  }
+  std::span<const uint16_t> rest = indices;
+  FillTemplate(path, rest, action, out);
 }
 
 absl::StatusOr<osc::Argument> ToArgument(double value, OscType type) {

@@ -16,6 +16,7 @@
 #include "libwsc/packet.h"
 #include "libwsc/transport.h"
 #include "src/config/config_error.h"
+#include "src/core/target_map_settings.h"
 #include "src/osc/osc.h"
 #include "src/outputs/address_pattern.h"
 #include "src/outputs/datagram_sender.h"
@@ -35,27 +36,12 @@ constexpr auto kTypes = std::to_array<std::pair<std::string_view, OscType>>(
      {"bool", OscType::kBool},
      {"string", OscType::kString}});
 
-constexpr std::array kActions = {
-    wsc::CueAction::kLoad,  wsc::CueAction::kStart,  wsc::CueAction::kStop,
-    wsc::CueAction::kPause, wsc::CueAction::kResume, wsc::CueAction::kRelease};
-
-Json String(std::string_view description) {
-  return {{"type", "string"}, {"description", description}};
-}
-
 // The schema allows only known names.
 OscType TypeNamed(std::string_view name) {
   for (const auto& [text, type] : kTypes) {
     if (name == text) return type;
   }
   return OscType::kString;
-}
-
-wsc::CueAction ActionNamed(std::string_view name) {
-  for (const wsc::CueAction action : kActions) {
-    if (name == ActionName(action)) return action;
-  }
-  return wsc::CueAction::kStart;
 }
 
 absl::StatusOr<osc::Argument> ReadSafeValue(const Json& value, OscType type) {
@@ -76,15 +62,7 @@ absl::StatusOr<osc::Argument> ReadSafeValue(const Json& value, OscType type) {
 // Reads one entry; nullopt after adding to `errors`.
 std::optional<OscMapping> ReadEntry(const Json& entry, const std::string& at,
                                     std::vector<ValueError>& errors) {
-  const size_t errors_before = errors.size();
-  const auto fail = [&](std::string_view key, std::string_view code,
-                        std::string_view message) {
-    errors.push_back({.path = absl::StrCat(at, "/", key),
-                      .code = std::string(code),
-                      .message = std::string(message),
-                      .params = Json::object()});
-  };
-
+  EntryErrors fail(at, errors);
   const std::string address = entry["address"].get<std::string>();
   absl::StatusOr<AddressPattern> pattern = AddressPattern::Parse(address);
   if (!pattern.ok()) {
@@ -116,13 +94,10 @@ std::optional<OscMapping> ReadEntry(const Json& entry, const std::string& at,
       !path.ok()) {
     fail("path", "bad_path", path.message());
   }
-  for (const std::string_view key :
-       cue ? std::vector<std::string_view>{"type", "on_loss", "safe_value"}
-           : std::vector<std::string_view>{"action"}) {
-    if (entry.contains(key)) {
-      fail(key, "wrong_message",
-           absl::StrCat("a ", cue ? "cue" : "param", " entry has no ", key));
-    }
+  if (cue) {
+    fail.IfPresent(entry, {"type", "on_loss", "safe_value"}, "cue");
+  } else {
+    fail.IfPresent(entry, {"action"}, "param");
   }
   if (entry.contains("action")) {
     mapping.action = ActionNamed(entry["action"].get<std::string>());
@@ -133,18 +108,7 @@ std::optional<OscMapping> ReadEntry(const Json& entry, const std::string& at,
 
   const std::string loss = entry.value("on_loss", "");
   if (!loss.empty()) mapping.on_loss = OscLoss{};
-  const std::string_view domain =
-      std::string_view(address).substr(0, address.find('.'));
-  const bool machine = domain == wsc::TokenName(wsc::token::kMotion) ||
-                       domain == wsc::TokenName(wsc::token::kEnv);
-  if (!cue && machine && loss.empty()) {
-    fail("on_loss", "no_loss_action",
-         "a motion or env parameter needs on_loss (F-29)");
-  }
-  if (!cue && (loss == "safe_value") != entry.contains("safe_value")) {
-    fail("safe_value", "bad_safe_value",
-         "on_loss safe_value and safe_value go together");
-  } else if (!cue && loss == "safe_value") {
+  if (!cue && CheckLoss(entry, fail) && loss == "safe_value") {
     if (!mapping.type) {
       fail("type", "bad_safe_value", "safe_value needs a type");
     } else if (absl::StatusOr<osc::Argument> value =
@@ -155,7 +119,7 @@ std::optional<OscMapping> ReadEntry(const Json& entry, const std::string& at,
       fail("safe_value", "bad_safe_value", value.status().message());
     }
   }
-  if (errors.size() != errors_before) return std::nullopt;
+  if (fail.any()) return std::nullopt;
   return mapping;
 }
 
@@ -164,16 +128,10 @@ std::optional<OscMapping> ReadEntry(const Json& entry, const std::string& at,
 Json OscMapSchema() {
   Json types = Json::array();
   for (const auto& [name, type] : kTypes) types.push_back(name);
-  Json actions = Json::array();
-  for (const wsc::CueAction action : kActions) {
-    actions.push_back(ActionName(action));
-  }
-  Json type = String(
+  Json type = StringSchema(
       "The OSC argument's type; without it, the one closest to the WSC "
       "value's.");
   type["enum"] = std::move(types);
-  Json action = String("Only cues with this action; without it, every action.");
-  action["enum"] = std::move(actions);
   return {
       {"type", "array"},
       {"description",
@@ -192,22 +150,20 @@ Json OscMapSchema() {
         {"additionalProperties", false},
         {"required", {"address", "message", "path"}},
         {"properties",
-         {{"address", String("WSC address in dot notation; INDEX stands for "
-                             "any number: lighting.cue.INDEX.")},
+         {{"address",
+           StringSchema("WSC address in dot notation; INDEX stands for "
+                        "any number: lighting.cue.INDEX.")},
           {"message", {{"type", "string"}, {"enum", {"cue", "param"}}}},
           {"destination",
-           String("Only for messages to this a.b.c.d[:port]; port 8000 when "
-                  "omitted.")},
-          {"action", std::move(action)},
-          {"path", String("OSC address. Each {index} takes the next INDEX, "
-                          "{action} the cue's action: /eos/cue/{index}/fire.")},
+           StringSchema(
+               "Only for messages to this a.b.c.d[:port]; port 8000 when "
+               "omitted.")},
+          {"action", ActionSchema()},
+          {"path",
+           StringSchema("OSC address. Each {index} takes the next INDEX, "
+                        "{action} the cue's action: /eos/cue/{index}/fire.")},
           {"type", std::move(type)},
-          {"on_loss",
-           {{"type", "string"},
-            {"enum", {"hold", "safe_value"}},
-            {"description",
-             "One source at a time controls the parameter, and this happens "
-             "when it is lost. Needed for motion and env addresses."}}},
+          {"on_loss", OnLossSchema()},
           {"safe_value",
            {{"type", {"number", "boolean", "string"}},
             {"description", "Sent when the source is lost."}}}}}}}};

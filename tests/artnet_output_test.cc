@@ -67,7 +67,7 @@ TEST(ArtNetOutputTest, ChannelsComeOutAsArtDmx) {
   ASSERT_TRUE(udp.ok()) << udp.status();
   Metrics metrics;
   ArtNetAdapter output(io.get_executor(), clock, {}, **udp, metrics);
-  EXPECT_EQ(output.protocol(), wsc::Protocol::kArtNet);
+  EXPECT_EQ(output.protocols().front(), wsc::Protocol::kArtNet);
   std::jthread runner([&io] { io.run(); });
 
   const std::array<uint8_t, 6> address = {

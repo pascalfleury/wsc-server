@@ -287,7 +287,7 @@ TEST(OscAdapterTest, SendsAndReportsOnItsStrand) {
   FakeDatagramSender sender;
   Metrics metrics;
   OscAdapter adapter(io.get_executor(), clock, {}, sender, metrics);
-  EXPECT_EQ(adapter.protocol(), wsc::Protocol::kOsc);
+  EXPECT_THAT(adapter.protocols(), ElementsAre(wsc::Protocol::kOsc));
   EXPECT_EQ(adapter.model(), DeliveryModel::kEvent);
 
   const auto sink = std::make_shared<FakeReplySink>();

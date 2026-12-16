@@ -22,15 +22,18 @@ std::string Describe(wsc::Protocol protocol, wsc::Iface iface) {
 }  // namespace
 
 absl::Status Router::Register(OutputAdapter& adapter) {
-  const wsc::Protocol protocol = adapter.protocol();
-  for (const wsc::Iface iface : adapter.ifaces()) {
-    if (adapters_.contains({protocol, iface})) {
-      return absl::AlreadyExistsError(
-          absl::StrCat(Describe(protocol, iface), " has an adapter"));
+  for (const wsc::Protocol protocol : adapter.protocols()) {
+    for (const wsc::Iface iface : adapter.ifaces()) {
+      if (adapters_.contains({protocol, iface})) {
+        return absl::AlreadyExistsError(
+            absl::StrCat(Describe(protocol, iface), " has an adapter"));
+      }
     }
   }
-  for (const wsc::Iface iface : adapter.ifaces()) {
-    adapters_.emplace(Key{protocol, iface}, &adapter);
+  for (const wsc::Protocol protocol : adapter.protocols()) {
+    for (const wsc::Iface iface : adapter.ifaces()) {
+      adapters_.emplace(Key{protocol, iface}, &adapter);
+    }
   }
   all_.push_back(&adapter);
   return absl::OkStatus();

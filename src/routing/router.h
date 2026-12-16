@@ -19,8 +19,9 @@ namespace wsc_server {
 // registered at startup; Route() may then be called from any thread.
 class Router {
  public:
-  // Registers the adapter for each of its interfaces. Fails with AlreadyExists,
-  // registering nothing, when a (protocol, iface) has an adapter already.
+  // Registers the adapter for each of its protocols and interfaces. Fails
+  // with AlreadyExists, registering nothing, when a (protocol, iface) has an
+  // adapter already.
   absl::Status Register(OutputAdapter& adapter);
 
   // Validates the packet and submits it to the adapter of its protocol.

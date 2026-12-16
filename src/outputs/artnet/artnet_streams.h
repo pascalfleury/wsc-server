@@ -57,7 +57,9 @@ class ArtNetStreams {
  public:
   using Config = ArtNetConfig;
   static constexpr std::string_view kName = "artnet";  // in metric paths
-  static constexpr wsc::Protocol kProtocol = wsc::Protocol::kArtNet;
+  using Sender = DatagramSender;
+  static constexpr std::array kProtocols = {wsc::Protocol::kArtNet};
+  static constexpr std::array kIfaces = {wsc::Iface::kUdp};
   static constexpr DeliveryModel kModel = DeliveryModel::kCyclic;
   // A node that has not answered an ArtPoll for this long is gone: the
   // listener polls every 2.5 s and nodes answer within 3 s (Art-Net 4).

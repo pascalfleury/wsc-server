@@ -1,7 +1,6 @@
 #ifndef WSC_SERVER_SRC_OUTPUTS_STREAMS_ADAPTER_H_
 #define WSC_SERVER_SRC_OUTPUTS_STREAMS_ADAPTER_H_
 
-#include <array>
 #include <span>
 #include <string>
 #include <utility>
@@ -13,7 +12,6 @@
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
 #include "src/metrics/metrics.h"
-#include "src/outputs/datagram_sender.h"
 #include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
@@ -23,20 +21,21 @@
 
 namespace wsc_server {
 
-// The output adapter of a UDP protocol (sACN, Art-Net, OSC): runs its
+// The output adapter of a protocol (sACN, Art-Net, OSC, MIDI): runs its
 // `Streams` on its own strand, with one timer for all streams (DATAPATH.org).
 // `Streams` is the protocol's pure logic: built from a `Streams::Config` and
-// a DatagramSender, with Apply(SourceId, const wsc::Packet&) -> absl::Status,
-// Remove(SourceId) and Tick(absl::Time) -> the next deadline; `kProtocol` is
-// its TD protocol and `kModel` its delivery model. Must outlive the
-// io_context's run; destroy it only after the io_context has stopped.
+// a `Streams::Sender`, with Apply(SourceId, const wsc::Packet&) ->
+// absl::Status, Remove(SourceId) and Tick(absl::Time) -> the next deadline;
+// `kProtocols` are its TD protocols, `kIfaces` their interfaces and `kModel`
+// its delivery model. Must outlive the io_context's run; destroy it only after
+// the io_context has stopped.
 template <typename Streams>
 class StreamsAdapter final : public OutputAdapter {
  public:
   // Counts into `metrics` under /outputs/<Streams::kName>.
   StreamsAdapter(const asio::any_io_executor& executor, const Clock& clock,
-                 typename Streams::Config config, DatagramSender& sender,
-                 Metrics& metrics)
+                 typename Streams::Config config,
+                 typename Streams::Sender& sender, Metrics& metrics)
       : strand_(asio::make_strand(executor)),
         timer_(strand_, [this] { Tick(); }),
         clock_(clock),
@@ -46,11 +45,11 @@ class StreamsAdapter final : public OutputAdapter {
         rejected_(
             metrics.At({"outputs", std::string(Streams::kName), "rejected"})) {}
 
-  [[nodiscard]] wsc::Protocol protocol() const override {
-    return Streams::kProtocol;
+  [[nodiscard]] std::span<const wsc::Protocol> protocols() const override {
+    return Streams::kProtocols;
   }
   [[nodiscard]] std::span<const wsc::Iface> ifaces() const override {
-    return kIfaces;
+    return Streams::kIfaces;
   }
   [[nodiscard]] DeliveryModel model() const override { return Streams::kModel; }
   [[nodiscard]] bool enabled() const override { return true; }
@@ -88,8 +87,6 @@ class StreamsAdapter final : public OutputAdapter {
   }
 
  private:
-  static constexpr std::array<wsc::Iface, 1> kIfaces = {wsc::Iface::kUdp};
-
   // On the strand: sends what is due and re-arms the timer.
   void Tick() {
     const absl::Time now = clock_.Now();

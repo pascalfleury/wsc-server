@@ -20,7 +20,9 @@ class FakeOutputAdapter final : public OutputAdapter {
   FakeOutputAdapter(wsc::Protocol protocol, std::vector<wsc::Iface> ifaces)
       : protocol_(protocol), ifaces_(std::move(ifaces)) {}
 
-  [[nodiscard]] wsc::Protocol protocol() const override { return protocol_; }
+  [[nodiscard]] std::span<const wsc::Protocol> protocols() const override {
+    return {&protocol_, 1};
+  }
   [[nodiscard]] std::span<const wsc::Iface> ifaces() const override {
     return ifaces_;
   }

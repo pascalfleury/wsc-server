@@ -22,24 +22,13 @@
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "src/osc/osc.h"
+#include "src/outputs/target_map.h"
 
 namespace wsc_server {
 namespace {
 
-// How long an unused parameter is remembered.
-constexpr absl::Duration kForgetAfter = absl::Minutes(1);
-
 absl::Status Invalid(std::string_view message) {
   return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
-}
-
-// MOTION and ENV targets move or burn something: one source at a time, and
-// never without a loss action (F-26, F-29).
-bool IsMachine(const wsc::Segments& address) {
-  return !address.empty() &&
-         address.front().kind == wsc::Segment::Kind::kToken &&
-         (address.front().token == wsc::token::kMotion ||
-          address.front().token == wsc::token::kEnv);
 }
 
 // The address in dot notation as an OSC path.
@@ -60,8 +49,8 @@ absl::Status AppendFallbackPath(const wsc::Segments& address,
 OscStreams::OscStreams(Config config, DatagramSender& sender, Metrics& metrics)
     : config_(std::move(config)),
       sender_(sender),
-      param_counters_(
-          metrics.Stream({"outputs", std::string(kName), "params"})),
+      params_(config_.min_send_interval,
+              metrics.Stream({"outputs", std::string(kName), "params"})),
       cues_sent_(metrics.At({"outputs", std::string(kName), "cues", "sent"})),
       send_errors_(metrics.At({"outputs", std::string(kName), "send_errors"})) {
 }
@@ -145,73 +134,29 @@ absl::Status OscStreams::ApplyParam(SourceId source, const Ipv4Endpoint& to,
       ToArgument(param, mapping != nullptr ? mapping->type : std::nullopt);
   if (!argument.ok()) return argument.status();
 
-  auto it = params_.find(KeyView(to, path_));
-  if (it == params_.end()) {
-    it = params_
-             .try_emplace(
-                 Key{.destination = to, .path = path_},
-                 Param{.slot = StreamSlot<osc::Argument>(
-                           {.min_send_interval = config_.min_send_interval,
-                            .keepalive_interval = absl::ZeroDuration()},
-                           param_counters_),
-                       .owner = std::nullopt,
-                       .on_loss = nullptr})
-             .first;
-  }
-  Param& stream = it->second;
-  if (stream.owner && *stream.owner != source) {
-    return wsc::Error(wsc::ErrorCode::kConfigError,
-                      "another source controls this parameter");
-  }
-  if (on_loss != nullptr) {
-    stream.owner = source;
-    stream.on_loss = on_loss;
-  }
-  stream.slot.Update(*std::move(argument));
-  return absl::OkStatus();
+  return params_.Update(source, KeyView(to, path_), *std::move(argument),
+                        on_loss);
 }
 
-void OscStreams::Remove(SourceId source) {
-  for (auto& [key, param] : params_) {
-    if (param.owner != source) continue;
-    param.owner = std::nullopt;
-    if (param.on_loss->safe_value) {
-      param.slot.Update(*param.on_loss->safe_value);
-    }
-  }
-}
+void OscStreams::Remove(SourceId source) { params_.Remove(source); }
 
 absl::Time OscStreams::Tick(absl::Time now) {
+  const auto send = [this](const Key& key, const osc::Argument& value) {
+    Send(key.destination, key.path, value);
+  };
   for (const Cue& cue : cues_) {
     // What the console set before the cue arrives before it.
-    for (auto it = params_.lower_bound(KeyView(cue.destination, ""));
-         it != params_.end() && it->first.destination == cue.destination;
-         ++it) {
-      if (const osc::Argument* value = it->second.slot.Flush(now)) {
-        Send(cue.destination, it->first.path, *value);
-      }
-    }
+    params_.Flush(
+        now, KeyView(cue.destination, ""),
+        [&cue](const Key& key) { return key.destination == cue.destination; },
+        send);
     Send(cue.destination, cue.path, std::nullopt);
     cues_sent_.Add();
   }
   cues_.clear();
-
-  absl::Time next = absl::InfiniteFuture();
-  for (auto it = params_.begin(); it != params_.end();) {
-    Param& param = it->second;
-    if (const osc::Argument* value = param.slot.Poll(now)) {
-      Send(it->first.destination, it->first.path, *value);
-    }
-    const absl::Time due = param.slot.NextDeadline();
-    if (due == absl::InfiniteFuture() && !param.owner &&
-        now - param.slot.last_sent() > kForgetAfter) {
-      it = params_.erase(it);
-      continue;
-    }
-    next = std::min(next, due);
-    ++it;
-  }
-  return next;
+  // UDP never waits for the device.
+  return params_.Poll(
+      now, [](const Key&) { return absl::InfinitePast(); }, send);
 }
 
 void OscStreams::Send(const Ipv4Endpoint& to, std::string_view path,

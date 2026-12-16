@@ -175,7 +175,7 @@ src/
 ├── memory/             frame_pool
 ├── metrics/            metrics: the counters, kept by the App across restarts
 ├── routing/            router (forward, stateless)
-├── shaping/            universe_merge (arbiter), universe_stream, stream_slot, event_queue
+├── shaping/            universe_merge (arbiter), universe_stream, param_streams, stream_slot, event_queue
 ├── feedback/           feedback_router, feedback_routes
 ├── artnet/             Art-Net codec: ArtDmx, ArtSync, ArtPoll, ArtPollReply out; ArtPoll, ArtPollReply in
 ├── e131/               E1.31 codec, shared by the sACN output and input

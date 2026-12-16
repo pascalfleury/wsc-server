@@ -101,7 +101,7 @@ enum class LossAction : uint8_t { kHold, kRelease, kSafeValue };
 | kExclusive | first source owns the stream until it stops or is lost; others get =STATE_ERROR(CONFIG_ERROR)= | machine protocols (Modbus, CANopen, EtherCAT, PROFINET), =MOTION= and =ENV= addresses |
 | kLastWriter | latest update wins, no per-slot merge | event and transactional streams |
 - Cues (=CONTROL_CUE=) are never arbitrated: all go out in arrival order. Timecode: kExclusive.
-- The code has the two DMX-family modes in =Arbitration= (=universe_merge.h=); the OSC output applies kLastWriter and kExclusive per parameter itself (=osc_streams.cc=).
+- The code has the two DMX-family modes in =Arbitration= (=universe_merge.h=); the OSC output applies kLastWriter and kExclusive per parameter (=param_streams.h=).
 - sACN output: by default the server merges and sends as one source (one CID per output). Option: one sACN source (own CID) per session, so downstream sACN receivers merge instead.
 - sACN CIDs are derived, never stored (D-28): =CID = UUIDv5(namespace = server ID, name)= with name =sacn-output/<output id>= per output, or =sacn-session/<stable client identity>= per session. The same server and output always get the same CID across restarts, and two servers never share one. The per-session form needs a client identity that survives reconnects (open point below).
 
