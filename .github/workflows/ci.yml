@@ -23,7 +23,7 @@ jobs:
         # ubuntu-24.04-arm: arm64 Linux, the Raspberry Pi 4 and 5 target.
         os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/vcpkg
       - run: cmake --preset dev
       - run: cmake --build --preset dev --config Debug
@@ -46,7 +46,7 @@ jobs:
       # WiX 5 targets .NET 6; the runner has a newer one.
       DOTNET_ROLL_FORWARD: Major
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/vcpkg
       - if: runner.os == 'Linux'
         run: sudo apt-get install -y rpm
@@ -59,7 +59,7 @@ jobs:
           wix extension add -g WixToolset.UI.wixext/5.0.2
       - shell: bash
         run: scripts/build.sh ${{ matrix.platform }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: packages-${{ matrix.platform }}
           path: |
@@ -107,7 +107,7 @@ jobs:
     # Pinned: formatting differs between clang-format versions; match the local one (18).
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: clang-format-18 --version
       - run: git ls-files '*.h' '*.cc' | xargs clang-format-18 --dry-run --Werror
       # The files generated from assets/metadata.json are up to date.
@@ -119,7 +119,7 @@ jobs:
     # Pinned: newer clang-tidy versions add checks; match the local one (18).
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/vcpkg
       - run: clang-tidy --version
       - run: cmake --preset asan -DWSC_CLANG_TIDY=ON -DWSC_FUZZ=ON
@@ -147,7 +147,7 @@ jobs:
     needs: format
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/vcpkg
       # The CMake File API query feeds the package cycle check (D-32).
       - run: |
@@ -167,7 +167,7 @@ jobs:
     env:
       LLVM_SUFFIX: -18
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/vcpkg
       - run: python3 tools/check_coverage.py --self-test
       - run: tools/coverage.sh
@@ -185,7 +185,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Check the tag and write the notes
         run: |
           version=$(sed -nE 's/^project\(wsc_server VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
@@ -197,7 +197,7 @@ jobs:
           awk -v version="$version" '/^\* / { on = $2 == version; next } on' CHANGELOG.org |
             sed -E 's/(^|[ (])=([^=]+)=/\1`\2`/g' > notes.md
           cat notes.md
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: packages-*
           path: packages
