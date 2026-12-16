@@ -4,3 +4,20 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
+
+- WSC clients connect over WebSocket (port 4515, =/ws=) or a WebRTC data channel.
+- Outputs: sACN (E1.31), Art-Net 4, and DMX512 through USB interfaces (Enttec Pro and Open DMX types, DMXKing).
+- OSC output over UDP for cues and parameters. A target map (=/outputs/osc/map=) turns WSC addresses into OSC messages.
+- sACN input: existing consoles can drive the sACN output through configured routes.
+- Several consoles on one universe are merged by priority, then by highest or latest value. Channel ranges can belong to one console at a time.
+- When a console is lost, its outputs hold, stop or go to a safe value, as configured. Channel ranges, OSC motion and OSC environment parameters with a single owner need this choice before they work.
+- JSON API (port 4516, =/api/v1=) for settings, state, devices, sessions and metrics, with a stream of changes. Settings apply by restarting the server from the API.
+- The server announces itself on the network over mDNS (through Avahi on Linux).
+- Packages: deb and rpm for Linux on x86-64 and arm64 (Raspberry Pi 4 and 5), pkg for macOS on Apple Silicon, MSI for Windows. Each installs a system service that stays off until you turn it on.
+- License: GPL-3.0-or-later.
+
+Known limits:
+- MIDI and RDM are not supported yet, and no feedback from devices reaches the consoles.
+- USB DMX has not been checked with a DMX analyser on any platform, nor with a real device on macOS and Windows.
+- The API has no login: anyone who reaches its port can change the settings. Use =--bind_address= to limit it.
