@@ -22,6 +22,7 @@ First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends 
 - Fix the Windows build of the mDNS service browser and the OSC settings.
 - CI runs the fuzzers in parallel, and its GitHub actions run on Node.js 24.
 - CI keeps its built libraries when only the version changes.
+- CI no longer depends on Microsoft's package server for its Linux builds.
 
 Known limits:
 - MIDI and RDM are not supported yet, and no feedback from devices reaches the consoles.

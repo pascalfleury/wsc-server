@@ -13,7 +13,12 @@ runs:
     # dns_sd.h for the mDNS announcer (D-10); macOS has it in the SDK.
     - if: runner.os == 'Linux'
       shell: bash
-      run: sudo apt-get update && sudo apt-get install -y libavahi-compat-libdnssd-dev
+      # Without the runner's own Microsoft packages: none is needed, and the
+      # update fails whenever their server does.
+      run: |
+        sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete
+        sudo apt-get update
+        sudo apt-get install -y libavahi-compat-libdnssd-dev
     - shell: bash
       run: |
         mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE" "$VCPKG_ROOT"
