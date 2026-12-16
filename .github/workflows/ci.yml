@@ -125,21 +125,22 @@ jobs:
       - run: cmake --preset asan -DWSC_CLANG_TIDY=ON -DWSC_FUZZ=ON
       - run: cmake --build --preset asan
       - run: ctest --preset asan
-      - run: |
-          mkdir -p build/fuzz-corpus
-          build/asan/fuzz/decode_fuzzer -max_total_time=60 build/fuzz-corpus tests/golden
-          mkdir -p build/e131-corpus
-          build/asan/fuzz/e131_decode_fuzzer -max_total_time=60 build/e131-corpus fuzz/e131_seeds
-          mkdir -p build/enttec-pro-corpus
-          build/asan/fuzz/enttec_pro_reader_fuzzer -max_total_time=60 build/enttec-pro-corpus fuzz/enttec_pro_seeds
-          mkdir -p build/artnet-corpus
-          build/asan/fuzz/artnet_decode_fuzzer -max_total_time=60 build/artnet-corpus fuzz/artnet_seeds
-          mkdir -p build/config-api-corpus
-          build/asan/fuzz/config_api_fuzzer -max_total_time=60 build/config-api-corpus fuzz/config_api_seeds
-          mkdir -p build/session-corpus
-          build/asan/fuzz/session_fuzzer -max_total_time=60 build/session-corpus tests/golden
-          mkdir -p build/signalling-corpus
-          build/asan/fuzz/signalling_fuzzer -max_total_time=60 build/signalling-corpus fuzz/signalling_seeds
+      - name: Fuzz for a minute each, as many at once as there are cores
+        run: |
+          xargs -P "$(nproc)" -L 1 sh -c '
+            mkdir -p "build/corpus/$0"
+            if "build/asan/fuzz/$0" -max_total_time=60 "build/corpus/$0" "$1" > "build/corpus/$0.log" 2>&1
+            then echo "$0: ok, $(tail -n 1 "build/corpus/$0.log")"
+            else cat "build/corpus/$0.log"; echo "::error::$0 failed"; exit 1
+            fi' <<EOF
+          decode_fuzzer tests/golden
+          e131_decode_fuzzer fuzz/e131_seeds
+          enttec_pro_reader_fuzzer fuzz/enttec_pro_seeds
+          artnet_decode_fuzzer fuzz/artnet_seeds
+          config_api_fuzzer fuzz/config_api_seeds
+          session_fuzzer tests/golden
+          signalling_fuzzer fuzz/signalling_seeds
+          EOF
 
   tsan:
     name: ThreadSanitizer

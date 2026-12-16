@@ -20,6 +20,7 @@ First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends 
 - License: GPL-3.0-or-later.
 - Releases are tagged with the full version, vX.Y.Z.
 - Fix the Windows build of the mDNS service browser.
+- CI runs the fuzzers in parallel.
 
 Known limits:
 - MIDI and RDM are not supported yet, and no feedback from devices reaches the consoles.
