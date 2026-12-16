@@ -3,12 +3,14 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "src/config/config_store.h"
+#include "src/outputs/midi/midi_map.h"
 #include "src/outputs/osc/osc_map.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
@@ -34,6 +36,9 @@ struct Settings {
   RangeTables dmx512_ranges;
   // Where OSC messages go, by WSC address (D-24).
   std::vector<OscMapping> osc_map;
+  // MIDI port names by the consoles' port_index, and what goes there.
+  std::map<uint8_t, std::string> midi_ports;
+  std::vector<MidiMapping> midi_map;
   // The same for the Art-Net output, whether it sends ArtSync, and whether
   // it follows Art-Net 4 to the letter (D-38).
   Arbitration artnet_arbitration = Arbitration::kPriorityHtp;

@@ -31,11 +31,14 @@
 #include "src/discovery/mdns_announcer.h"
 #include "src/e131/e131.h"
 #include "src/memory/frame_pool.h"
+#include "src/midi_ports/midi_ports.h"
+#include "src/midi_ports/midi_system.h"
 #include "src/outputs/artnet/artnet_adapter.h"
 #include "src/outputs/artnet/artnet_listener.h"
 #include "src/outputs/artnet/artnet_streams.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/dmx512/dmx512_adapter.h"
+#include "src/outputs/midi/midi_adapter.h"
 #include "src/outputs/osc/osc_adapter.h"
 #include "src/outputs/sacn/sacn_adapter.h"
 #include "src/outputs/sacn/sacn_streams.h"
@@ -190,7 +193,7 @@ absl::Status App::Run(std::stop_token stop) {
     announcement_ = {.name = std::move(name),
                      .id = server_id_.ToString(),
                      .version = absl::StrJoin(wsc::kVersion, "."),
-                     .outputs = {"artnet", "dmx512", "osc", "sacn"},
+                     .outputs = {"artnet", "dmx512", "midi", "osc", "sacn"},
                      .port = 0,
                      .api_port = 0,
                      .address = ""};
@@ -328,6 +331,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   OscAdapter osc(io.get_executor(), clock, {.map = settings_.osc_map}, **udp,
                  metrics_);
   RETURN_IF_ERROR(router.Register(osc));
+  MidiPorts midi_ports(settings_.midi_ports);
+  midi_ports.Start(&MakeMidiSystem);
+  MidiAdapter midi(io.get_executor(), clock, {.map = settings_.midi_map},
+                   midi_ports, metrics_);
+  RETURN_IF_ERROR(router.Register(midi));
 
   std::unique_ptr<SacnInput> sacn_input;
   if (!settings_.sacn_input.empty()) {
@@ -394,6 +402,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     started =
         RegisterGenerationInfo(info_, {.ws = **ws,
                                        .usb_dmx = usb_dmx,
+                                       .midi = midi_ports,
                                        .artnet = artnet,
                                        .clock = clock,
                                        .artnet_broadcast = artnet_broadcasts});

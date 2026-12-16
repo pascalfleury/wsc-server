@@ -19,6 +19,7 @@
 #include "src/config/live_tree.h"
 #include "src/core/uuid.h"
 #include "src/metrics/metrics.h"
+#include "src/midi_ports/midi_ports.h"
 #include "src/outputs/artnet/artnet_adapter.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/shaping/universe_stream.h"
@@ -64,14 +65,15 @@ absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
 struct GenerationInfo {
   const WsServer& ws;
   const usb_dmx::DmxPortDirectory& usb_dmx;
+  const MidiPorts& midi;
   ArtNetAdapter& artnet;
   const Clock& clock;  // monotonic: times are shown as wall clock time
   std::vector<Ipv4Endpoint> artnet_broadcast;
 };
 
 // The paths of the nodes RegisterGenerationInfo adds.
-inline constexpr std::array<std::string_view, 3> kGenerationInfoPaths = {
-    "/sessions", "/usb_dmx", "/artnet"};
+inline constexpr std::array<std::string_view, 4> kGenerationInfoPaths = {
+    "/sessions", "/usb_dmx", "/midi", "/artnet"};
 
 // Registers a generation's nodes; unregister them (kGenerationInfoPaths)
 // before its components go. /artnet waits up to a second for the Art-Net

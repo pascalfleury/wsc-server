@@ -57,6 +57,15 @@ OSC (=src/outputs/osc/=, codec =src/osc/=):
 - Cues leave at once, in arrival order, without a rate limit: a datagram does not wait for the device, so no queue builds up. Each parameter is a stream of its latest value, at most every 10 ms, without repeats. A parameter value that still waits is sent before a cue to the same destination, so a cue never overtakes what the console set before it.
 - A parameter whose entry has =on_loss= is exclusive: the first source that writes it owns it, others get =STATE_ERROR(CONFIG_ERROR)=. When the owner is lost, the safe value is sent, or nothing (hold), and the next source that writes the parameter owns it. =motion= and =env= parameters are refused without such an entry (F-29). Other parameters take the latest write. Cues are never arbitrated.
 
+MIDI (=src/outputs/midi/=, codec =src/midi/=, ports =src/midi_ports/=):
+- One adapter takes the protocols MIDI, MSC and MTC. The TD has iface USB or SERIAL and a =port_index=, which =/outputs/midi/ports= (CONFIG.org) maps to the name of a port of the computer. Network MIDI works when the OS shows it as a port. Any other address gets =STATE_ERROR(VALIDATION_FAILED)=.
+- =MidiPorts= looks at the list of ports every second and opens the configured ones that were plugged in, so a device can come and go, or be plugged into another socket, and keeps its number. A message for a number without a port, or whose port is unplugged, gets =STATE_ERROR(NO_ROUTE)= and is not kept.
+- The target map (=/outputs/midi/map=) turns a cue or parameter into a note, a control change or a program change. Parameters are sent as 0-127: floats from 0 to 1 are scaled, integers must be in that range, booleans are 0 or 127; a program is an integer. Other values get =STATE_ERROR(VALIDATION_FAILED)=, messages without an entry =STATE_ERROR(NO_ROUTE)=.
+- MSC takes cues through the map's =msc= entries. Without one, =<domain>.cue.N= becomes cue N for all devices of the domain's format. Load, start and resume are sent as LOAD, GO and RESUME, release as GO_OFF, and both pause and stop as STOP, as MSC has no other pause.
+- Timecode (=STREAM_TIMECODE=, protocol MTC or MIDI) is sent as MTC: quarter frames spread over the time they stand for, and a full frame at the start, after a jump and when the rate changes. 24, 25, 29.97 and 30 fps go out as they are; of 60 fps every second frame, as 30. One source sends timecode to a port until it is lost; others get =STATE_ERROR(CONFIG_ERROR)=. When timecode stops, so does MTC.
+- Cues leave at once and in order. A parameter is a stream of its latest value, at most every 10 ms, and waits while its port is busy at MIDI's 31250 baud; parameters take turns. A waiting value goes out before a cue to the same port. Loss and ownership are as for OSC.
+- Not yet: MIDI input (phase 10), MMC, MIDI 2.0.
+
 44 Hz is the DMX512 frame-rate ceiling for a full 512-slot universe. sACN receivers declare a source lost after 2.5 s without data, so keepalive must stay well under that.
 Later: KiNET, MIDI 2.0, NDI, VISCA, Modbus, ... per WSC protocol list. Expected models: KiNET cyclic; MIDI 2.0, MQTT, WebSocket, tally, GPI/GPO event; Modbus, HTTP, VISCA, CANopen SDO transactional; EtherCAT / PROFINET cyclic. The model list is our own reading of these protocols, to check when each adapter is designed.
 
@@ -143,7 +152,7 @@ Each adapter that can find devices keeps its own device table, refreshed in the 
 - Not included: KiNET, AES70/OCA, NDI, Dante discovery (later, with their adapters).
 
 * Open points
-- [ ] =TargetMap= config schema per protocol after OSC (MIDI next).
+- [ ] =TargetMap= config schema per protocol after OSC and MIDI.
 - [ ] Defaults above come from secondary sources (vendor docs, forums); check against the E1.31 and Art-Net 4 texts when available.
 - [ ] Art-Net OEM code: Artistic Licence requires every implementation to register one; the ArtPoll and ArtPollReply carry =0x00FF= until then (QLC+ sends =0xFFFF=), and ESTA =0x7FF0= (prototype range) until the server has an ESTA manufacturer ID.
 - [ ] Art-Net user guide credit: "Art-Net™ Designed by and Copyright Artistic Licence", required of every implementation.

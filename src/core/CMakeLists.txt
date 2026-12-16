@@ -21,14 +21,15 @@ wsc_target_defaults(wsc_version)
 add_dependencies(wsc_version wsc_version_source)
 
 # The application object: the only target that may depend on every module.
-add_library(wsc_app app.cc app.h info.cc info.h
+add_library(wsc_app app.cc app.h info.cc info.h midi_settings.cc midi_settings.h
   osc_settings.cc osc_settings.h
   settings.cc settings.h target_map_settings.cc target_map_settings.h)
 wsc_target_defaults(wsc_app)
 target_link_libraries(wsc_app PUBLIC wsc_api wsc_config wsc_core wsc_discovery wsc_outputs
+  wsc_midi_ports
   wsc_sessions wsc_shaping wsc_translators wsc_usb_dmx absl::status
   absl::statusor absl::synchronization
-  PRIVATE wsc_artnet wsc_asio wsc_codec wsc_e131 wsc_memory wsc_osc wsc_platform
+  PRIVATE wsc_artnet wsc_asio wsc_codec wsc_e131 wsc_memory wsc_midi wsc_osc wsc_platform
   wsc_routing wsc_usb_dmx_backend wsc_version
   absl::log absl::memory absl::random_random absl::strings
   absl::synchronization absl::time)

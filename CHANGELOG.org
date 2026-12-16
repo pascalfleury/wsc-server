@@ -7,6 +7,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The OSC output's target map and parameter handling are shared code that other outputs can use.
 - MIDI output: cues and parameters as notes, control changes or program changes, cues as MIDI Show Control, and timecode as MIDI Time Code.
 - MIDI ports are found by name and may be plugged in later (ALSA on Linux, CoreMIDI on macOS, WinMM on Windows).
+- MIDI settings: =/outputs/midi/ports= names the ports, =/outputs/midi/map= maps the messages, and =/info/midi= lists the devices.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

@@ -24,6 +24,7 @@ The paths each component owns:
 | =cfg=   | =/outputs/artnet=        | =merge=, =loss_action=, =ranges=, =sync=, =strict=                                   | Art-Net output  |
 | =cfg=   | =/outputs/dmx512=        | =ranges=                                                                             | DMX512 output   |
 | =cfg=   | =/outputs/osc=           | =map=                                                                                | OSC output      |
+| =cfg=   | =/outputs/midi=          | =ports=, =map=                                                                       | MIDI output     |
 | =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                                                | E1.31 input     |
 | =cfg=   | =/usb_dmx/devices/{key}= | =kind=, =universes=                                                                  | USB DMX service |
 | =info=  | =/server=                | =id=, =name=, =version=, =port=, =api_port=, =generation=, =started=, =last_restart= | =App=           |
@@ -31,6 +32,7 @@ The paths each component owns:
 | =info=  | =/interfaces=            | per interface: name, address, netmask                                                | platform        |
 | =info=  | =/sessions=              | per session: transport (websocket, webrtc), peer address, since (UTC)                | WSC server      |
 | =info=  | =/usb_dmx=               | =devices= (the device table), =warnings= (=IdentityWarning=s)                        | USB DMX service |
+| =info=  | =/midi=                  | =devices= (the computer's MIDI outputs), =ports= (the configured ones)               | MIDI output     |
 | =info=  | =/artnet=                | =devices= (nodes heard in the last 5.5 s), =broadcast=                               | Art-Net output  |
 | =info=  | =/metrics=               | =since_start=, =since_restart=: the counters (below)                                 | =App=           |
 | =state= | =/outputs/{output}/locks= | the locked exclusive ranges of =sacn=, =artnet=, =dmx512=; =null= releases one       | each output     |
@@ -48,6 +50,25 @@ The paths each component owns:
 | =type=        | optional, parameters: =int32=, =int64=, =float32=, =float64=, =bool= or =string=                             |
 | =on_loss=     | parameters: =hold= or =safe_value=; makes the parameter exclusive, required for =motion= and =env= addresses |
 | =safe_value=  | the value sent when the owner is lost, with =on_loss= =safe_value=; needs =type=                             |
+
+=ports= of =/outputs/midi= names the MIDI output ports by the number that consoles send as =port_index= (0-255): ={"0": "UM-ONE", "1": "Midi Through Port-0"}=. The names are those that =/info/midi= lists. Where several devices have the same name, the port's =id= (=name@location=, where the OS gives a location) picks one; the plain name picks the first.
+
+=map= of =/outputs/midi= says which MIDI message a cue or parameter becomes, in the same way. ={index}= takes the address's next =INDEX=: for the channel before the number, for the cue list before the cue.
+| Key          | Holds                                                                                                          |
+|--------------+----------------------------------------------------------------------------------------------------------------|
+| =address=, =message= | as for OSC                                                                                             |
+| =port=       | optional: only messages to this port number                                                                    |
+| =action=     | cues: only this action; required except with =msc=, so that a stop never sends the same as a start             |
+| =send=       | =note=, =control_change=, =program_change=, or for cues =msc=                                                  |
+| =channel=    | 1-16 (default 1) or ={index}=                                                                                  |
+| =number=     | the note, controller or program, 0-127 or ={index}=; not for a parameter's program, which is its value         |
+| =value=      | cues: the velocity or controller value, 0-127 (default 127); a note with 0 is a note off                       |
+| =device_id=  | =msc=: the device, 0-127 (default 127, all devices)                                                            |
+| =format=     | =msc=: =lighting=, =sound=, =machinery=, =video=, =projection=, =process_control=, =pyro= or =all=; default: that of the address's domain |
+| =list=, =cue= | =msc=: the cue list (optional) and the cue: digits, dots and ={index}=                                        |
+| =on_loss=, =safe_value= | as for OSC, with a =safe_value= from 0 to 127                                                       |
+
+=/info/midi= lists in =devices= each MIDI output of the computer (=id=, =name=, =ports=: the numbers it is open as) and in =ports= each configured number (=name=, =online=).
 
 ={"address": "lighting.cue.INDEX", "message": "cue", "action": "start", "path": "/eos/cue/{index}/fire"}=
 
@@ -167,11 +188,11 @@ At most =/server/max_event_streams= clients (default 4) follow the stream at onc
 |----------------------------------------------------------+------------------------------------------------------------------------------|
 | =frame_pool/exhausted=                                   | packets dropped because the frame pool reached its memory cap               |
 | =outputs/{output}/applied=, =rejected=                   | packets the output took, and those it answered with an error               |
-| =outputs/{output}/send_errors=                           | datagrams that could not be encoded or sent (sACN, Art-Net, OSC)            |
+| =outputs/{output}/send_errors=                           | datagrams or MIDI messages that could not be sent (not DMX512)              |
 | =outputs/{output}/streams/{to}/{universe}/updates=       | values the stream received                                                   |
 | =.../sent=, =.../repeats=, =.../coalesced=               | values sent (repeats included), sent again for keepalive, overwritten unsent |
 
-={output}= is =sacn=, =artnet=, =dmx512= or =osc=. The OSC output counts all its parameters together under =outputs/osc/params/= (=updates=, =sent=, =coalesced=) and its cues under =outputs/osc/cues/sent=. ={to}= is the destination =a.b.c.d:port=, =all= for an Art-Net stream sent to every node of its universe, or the =port_id= of a USB DMX port (=/info/usb_dmx=). A stream's counters stay after the stream ends. For example:
+={output}= is =sacn=, =artnet=, =dmx512=, =midi= or =osc=. The OSC output counts all its parameters together under =outputs/osc/params/= (=updates=, =sent=, =coalesced=) and its cues under =outputs/osc/cues/sent=. The MIDI output does the same under =outputs/midi/=, and counts MTC messages under =outputs/midi/timecode/sent=. ={to}= is the destination =a.b.c.d:port=, =all= for an Art-Net stream sent to every node of its universe, or the =port_id= of a USB DMX port (=/info/usb_dmx=). A stream's counters stay after the stream ends. For example:
 
 ={"since_start": {"outputs": {"sacn": {"applied": 1200, "streams": {"239.255.0.1:5568": {"1": {"sent": 980, "coalesced": 220}}}}}}, "since_restart": {...}}=
 

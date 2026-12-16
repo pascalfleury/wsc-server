@@ -198,6 +198,70 @@ TEST_F(AppTest, OscMapIsCheckedWhenSaved) {
   EXPECT_EQ(pending[0]["path"], "/outputs/osc/map");
 }
 
+TEST_F(AppTest, MidiSettingsAreCheckedWhenSaved) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  using testing::ElementsAre;
+  const auto ports = [&store](const config::Json& value) {
+    return Codes(store.Patch("/outputs/midi/ports", value).status());
+  };
+  EXPECT_THAT(ports({{"0", "Synth"}, {"255", "Desk"}}), testing::IsEmpty());
+  EXPECT_THAT(ports({{"256", "Desk"}}), ElementsAre("bad_port_number"));
+  EXPECT_THAT(ports({{"01", "Desk"}}), ElementsAre("bad_port_number"));
+  EXPECT_THAT(ports({{"one", "Desk"}}), ElementsAre("bad_port_number"));
+  EXPECT_THAT(ports({{"1", ""}}), ElementsAre("minLength"));
+
+  const auto codes = [&store](config::Json entry, const config::Json& changes) {
+    entry.merge_patch(changes);
+    return Codes(store.Patch("/outputs/midi/map", config::Json::array({entry}))
+                     .status());
+  };
+  const config::Json param = {{"address", "env.zone.INDEX.density"},
+                              {"message", "param"},
+                              {"send", "control_change"},
+                              {"channel", "{index}"},
+                              {"number", 7},
+                              {"on_loss", "safe_value"},
+                              {"safe_value", 0}};
+  EXPECT_THAT(codes(param, config::Json::object()), testing::IsEmpty());
+  EXPECT_THAT(codes(param, {{"address", "zone"}}), ElementsAre("bad_address"));
+  EXPECT_THAT(codes(param, {{"number", "{index}"}}), ElementsAre("bad_index"));
+  EXPECT_THAT(codes(param, {{"number", nullptr}}), ElementsAre("bad_number"));
+  EXPECT_THAT(codes(param, {{"number", 128}}), ElementsAre("maximum"));
+  EXPECT_THAT(codes(param, {{"channel", "1"}}), ElementsAre("bad_channel"));
+  EXPECT_THAT(codes(param, {{"channel", 0}}), ElementsAre("minimum"));
+  EXPECT_THAT(codes(param, {{"value", 1}}), ElementsAre("wrong_message"));
+  EXPECT_THAT(codes(param, {{"send", "program_change"}}),
+              ElementsAre("wrong_message"));
+  EXPECT_THAT(codes(param, {{"on_loss", nullptr}, {"safe_value", nullptr}}),
+              ElementsAre("no_loss_action"));  // F-29
+  EXPECT_THAT(codes(param, {{"safe_value", nullptr}}),
+              ElementsAre("bad_safe_value"));
+
+  const config::Json note = {{"address", "lighting.cue.INDEX"},
+                             {"message", "cue"},
+                             {"action", "start"},
+                             {"send", "note"},
+                             {"number", "{index}"}};
+  EXPECT_THAT(codes(note, config::Json::object()), testing::IsEmpty());
+  EXPECT_THAT(codes(note, {{"action", nullptr}}), ElementsAre("no_action"));
+  EXPECT_THAT(codes(note, {{"cue", "1"}}), ElementsAre("wrong_message"));
+  const config::Json msc = {{"address", "lighting.group.INDEX.cue.INDEX"},
+                            {"message", "cue"},
+                            {"send", "msc"},
+                            {"list", "{index}"},
+                            {"cue", "{index}.5"}};
+  EXPECT_THAT(codes(msc, config::Json::object()), testing::IsEmpty());
+  EXPECT_THAT(codes(msc, {{"cue", "A{index}"}}), ElementsAre("bad_cue"));
+  EXPECT_THAT(codes(msc, {{"cue", nullptr}}), ElementsAre("bad_cue"));
+  EXPECT_THAT(codes(msc, {{"list", "{index}.{index}"}}),
+              ElementsAre("bad_index"));
+  EXPECT_THAT(codes(msc, {{"message", "param"}}), ElementsAre("wrong_message"));
+  EXPECT_THAT(codes(msc, {{"channel", 1}}), ElementsAre("wrong_message"));
+  EXPECT_EQ(store.PendingRestart().size(), 2u);
+}
+
 TEST_F(AppTest, RunReturnsAtOnceWhenStopWasAlreadyRequested) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();

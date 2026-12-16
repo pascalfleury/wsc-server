@@ -17,6 +17,7 @@
 #include "libwsc/transport.h"
 #include "src/config/config_error.h"
 #include "src/config/json_pointer.h"
+#include "src/core/midi_settings.h"
 #include "src/core/osc_settings.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/widget.h"
@@ -333,7 +334,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
     return subtree != nullptr ? *subtree : Json::object();
   };
   const Settings defaults;
-  const std::array<config::ConfigNode, 7> nodes = {{
+  const std::array<config::ConfigNode, 8> nodes = {{
       {.path = "/server",
        .schema = Object(
            {{"name",
@@ -446,6 +447,18 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
              return errors;
            },
        .apply = nullptr},
+      {.path = "/outputs/midi",
+       .schema = Object({{"ports", Restart(MidiPortsSchema())},
+                         {"map", Restart(MidiMapSchema())}}),
+       .defaults = {{"ports", Json::object()}, {"map", Json::array()}},
+       .check =
+           [](const Json& output) {
+             std::vector<ValueError> errors;
+             ReadMidiPorts(output["ports"], "/outputs/midi/ports", errors);
+             ReadMidiMap(output["map"], "/outputs/midi/map", errors);
+             return errors;
+           },
+       .apply = nullptr},
   }};
   for (const config::ConfigNode& node : nodes) {
     if (absl::Status status = store.Register(node, flags_at(node.path));
@@ -472,6 +485,8 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .artnet_ranges = ToRanges(artnet["ranges"]),
       .dmx512_ranges = ToRanges(cfg["outputs"]["dmx512"]["ranges"]),
       .osc_map = {},
+      .midi_ports = {},
+      .midi_map = {},
       .artnet_arbitration = ToArbitration(artnet["merge"]),
       .artnet_loss_action = ToLossAction(artnet["loss_action"]),
       .artnet_sync = artnet["sync"].get<bool>(),
@@ -491,6 +506,10 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
   std::vector<ValueError> errors;
   settings.osc_map =
       ReadOscMap(cfg["outputs"]["osc"]["map"], "/outputs/osc/map", errors);
+  const Json& midi = cfg["outputs"]["midi"];
+  settings.midi_ports =
+      ReadMidiPorts(midi["ports"], "/outputs/midi/ports", errors);
+  settings.midi_map = ReadMidiMap(midi["map"], "/outputs/midi/map", errors);
   if (!errors.empty()) return config::ValidationFailed(errors);
   for (const Json& route : input["routes"]) {
     absl::StatusOr<SacnInputRoute> parsed =
