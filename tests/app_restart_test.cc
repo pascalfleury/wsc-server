@@ -31,7 +31,10 @@ namespace {
 class AppRestartTest : public testing::Test {
  protected:
   void SetUp() override {
-    dir_ = std::filesystem::path(testing::TempDir()) / "wsc_app_restart";
+    // One per test: ctest runs them at the same time.
+    const auto* info = testing::UnitTest::GetInstance()->current_test_info();
+    dir_ = std::filesystem::path(testing::TempDir()) /
+           (std::string("wsc_app_restart_") + info->name());
     std::filesystem::remove_all(dir_, ignored_);
   }
   void TearDown() override { std::filesystem::remove_all(dir_, ignored_); }
