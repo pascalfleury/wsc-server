@@ -72,12 +72,15 @@ set(CPACK_RESOURCE_FILE_LICENSE ${PROJECT_BINARY_DIR}/LICENSE.txt)
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION net)
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-set(CPACK_DEBIAN_PACKAGE_RECOMMENDS avahi-daemon)
+# libasound: loaded when the server starts, so not found from the binary.
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS
+  "avahi-daemon, libasound2t64 | libasound2")
 set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA ${pkg}/linux/postinst
   ${pkg}/linux/prerm ${pkg}/linux/postrm)
 set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION ON)
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 set(CPACK_RPM_PACKAGE_GROUP "Applications/Networking")
+set(CPACK_RPM_PACKAGE_REQUIRES "libasound.so.2()(64bit)")
 if(WSC_LICENSE)
   set(CPACK_RPM_PACKAGE_LICENSE ${WSC_LICENSE})
 endif()

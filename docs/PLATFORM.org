@@ -58,7 +58,7 @@ Third-party libraries that use exceptions internally are built as separate targe
   | OS      | Definition                                             | Runs as                                              | State dir                                |
   |---------+--------------------------------------------------------+------------------------------------------------------+------------------------------------------|
   |         |                                                        | <40>                                                 |                                          |
-  | Linux   | =/usr/lib/systemd/system/wsc-server.service=           | =DynamicUser=, group =dialout= for USB DMX ports      | =/var/lib/wsc-server= (=StateDirectory=) |
+  | Linux   | =/usr/lib/systemd/system/wsc-server.service=           | =DynamicUser=, groups =dialout= (USB DMX), =audio= (MIDI)| =/var/lib/wsc-server= (=StateDirectory=) |
   | macOS   | =/Library/LaunchDaemons/org.dramacontrol.wsc-server.plist= | root (a LaunchDaemon)                                | =/Library/Application Support/wsc-server= |
   | Windows | SCM service =wsc-server= (=packaging/windows/=)        | LocalSystem: writes =%ProgramData%= and opens COM ports | =%ProgramData%\wsc-server=              |
 
