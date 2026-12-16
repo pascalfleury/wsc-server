@@ -67,7 +67,7 @@ TEST_F(AppRestartTest, RestartsWithSessionsOpen) {
     const auto port = (*app)->info().Get("/server/port").value().get<int>();
     Client client(absl::StrCat("ws://127.0.0.1:", port, "/ws"));
     ASSERT_TRUE(client.WaitOpen());
-    client.Send(Keepalive(generation));
+    client.Send(Keepalive(static_cast<uint32_t>(generation)));
     ASSERT_TRUE(client.WaitReceived(1));  // a live session
     (*app)->RequestRestart();
     EXPECT_TRUE(client.WaitClosed());  // the restart ends it
