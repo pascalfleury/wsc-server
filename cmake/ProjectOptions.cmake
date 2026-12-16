@@ -31,6 +31,12 @@ function(wsc_target_defaults target)
   else()
     target_compile_options(${target} PRIVATE
       -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti)
+    # Conversions that may lose data, which MSVC's /W4 flags too.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      target_compile_options(${target} PRIVATE
+        -Wshorten-64-to-32 -Wimplicit-int-conversion
+        -Wimplicit-int-float-conversion -Wfloat-conversion)
+    endif()
     # Optimized GCC flags Abseil's InlinedVector as uninitialized when it is
     # moved (it copies its unused inline buffer on purpose), e.g. in
     # TransportDescriptor. GCC debug builds and all Clang builds (the
