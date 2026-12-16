@@ -77,3 +77,5 @@ Third-party libraries that use exceptions internally are built as separate targe
 
 * CI
 GitHub Actions matrix: ubuntu-latest, ubuntu-24.04-arm (arm64, for the Raspberry Pi 4 and 5), windows-latest, macos-latest; build + unit tests; =clang-format= and =clang-tidy= checks; sanitizers (ASan/UBSan, TSan for concurrency tests) and coverage thresholds on Linux; fuzz smoke run. The sanitizer presets build their vcpkg dependencies with the same sanitizer (=cmake/triplets/=); TSan suppressions for third-party code are in =tools/tsan.supp=, one narrow entry per known issue.
+
+Releases: a pushed tag =v0.2= (version 0.2.0) or =v0.2.1= runs the same jobs; when all pass, the =release= job creates a draft GitHub release with every package, =SHA256SUMS= and the version's section of =CHANGELOG.org=. It fails when the tag does not match the version in =CMakeLists.txt=. To release: =scripts/update_version.sh=, commit, tag, push both, then publish the draft on GitHub.
