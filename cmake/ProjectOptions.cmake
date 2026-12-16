@@ -17,20 +17,23 @@ if(NOT WSC_HAS_STOP_TOKEN)
 endif()
 
 # Applies language, warning and instrumentation settings to a project target.
+# With EXCEPTIONS, for a library that needs them (D-43), they stay on.
 function(wsc_target_defaults target)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "EXCEPTIONS" "" "")
   target_include_directories(${target} PUBLIC ${PROJECT_SOURCE_DIR})
   if(MSVC)
     # C4702 fires inside Abseil's containers at code generation, past
     # /external; C4189 fires on the COUNTER of Abseil's LOG_EVERY_N macros.
     # GCC and Clang still flag our unused variables. /utf-8: sources and
     # string literals are UTF-8, as with GCC and Clang (not code page 1252).
-    target_compile_options(${target} PRIVATE /W4 /WX /permissive- /EHs-c- /GR-
-      /utf-8 /wd4702 /wd4189)
+    target_compile_options(${target} PRIVATE /W4 /WX /permissive- /GR-
+      /utf-8 /wd4702 /wd4189 $<IF:$<BOOL:${arg_EXCEPTIONS}>,/EHsc,/EHs-c->)
     target_compile_definitions(${target} PRIVATE
-      _HAS_EXCEPTIONS=0 NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+      $<$<NOT:$<BOOL:${arg_EXCEPTIONS}>>:_HAS_EXCEPTIONS=0> NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
   else()
     target_compile_options(${target} PRIVATE
-      -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti)
+      -Wall -Wextra -Wpedantic -Werror -fno-rtti
+      $<$<NOT:$<BOOL:${arg_EXCEPTIONS}>>:-fno-exceptions>)
     # Conversions that may lose data, which MSVC's /W4 flags too.
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
       target_compile_options(${target} PRIVATE

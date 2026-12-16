@@ -17,6 +17,7 @@
     },
     "gtest",
     "libdatachannel",
+    "libremidi",
     "nlohmann-json",
     "openssl"
   ]

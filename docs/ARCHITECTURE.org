@@ -181,6 +181,7 @@ src/
 ├── e131/               E1.31 codec, shared by the sACN output and input
 ├── osc/                OSC 1.0 message encoder
 ├── midi/               MIDI, MSC and MTC encoder; MidiSender interface
+├── midi_ports/         midi_ports (the ports by number), midi_system (the only file that sees libremidi)
 ├── translators/        sacn/ (input, receiver, sacn_to_wsc), midi_to_wsc, osc_to_wsc, rdm_to_wsc
 ├── outputs/            output_adapter.h, registry, artnet/, sacn/, dmx512/, midi/, osc/, rdm/
 ├── usb_dmx/            USB DMX: api/, hal/ interfaces, backend/<os>/ (the only OS code), codec/, detection, monitor, port drivers

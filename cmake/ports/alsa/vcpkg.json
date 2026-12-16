@@ -1,0 +1,6 @@
+{
+  "name": "alsa",
+  "version-string": "system",
+  "description": "The system's ALSA library, for libremidi: install libasound2-dev (Debian) or alsa-lib-devel (Fedora)",
+  "supports": "linux"
+}

@@ -6,11 +6,12 @@ runs:
     - uses: actions/cache@v5
       with:
         path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-        key: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json', 'cmake/triplets/*') }}
+        key: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'cmake/triplets/*', 'cmake/ports/**') }}
         # The newest cache of the same vcpkg otherwise, e.g. after a version
         # change in vcpkg.json; vcpkg builds only what is missing from it.
         restore-keys: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ env.VCPKG_COMMIT }}-
-    # dns_sd.h for the mDNS announcer (D-10); macOS has it in the SDK.
+    # dns_sd.h for the mDNS announcer (D-10), ALSA and udev headers for
+    # libremidi (D-43); macOS has its own in the SDK.
     - if: runner.os == 'Linux'
       shell: bash
       # Without the runner's own Microsoft packages: none is needed, and the
@@ -18,7 +19,8 @@ runs:
       run: |
         sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -delete
         sudo apt-get update
-        sudo apt-get install -y libavahi-compat-libdnssd-dev
+        sudo apt-get install -y libavahi-compat-libdnssd-dev \
+          libasound2-dev libudev-dev
     - shell: bash
       run: |
         mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE" "$VCPKG_ROOT"
