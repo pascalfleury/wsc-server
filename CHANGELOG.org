@@ -5,6 +5,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 
 * Unreleased
 - The OSC output's target map and parameter handling are shared code that other outputs can use.
+- MIDI output: cues and parameters as notes, control changes or program changes, cues as MIDI Show Control, and timecode as MIDI Time Code.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

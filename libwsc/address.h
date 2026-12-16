@@ -20,9 +20,14 @@ inline constexpr uint8_t kIndex = 0x80;
 inline constexpr uint8_t kCustom = 0xFE;
 // Every address begins with a domain: lighting, audio, ... network.
 inline constexpr uint8_t kFirstDomain = 0x01;
+inline constexpr uint8_t kLighting = 0x01;
+inline constexpr uint8_t kAudio = 0x02;
+inline constexpr uint8_t kVideo = 0x03;
 inline constexpr uint8_t kMotion = 0x04;
 inline constexpr uint8_t kEnv = 0x05;
 inline constexpr uint8_t kLastDomain = 0x06;
+
+inline constexpr uint8_t kCue = 0x19;
 }  // namespace token
 
 struct Segment {

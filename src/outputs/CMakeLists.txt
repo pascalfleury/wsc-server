@@ -5,6 +5,8 @@ add_library(wsc_outputs
   artnet/artnet_listener.cc artnet/artnet_listener.h
   datagram_sender.h streams_adapter.h target_map.cc target_map.h udp_sender.cc udp_sender.h
   dmx512/dmx512_adapter.cc dmx512/dmx512_adapter.h
+  midi/midi_adapter.h midi/midi_map.cc midi/midi_map.h
+  midi/midi_streams.cc midi/midi_streams.h
   osc/osc_adapter.h osc/osc_map.cc osc/osc_map.h
   osc/osc_streams.cc osc/osc_streams.h
   sacn/sacn_adapter.h
@@ -13,13 +15,13 @@ wsc_target_defaults(wsc_outputs)
 target_link_libraries(wsc_outputs PUBLIC
   wsc_artnet wsc_asio wsc_codec wsc_core wsc_e131 wsc_osc wsc_routing wsc_session_api wsc_shaping
   wsc_usb_dmx_api
-  wsc_metrics absl::any_invocable absl::btree absl::flat_hash_map absl::inlined_vector absl::random_random
+  wsc_metrics wsc_midi absl::any_invocable absl::btree absl::flat_hash_map absl::inlined_vector absl::random_random
   absl::strings
   absl::status absl::statusor absl::time
   PRIVATE absl::log absl::random_distributions)
 
 foreach(test address_pattern_test artnet/artnet_streams_test
-    dmx512/dmx512_adapter_test
+    dmx512/dmx512_adapter_test midi/midi_map_test midi/midi_streams_test
     osc/osc_map_test osc/osc_streams_test sacn/sacn_streams_test
     sacn/sacn_adapter_test)
   cmake_path(GET test FILENAME name)
