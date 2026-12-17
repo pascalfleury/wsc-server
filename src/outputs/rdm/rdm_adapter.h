@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "absl/functional/any_invocable.h"
+#include "absl/status/status.h"
+#include "absl/time/time.h"
 #include "libwsc/types.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
@@ -18,6 +20,7 @@
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/rdm/rdm_devices.h"
 #include "src/outputs/rdm/rdm_port.h"
+#include "src/outputs/rdm/rdm_query.h"
 #include "src/outputs/rdm/rdm_transactions.h"
 #include "src/platform/deadline_timer.h"
 #include "src/rdm/rdm.h"
@@ -25,6 +28,7 @@
 #include "src/routing/output_adapter.h"
 #include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
+#include "src/usb_dmx/api/dmx_ports.h"
 
 namespace wsc_server {
 
@@ -34,23 +38,28 @@ rdm::Uid ServerRdmUid(const Uuid& server_id);
 
 struct RdmConfig {
   bool enabled = false;
-  rdm::Uid server;              // what the server sends as
-  std::set<uint16_t> excluded;  // Port-Addresses without RDM
+  rdm::Uid server;  // what the server sends as
+  // Whether RDM through Art-Net gateways works: the server has the Art-Net
+  // port.
+  bool artnet = true;
+  std::set<uint16_t> excluded = {};  // Port-Addresses without RDM
   // A device appeared or moved to another port (present), or is gone.
   // Called on the adapter's strand.
-  absl::AnyInvocable<void(const RdmDevice&, bool present)> on_change;
+  absl::AnyInvocable<void(const RdmDevice&, bool present)> on_change = {};
 };
 
-// The RDM module (ADAPTERS.org): TD protocol RDM on iface UDP, through
-// Art-Net gateways. Finds their devices, and answers the queries DISCOVER,
-// RDM_GET and RDM_SET. Sends through `sender`, which must send from the
-// Art-Net port: gateways answer there. Must outlive the io_context's run;
+// The RDM module (ADAPTERS.org): TD protocol RDM, on iface UDP through
+// Art-Net gateways and on USB and SERIAL through the outputs of USB DMX
+// devices. Knows their RDM devices, and answers the queries DISCOVER, RDM_GET
+// and RDM_SET. Sends through `sender`, which must send from the Art-Net port:
+// gateways answer there. Must outlive the io_context's run;
 // destroy it only after the io_context has stopped.
 class RdmAdapter final : public OutputAdapter {
  public:
   // Counts into `metrics` under /outputs/rdm.
   RdmAdapter(const asio::any_io_executor& executor, const Clock& clock,
-             RdmConfig config, DatagramSender& sender, Metrics& metrics);
+             RdmConfig config, DatagramSender& sender,
+             usb_dmx::DmxPortDirectory& usb_ports, Metrics& metrics);
 
   [[nodiscard]] std::span<const wsc::Protocol> protocols() const override {
     return kProtocols;
@@ -73,6 +82,10 @@ class RdmAdapter final : public OutputAdapter {
   void OnRdm(const std::array<uint8_t, 4>& from,
              const artnet::RdmPacket& packet);
 
+  // What a USB DMX output received, and all the devices it has now.
+  void OnUsbRdm(uint32_t port_id, std::vector<uint8_t> message);
+  void OnUsbDevices(uint32_t port_id, std::vector<rdm::Uid> uids);
+
   // Runs `use` on the strand with the devices.
   void WithDevices(absl::AnyInvocable<void(std::vector<RdmDevice>)> use);
 
@@ -80,18 +93,32 @@ class RdmAdapter final : public OutputAdapter {
 
  private:
   static constexpr std::array kProtocols = {wsc::Protocol::kRdm};
-  static constexpr std::array kIfaces = {wsc::Iface::kUdp};
+  static constexpr std::array kIfaces = {wsc::Iface::kUdp, wsc::Iface::kUsb,
+                                         wsc::Iface::kSerial};
+
+  struct UsbDevices {
+    UsbPort port;
+    std::vector<rdm::Uid> uids;
+    absl::Time last_seen;
+  };
 
   // On the strand.
   void Handle(const Message& message);
   void Tick();
   void ReportChanges();
+  absl::Status Send(const RdmPort& port, std::span<const uint8_t> message);
+  // The devices that the query's Transport Descriptor reaches, by UID.
+  [[nodiscard]] std::vector<RdmDevice> Devices(const RdmQuery& query) const;
+  [[nodiscard]] std::vector<RdmDevice> AllDevices() const;
 
   asio::strand<asio::any_io_executor> strand_;
   DeadlineTimer timer_;
   const Clock& clock_;
   RdmConfig config_;
+  DatagramSender& sender_;
+  usb_dmx::DmxPortDirectory& usb_ports_;
   RdmDevices devices_;
+  std::map<uint32_t, UsbDevices> usb_devices_;  // by port ID
   RdmTransactions transactions_;
   std::map<rdm::Uid, RdmPort> known_;  // as last reported to on_change
   Counter& applied_;

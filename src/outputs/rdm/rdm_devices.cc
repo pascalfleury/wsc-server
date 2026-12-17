@@ -14,7 +14,7 @@
 
 namespace wsc_server {
 
-RdmDevices::Port* RdmDevices::Heard(const RdmPort& port, absl::Time now) {
+RdmDevices::Port* RdmDevices::Heard(const GatewayPort& port, absl::Time now) {
   if (excluded_.contains(port.port_address)) return nullptr;
   auto it = ports_.find(port);
   if (it == ports_.end()) {
@@ -105,7 +105,7 @@ absl::Time RdmDevices::Tick(absl::Time now) {
 
 std::vector<RdmDevice> RdmDevices::List(
     const std::optional<std::array<uint8_t, 4>>& gateway) const {
-  std::map<std::pair<rdm::Uid, RdmPort>, absl::Time> devices;
+  std::map<std::pair<rdm::Uid, GatewayPort>, absl::Time> devices;
   for (const auto& [id, port] : ports_) {
     if (gateway && id.ip != *gateway) continue;
     for (const auto& [key, table] : port.tables) {
@@ -124,18 +124,6 @@ std::vector<RdmDevice> RdmDevices::List(
         {.uid = key.first, .port = key.second, .last_seen = last_seen});
   }
   return list;
-}
-
-std::optional<RdmPort> RdmDevices::Find(
-    const rdm::Uid& uid,
-    const std::optional<std::array<uint8_t, 4>>& gateway) const {
-  for (const auto& [id, port] : ports_) {
-    if (gateway && id.ip != *gateway) continue;
-    for (const auto& [key, table] : port.tables) {
-      if (std::ranges::find(table.uids, uid) != table.uids.end()) return id;
-    }
-  }
-  return std::nullopt;
 }
 
 }  // namespace wsc_server

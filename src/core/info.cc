@@ -171,10 +171,10 @@ Json ArtNetJson(const std::vector<ArtNetStreams::SeenNode>& nodes,
 Json RdmJson(const rdm::Uid& server, const std::vector<RdmDevice>& devices) {
   Json list = Json::array();
   for (const RdmDevice& device : devices) {
-    list.push_back({{"uid", rdm::ToString(device.uid)},
-                    {"ip", Dotted(device.port.ip)},
-                    {"port_address", device.port.port_address},
-                    {"last_seen", Timestamp(device.last_seen)}});
+    Json entry = RdmAddressJson(device.port);
+    entry["uid"] = rdm::ToString(device.uid);
+    entry["last_seen"] = Timestamp(device.last_seen);
+    list.push_back(std::move(entry));
   }
   return {{"uid", rdm::ToString(server)}, {"devices", std::move(list)}};
 }

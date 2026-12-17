@@ -6,11 +6,15 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "libwsc/error.h"
 #include "libwsc_server/packet_handler.h"
 #include "src/outputs/rdm/rdm_query.h"
 
@@ -29,13 +33,21 @@ rdm::Uid ServerRdmUid(const Uuid& server_id) {
 
 RdmAdapter::RdmAdapter(const asio::any_io_executor& executor,
                        const Clock& clock, RdmConfig config,
-                       DatagramSender& sender, Metrics& metrics)
+                       DatagramSender& sender,
+                       usb_dmx::DmxPortDirectory& usb_ports, Metrics& metrics)
     : strand_(asio::make_strand(executor)),
       timer_(strand_, [this] { Tick(); }),
       clock_(clock),
       config_(std::move(config)),
+      sender_(sender),
+      usb_ports_(usb_ports),
       devices_(config_.excluded, sender),
-      transactions_(config_.server, sender, metrics),
+      transactions_(
+          config_.server,
+          [this](const RdmPort& port, std::span<const uint8_t> message) {
+            return Send(port, message);
+          },
+          metrics),
       applied_(metrics.At({"outputs", "rdm", "applied"})),
       rejected_(metrics.At({"outputs", "rdm", "rejected"})) {}
 
@@ -75,7 +87,8 @@ void RdmAdapter::OnRdm(const std::array<uint8_t, 4>& from,
   if (!config_.enabled) return;
   asio::post(
       strand_,
-      [this, port = RdmPort{.ip = from, .port_address = packet.port_address},
+      [this,
+       port = GatewayPort{.ip = from, .port_address = packet.port_address},
        message =
            std::vector<uint8_t>(packet.message.begin(), packet.message.end())] {
         transactions_.OnRdm(port, message, clock_.Now());
@@ -83,11 +96,43 @@ void RdmAdapter::OnRdm(const std::array<uint8_t, 4>& from,
       });
 }
 
+void RdmAdapter::OnUsbRdm(uint32_t port_id, std::vector<uint8_t> message) {
+  asio::post(strand_, [this, port_id, message = std::move(message)] {
+    const auto found = usb_devices_.find(port_id);
+    if (found == usb_devices_.end()) return;
+    transactions_.OnRdm(found->second.port, message, clock_.Now());
+    Tick();
+  });
+}
+
+void RdmAdapter::OnUsbDevices(uint32_t port_id, std::vector<rdm::Uid> uids) {
+  asio::post(strand_, [this, port_id, uids = std::move(uids)]() mutable {
+    auto found = usb_devices_.find(port_id);
+    if (uids.empty()) {
+      if (found == usb_devices_.end()) return;
+      usb_devices_.erase(found);
+    } else {
+      if (found == usb_devices_.end()) {
+        UsbDevices entry;
+        entry.port.port_id = port_id;
+        for (const auto& device : usb_ports_.Table().devices) {
+          for (const auto& port : device.ports) {
+            if (port.port_id == port_id) entry.port.usb_id = device.id;
+          }
+        }
+        found = usb_devices_.emplace(port_id, std::move(entry)).first;
+      }
+      found->second.uids = std::move(uids);
+      found->second.last_seen = clock_.Now();
+    }
+    Tick();
+  });
+}
+
 void RdmAdapter::WithDevices(
     absl::AnyInvocable<void(std::vector<RdmDevice>)> use) {
-  asio::post(strand_, [this, use = std::move(use)]() mutable {
-    use(devices_.List(std::nullopt));
-  });
+  asio::post(strand_,
+             [this, use = std::move(use)]() mutable { use(AllDevices()); });
 }
 
 void RdmAdapter::Handle(const Message& message) {
@@ -95,6 +140,13 @@ void RdmAdapter::Handle(const Message& message) {
   if (!query.ok()) {
     rejected_.Add();
     Report(message, query.status());
+    return;
+  }
+  if (!query->usb && !config_.artnet) {
+    rejected_.Add();
+    Report(message,
+           wsc::Error(wsc::ErrorCode::kConfigError,
+                      "no RDM through Art-Net: another program has its port"));
     return;
   }
   applied_.Add();
@@ -106,18 +158,68 @@ void RdmAdapter::Handle(const Message& message) {
     }
   };
   if (query->kind == RdmQuery::Kind::kDiscover) {
-    answer(FormatAnswer(*query, devices_.List(query->gateway)));
+    answer(FormatAnswer(*query, Devices(*query)));
     return;
   }
-  const std::optional<RdmPort> port = devices_.Find(query->uid, query->gateway);
-  if (!port) {
+  const std::vector<RdmDevice> devices = Devices(*query);
+  const auto device = std::ranges::find(devices, query->uid, &RdmDevice::uid);
+  if (device == devices.end()) {
     answer(FormatAnswer(*query, RdmResult{}));
     return;
   }
-  transactions_.Add(*port, *query, message.source,
+  transactions_.Add(device->port, *query, message.source,
                     [answer, query = *query](RdmResult result) {
                       answer(FormatAnswer(query, std::move(result)));
                     });
+}
+
+absl::Status RdmAdapter::Send(const RdmPort& port,
+                              std::span<const uint8_t> message) {
+  if (const auto* usb = std::get_if<UsbPort>(&port)) {
+    usb_ports_.SendRdm(usb->port_id, {message.begin(), message.end()});
+    return absl::OkStatus();
+  }
+  const auto& gateway = std::get<GatewayPort>(port);
+  std::array<uint8_t, artnet::kMaxRdmPacketSize> packet{};
+  const absl::StatusOr<size_t> size = artnet::EncodeRdm(
+      {.port_address = gateway.port_address, .message = message}, packet);
+  if (!size.ok()) return size.status();
+  return sender_.Send({.address = gateway.ip, .port = artnet::kPort},
+                      std::span(packet).first(*size));
+}
+
+std::vector<RdmDevice> RdmAdapter::Devices(const RdmQuery& query) const {
+  if (!query.usb) return devices_.List(query.gateway);
+  // The n-th of all the outputs, as for DMX512 (USB_DMX.org, Addressing).
+  std::optional<uint32_t> only;
+  if (query.serial_port) {
+    std::vector<uint32_t> ids;
+    for (const auto& device : usb_ports_.Table().devices) {
+      for (const auto& port : device.ports) ids.push_back(port.port_id);
+    }
+    if (*query.serial_port >= ids.size()) return {};
+    only = ids[*query.serial_port];
+  }
+  std::vector<RdmDevice> list;
+  for (const auto& [port_id, entry] : usb_devices_) {
+    if (only && port_id != *only) continue;
+    if (query.usb_id && entry.port.usb_id != *query.usb_id) continue;
+    for (const rdm::Uid& uid : entry.uids) {
+      list.push_back(
+          {.uid = uid, .port = entry.port, .last_seen = entry.last_seen});
+    }
+  }
+  std::ranges::sort(list, {}, &RdmDevice::uid);
+  return list;
+}
+
+std::vector<RdmDevice> RdmAdapter::AllDevices() const {
+  std::vector<RdmDevice> list = devices_.List(std::nullopt);
+  RdmQuery all_usb;
+  all_usb.usb = true;
+  const std::vector<RdmDevice> usb = Devices(all_usb);
+  list.insert(list.end(), usb.begin(), usb.end());
+  return list;
 }
 
 void RdmAdapter::Tick() {
@@ -130,7 +232,7 @@ void RdmAdapter::Tick() {
 void RdmAdapter::ReportChanges() {
   if (!config_.on_change) return;
   std::map<rdm::Uid, RdmPort> current;
-  for (const RdmDevice& device : devices_.List(std::nullopt)) {
+  for (const RdmDevice& device : AllDevices()) {
     current.try_emplace(device.uid, device.port);
     const auto known = known_.find(device.uid);
     if (known == known_.end() || known->second != current[device.uid]) {

@@ -6,13 +6,12 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "src/artnet/artnet.h"
 #include "src/metrics/metrics.h"
 #include "src/rdm/rdm.h"
-#include "testing/fake_datagram_sender.h"
 
 namespace wsc_server {
 namespace {
@@ -23,7 +22,8 @@ using Outcome = RdmResult::Outcome;
 using Type = rdm::ResponseType;
 
 constexpr rdm::Uid kServer = {.manufacturer = 0x7FF0, .device = 1};
-constexpr RdmPort kPort = {.ip = {10, 0, 0, 5}, .port_address = 0x0103};
+constexpr GatewayPort kGateway = {.ip = {10, 0, 0, 5}, .port_address = 0x0103};
+constexpr RdmPort kPort = kGateway;
 constexpr uint16_t kPid = 0x0060;
 
 rdm::Uid Device(uint32_t id) { return {.manufacturer = 0x6574, .device = id}; }
@@ -64,15 +64,11 @@ class RdmTransactionsTest : public ::testing::Test {
     next_ = transactions_.Tick(now_);
   }
 
-  // The last request, read from its bytes (E1.20, after the 24 of ArtRdm).
+  // The last request, read from its bytes (E1.20).
   Sent Last() {
-    EXPECT_FALSE(sender_.sent.empty());
-    if (sender_.sent.empty()) return {};
-    const std::vector<uint8_t>& p = sender_.sent.back().bytes;
-    EXPECT_EQ(p[9], 0x83);
-    EXPECT_EQ(p[21], 0x01);
-    EXPECT_EQ(p[23], 0x03);
-    const std::span m = std::span(p).subspan(artnet::kRdmHeaderSize);
+    EXPECT_FALSE(sent_.empty());
+    if (sent_.empty()) return {};
+    const std::vector<uint8_t>& m = sent_.back().bytes;
     return {.device = rdm::UidFromBytes({m[2], m[3], m[4], m[5], m[6], m[7]}),
             .transaction = m[14],
             .set = m[19] == 0x30,
@@ -114,8 +110,19 @@ class RdmTransactionsTest : public ::testing::Test {
   }
 
   Metrics metrics_;
-  FakeDatagramSender sender_;
-  RdmTransactions transactions_{kServer, sender_, metrics_};
+  struct Datagram {
+    RdmPort to;
+    std::vector<uint8_t> bytes;
+  };
+  std::vector<Datagram> sent_;
+  RdmTransactions transactions_{
+      kServer,
+      [this](const RdmPort& port, std::span<const uint8_t> message) {
+        sent_.push_back(
+            {.to = port, .bytes = {message.begin(), message.end()}});
+        return absl::OkStatus();
+      },
+      metrics_};
   absl::Time now_ = absl::UnixEpoch();
   absl::Time next_;
   std::vector<RdmResult> results_;
@@ -123,9 +130,8 @@ class RdmTransactionsTest : public ::testing::Test {
 
 TEST_F(RdmTransactionsTest, SendsAGetAndReturnsItsAnswer) {
   Add(Get());
-  ASSERT_EQ(sender_.sent.size(), 1u);
-  EXPECT_EQ(sender_.sent[0].to,
-            (Ipv4Endpoint{.address = kPort.ip, .port = artnet::kPort}));
+  ASSERT_EQ(sent_.size(), 1u);
+  EXPECT_EQ(sent_[0].to, kPort);
   const Sent request = Last();
   EXPECT_EQ(request.device, Device(1));
   EXPECT_FALSE(request.set);
@@ -151,9 +157,9 @@ TEST_F(RdmTransactionsTest, TriesThreeTimesAndTakesALateAnswer) {
   Add(Get());
   const Sent first = Last();
   Advance(absl::Milliseconds(999));
-  EXPECT_EQ(sender_.sent.size(), 1u);
+  EXPECT_EQ(sent_.size(), 1u);
   Advance(absl::Milliseconds(1));
-  ASSERT_EQ(sender_.sent.size(), 2u);
+  ASSERT_EQ(sent_.size(), 2u);
   EXPECT_NE(Last().transaction, first.transaction);
   Answer(first, Type::kAck, {1}, [](rdm::Request&) {});
   ASSERT_EQ(results_.size(), 1u);
@@ -161,7 +167,7 @@ TEST_F(RdmTransactionsTest, TriesThreeTimesAndTakesALateAnswer) {
 
   Add(Get());
   for (int i = 0; i < 5; ++i) Advance(RdmTransactions::kResponseTimeout);
-  EXPECT_EQ(sender_.sent.size(), 5u);
+  EXPECT_EQ(sent_.size(), 5u);
   ASSERT_EQ(results_.size(), 2u);
   EXPECT_EQ(results_[1].outcome, Outcome::kNoAnswer);
 }
@@ -176,8 +182,9 @@ TEST_F(RdmTransactionsTest, IgnoresAnswersThatAreNotForIt) {
   Answer(request, Type::kAck, {}, [](auto& r) { r.pid = 0x50; });
   Answer(request, Type::kAck, {}, [](auto& r) { r.set = true; });
   Answer(request, Type::kAck, {}, [](auto& r) { r.sub_device = 1; });
-  Answer(request, Type::kAck, {}, none,
-         {.ip = {10, 0, 0, 9}, .port_address = kPort.port_address});
+  Answer(
+      request, Type::kAck, {}, none,
+      GatewayPort{.ip = {10, 0, 0, 9}, .port_address = kGateway.port_address});
   transactions_.OnRdm(kPort, std::vector<uint8_t>(30), now_);
   EXPECT_THAT(results_, IsEmpty());
   Answer(request, Type::kAck, {}, none);
@@ -189,16 +196,16 @@ TEST_F(RdmTransactionsTest, IgnoresAnswersThatAreNotForIt) {
 TEST_F(RdmTransactionsTest, SendsOneRequestAtATimeOnAPort) {
   Add(Get(1));
   Add(Get(2));
-  EXPECT_EQ(sender_.sent.size(), 1u);
+  EXPECT_EQ(sent_.size(), 1u);
   Answer(Type::kAck, {});
-  ASSERT_EQ(sender_.sent.size(), 2u);
+  ASSERT_EQ(sent_.size(), 2u);
   EXPECT_EQ(Last().device, Device(2));
 
   // Another port does not wait.
-  transactions_.Add({.ip = kPort.ip, .port_address = 4}, Get(3), SourceId{1},
-                    [](const RdmResult&) {});
+  transactions_.Add(GatewayPort{.ip = kGateway.ip, .port_address = 4}, Get(3),
+                    SourceId{1}, [](const RdmResult&) {});
   transactions_.Tick(now_);
-  EXPECT_EQ(sender_.sent.size(), 3u);
+  EXPECT_EQ(sent_.size(), 3u);
 }
 
 TEST_F(RdmTransactionsTest, FetchesTheAnswerOfADeviceThatNeedsTime) {
@@ -210,7 +217,7 @@ TEST_F(RdmTransactionsTest, FetchesTheAnswerOfADeviceThatNeedsTime) {
   EXPECT_EQ(Last().device, Device(2));
   Answer(Type::kAck, {2});
   ASSERT_EQ(results_.size(), 1u);
-  EXPECT_EQ(sender_.sent.size(), 2u);
+  EXPECT_EQ(sent_.size(), 2u);
   EXPECT_EQ(next_, now_ + absl::Milliseconds(1500));
 
   Advance(absl::Milliseconds(1500));
@@ -276,7 +283,7 @@ TEST_F(RdmTransactionsTest, GivesUpOnADeviceThatNeverFinishes) {
 TEST_F(RdmTransactionsTest, PutsAnAnswerInPartsTogether) {
   Add(Get());
   Answer(Type::kAckOverflow, {1, 2});
-  EXPECT_EQ(sender_.sent.size(), 2u);
+  EXPECT_EQ(sent_.size(), 2u);
   EXPECT_EQ(Last().pid, kPid);
   Answer(Type::kAckOverflow, {3});
   Answer(Type::kAck, {4});

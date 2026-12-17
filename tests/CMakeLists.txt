@@ -5,7 +5,7 @@ target_compile_definitions(golden_test PRIVATE
 
 wsc_add_test(udp_sender_test wsc_outputs)
 wsc_add_test(artnet_output_test wsc_outputs)
-wsc_add_test(rdm_output_test wsc_outputs)
+wsc_add_test(rdm_output_test wsc_outputs wsc_testing wsc_usb_dmx etc-rdm::rdm)
 wsc_add_test(ws_server_test wsc_memory wsc_routing wsc_sessions wsc_testing
   LibDataChannel::LibDataChannel absl::strings absl::synchronization)
 wsc_add_test(webrtc_test wsc_memory wsc_routing wsc_sessions wsc_testing

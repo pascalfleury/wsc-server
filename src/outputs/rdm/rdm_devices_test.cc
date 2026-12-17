@@ -93,16 +93,12 @@ TEST_F(RdmDevicesTest, AsksThePortsOfANodeForTheirDevices) {
   EXPECT_EQ(sender_.sent.size(), 3u);
 }
 
-TEST_F(RdmDevicesTest, ListsAndFindsDevices) {
+TEST_F(RdmDevicesTest, ListsDevices) {
   devices_.OnTodData(kIp, Tod(3, {2, 1}), now_);
   devices_.OnTodData(kOther, Tod(4, {9}), now_);
   devices_.OnTodData(kIp, Tod(7, {8}), now_);  // excluded
   EXPECT_THAT(Listed(), ElementsAre(1, 2, 9));
   EXPECT_THAT(Listed(kOther), ElementsAre(9));
-  const rdm::Uid uid = rdm::UidFromBytes(Bytes(2));
-  EXPECT_THAT(devices_.Find(uid, std::nullopt),
-              Optional(RdmPort{.ip = kIp, .port_address = 3}));
-  EXPECT_FALSE(devices_.Find(uid, kOther).has_value());
 
   // The next table replaces the first.
   devices_.OnTodData(kIp, Tod(3, {2}), now_);

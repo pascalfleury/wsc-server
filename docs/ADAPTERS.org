@@ -122,7 +122,7 @@ A transition bridge: lets existing sACN consoles drive the gateway until they sp
 
 ** RDM module (both directions)
 RDM is request/response and doesn't fit the stream/feedback split, so it is one module (=src/outputs/rdm/=) that owns all RDM mechanics (D-18):
-- off until configured (=/outputs/rdm/enabled=); then the Art-Net listener polls all the time, not only while Art-Net streams run;
+- off until configured (=/outputs/rdm/enabled=); then the Art-Net listener polls all the time, not only while Art-Net streams run, and the USB DMX drivers look for devices;
 - receives =RDM_*= and =DISCOVER= queries (=EXT=, CODEC.org) from the router;
 - per port: one request in flight, up to 64 that wait, a transaction number per try, three tries of 1 s. A late answer to an earlier try counts;
 - ACK_TIMER: waits the device's estimated time, then fetches the answer with =QUEUED_MESSAGE=, without involving the console. The port serves other devices meanwhile; requests to one device stay in order. When the device queued nothing, a GET is sent again; a SET never is, since it could act twice;
@@ -130,7 +130,9 @@ RDM is request/response and doesn't fit the stream/feedback split, so it is one 
 - discovery (ArtTodRequest/ArtTodData, USB widget discovery, RDMnet Broker client list) in the background, keeping a cached device table per port / Broker;
 - sends exactly one final =STATE_ANSWER= per query, plus device-table changes as feedback (=query_id = 0=) through the FeedbackRouter.
 
-Art-Net discovery: each output port of a node whose =ArtPollReply= says that it does RDM is asked for its table (=ArtTodRequest=) every 10 s; a table sent unasked counts as well. A device leaves the table when its port no longer lists it, or sent no table for 35 s. Requests go out from the listener's port 6454, where gateways answer; when another program holds that port, RDM is off and its queries get =CONFIG_ERROR=.
+Art-Net discovery: each output port of a node whose =ArtPollReply= says that it does RDM is asked for its table (=ArtTodRequest=) every 10 s; a table sent unasked counts as well. A device leaves the table when its port no longer lists it, or sent no table for 35 s. Requests go out from the listener's port 6454, where gateways answer; when another program holds that port, RDM works through USB only, and queries over UDP get =CONFIG_ERROR=.
+
+USB discovery: the widgets leave the search to the server; the driver of each device does it (USB_DMX.org, "RDM") and tells the module all the devices of an output whenever it has checked them.
 
 The messages are read and written with ETC's library (D-44, =src/rdm/=). The server sends as UID =7ff0:xxxxxxxx=, derived from the server ID (F-46).
 
@@ -143,7 +145,7 @@ Not yet: parameters decoded to JSON, requests to many devices at once, polling =
 | Art-Net        | our code (ArtRdm, ArtTod*)                                                                  | polling =QUEUED_MESSAGE= (budget per port), later                              |
 | USB/serial DMX | our code, per widget                                                                        | polling =QUEUED_MESSAGE=; RDM traffic lowers the DMX refresh rate on that line |
 | RDMnet         | ETCLabs/RDMnet C library (Apache-2.0, E1.33-2019, Win/macOS/Linux, EtcPal), Controller role | unsolicited RDM responses pushed by devices through the Broker, no polling     |
-- RDM can be switched off per port (=/outputs/rdm/exclude=; some older fixtures misbehave on RDM traffic).
+- RDM can be switched off per port (=/outputs/rdm/exclude= for Art-Net, =rdm= of a device in =/usb_dmx/devices=; some older fixtures misbehave on RDM traffic).
 - The server does not run its own Broker or an RDMnet Gateway role for its DMX ports (not needed to talk to RDMnet devices; can be added later from the same library).
 
 * Downstream discovery

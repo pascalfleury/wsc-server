@@ -13,6 +13,7 @@
 #include "src/config/config_error.h"
 #include "src/outputs/rdm/rdm_port.h"
 #include "src/rdm/rdm.h"
+#include "src/usb_dmx/api/usb_id.h"
 
 // The WSC side of the RDM module (CODEC.org, "Query type extensions"): the
 // only code that reads its queries and writes its answers. An option that WSC
@@ -23,8 +24,14 @@ namespace wsc_server {
 struct RdmQuery {
   enum class Kind : uint8_t { kDiscover, kGet, kSet };
   Kind kind = Kind::kDiscover;
+  // Through USB DMX devices, else through Art-Net gateways.
+  bool usb = false;
   // Only this gateway, when given.
   std::optional<std::array<uint8_t, 4>> gateway = std::nullopt;
+  // Only these USB DMX outputs, when given: those of devices with this ID, or
+  // the n-th of all.
+  std::optional<usb_dmx::UsbId> usb_id = std::nullopt;
+  std::optional<uint8_t> serial_port = std::nullopt;
   // For kGet and kSet.
   rdm::Uid uid;
   uint16_t pid = 0;
@@ -52,6 +59,9 @@ absl::StatusOr<RdmQuery> ParseRdmQuery(const wsc::Packet& packet);
 QueryAnswer FormatAnswer(const RdmQuery& query, RdmResult result);
 QueryAnswer FormatAnswer(const RdmQuery& query,
                          std::span<const RdmDevice> devices);
+
+// Where a device is: {"ip", "port_address"} or {"usb_id", "port_id"}.
+config::Json RdmAddressJson(const RdmPort& port);
 
 // A device as DISCOVER lists it.
 config::Json RdmDeviceJson(const RdmDevice& device);

@@ -110,10 +110,45 @@ TEST(RdmQueryTest, AnswersWithTheRawDataAndAStatus) {
   EXPECT_THAT(answer.data, ElementsAre(0, 6));
 }
 
+TEST(RdmQueryTest, ReadsWhichUsbOutputs) {
+  constexpr std::array<uint8_t, 4> kUsb = {0x04, 0x03, 0x60, 0x01};
+  wsc::Packet packet = Query(wsc::QueryType::kDiscover, "");
+  if (!packet.transport) FAIL();
+  wsc::TransportDescriptor& td = *packet.transport;
+  td.iface = wsc::Iface::kUsb;
+  absl::StatusOr<RdmQuery> query = ParseRdmQuery(packet);
+  ASSERT_TRUE(query.ok()) << query.status();
+  EXPECT_TRUE(query->usb);
+  EXPECT_FALSE(query->usb_id.has_value());
+
+  td.addr_type = wsc::AddrType::kUsb;
+  td.addr_data = kUsb;
+  query = ParseRdmQuery(packet);
+  ASSERT_TRUE(query.ok()) << query.status();
+  EXPECT_THAT(query->usb_id,
+              Optional(usb_dmx::UsbId{.vendor = 0x0403, .product = 0x6001}));
+
+  td.iface = wsc::Iface::kSerial;
+  td.addr_type = wsc::AddrType::kSerial;
+  td.addr_data = std::span(kUsb).first(1);
+  query = ParseRdmQuery(packet);
+  ASSERT_TRUE(query.ok()) << query.status();
+  EXPECT_THAT(query->serial_port, Optional(4));
+
+  // An address of the other kind of line.
+  td.iface = wsc::Iface::kUdp;
+  EXPECT_FALSE(ParseRdmQuery(packet).ok());
+  td.iface = wsc::Iface::kUsb;
+  td.addr_type = wsc::AddrType::kIpv4;
+  td.addr_data = kGateway;
+  EXPECT_FALSE(ParseRdmQuery(packet).ok());
+}
+
 TEST(RdmQueryTest, ListsDevicesAsJson) {
-  const RdmDevice device = {.uid = {.manufacturer = 0x6574, .device = 1},
-                            .port = {.ip = {10, 0, 0, 5}, .port_address = 3},
-                            .last_seen = {}};
+  const RdmDevice device = {
+      .uid = {.manufacturer = 0x6574, .device = 1},
+      .port = GatewayPort{.ip = {10, 0, 0, 5}, .port_address = 3},
+      .last_seen = {}};
   const auto text = [](const QueryAnswer& answer) {
     return std::string(answer.data.begin(), answer.data.end());
   };
@@ -124,6 +159,15 @@ TEST(RdmQueryTest, ListsDevicesAsJson) {
   EXPECT_EQ(one.status, wsc::AnswerStatus::kSuccess);
   EXPECT_EQ(text(one), R"([{"address":{"ip":"10.0.0.5","port_address":3},)"
                        R"("id":"6574:00000001","protocol":"rdm"}])");
+
+  const RdmDevice usb = {
+      .uid = {.manufacturer = 0x6574, .device = 2},
+      .port = UsbPort{.port_id = 4,
+                      .usb_id = {.vendor = 0x0403, .product = 0x6001}},
+      .last_seen = {}};
+  EXPECT_EQ(text(FormatAnswer(RdmQuery{}, std::vector<RdmDevice>{usb})),
+            R"([{"address":{"port_id":4,"usb_id":"0403:6001"},)"
+            R"("id":"6574:00000002","protocol":"rdm"}])");
 
   // More than one answer holds: cut at an entry, and said so.
   const QueryAnswer many =

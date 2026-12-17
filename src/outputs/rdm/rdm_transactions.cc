@@ -15,7 +15,6 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
-#include "src/artnet/artnet.h"
 
 namespace wsc_server {
 namespace {
@@ -40,10 +39,10 @@ bool Answers(const rdm::Response& response, const RdmQuery& query) {
 
 }  // namespace
 
-RdmTransactions::RdmTransactions(const rdm::Uid& server, DatagramSender& sender,
+RdmTransactions::RdmTransactions(const rdm::Uid& server, Sender send,
                                  Metrics& metrics)
     : server_(server),
-      sender_(sender),
+      send_(std::move(send)),
       sent_(metrics.At({"outputs", "rdm", "sent"})),
       retries_(metrics.At({"outputs", "rdm", "retries"})),
       no_answer_(metrics.At({"outputs", "rdm", "no_answer"})),
@@ -106,17 +105,9 @@ void RdmTransactions::Send(const RdmPort& port, Transaction& t,
     request.data = t.query.data;
   }
   const absl::StatusOr<std::vector<uint8_t>> message = rdm::Encode(request);
-  std::array<uint8_t, artnet::kMaxRdmPacketSize> packet{};
-  const absl::StatusOr<size_t> size =
-      message.ok() ? artnet::EncodeRdm({.port_address = port.port_address,
-                                        .message = *message},
-                                       packet)
-                   : message.status();
   const absl::Status status =
-      size.ok() ? sender_.Send({.address = port.ip, .port = artnet::kPort},
-                               std::span(packet).first(*size))
-                : size.status();
-  if (!status.ok()) LOG_EVERY_N_SEC(WARNING, 5) << "ArtRdm: " << status;
+      message.ok() ? send_(port, *message) : message.status();
+  if (!status.ok()) LOG_EVERY_N_SEC(WARNING, 5) << "RDM: " << status;
   sent_.Add();
 }
 

@@ -50,10 +50,6 @@ class RdmDevices {
   // `gateway` when given.
   [[nodiscard]] std::vector<RdmDevice> List(
       const std::optional<std::array<uint8_t, 4>>& gateway) const;
-  // The port to reach a device through.
-  [[nodiscard]] std::optional<RdmPort> Find(
-      const rdm::Uid& uid,
-      const std::optional<std::array<uint8_t, 4>>& gateway) const;
 
  private:
   // One table of devices. Two physical ports may have the same Port-Address,
@@ -71,11 +67,11 @@ class RdmDevices {
   };
 
   // The port's entry, new if need be; null when it must not be used.
-  Port* Heard(const RdmPort& port, absl::Time now);
+  Port* Heard(const GatewayPort& port, absl::Time now);
 
   const std::set<uint16_t> excluded_;
   DatagramSender& sender_;
-  std::map<RdmPort, Port> ports_;
+  std::map<GatewayPort, Port> ports_;
 };
 
 }  // namespace wsc_server

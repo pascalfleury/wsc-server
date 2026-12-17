@@ -304,7 +304,13 @@ Json UsbDmxDevicesSchema() {
              {{"type", "array"},
               {"items",
                {{"type", "integer"}, {"minimum", 0}, {"maximum", 65535}}},
-              {"description", "Output n plays universes[n]."}}}})}};
+              {"description", "Output n plays universes[n]."}}},
+            {"rdm",
+             {{"type", "boolean"},
+              {"default", true},
+              {"description",
+               "Use RDM on the outputs when /outputs/rdm/enabled is set and "
+               "the widget can."}}}})}};
 }
 
 // The ValueErrors of a failed Register, for the command line.
@@ -469,8 +475,9 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
            {{"enabled",
              Restart({{"type", "boolean"},
                       {"description",
-                       "Find RDM devices through Art-Net gateways and let "
-                       "consoles read and set their parameters."}})},
+                       "Find RDM devices through Art-Net gateways and USB DMX "
+                       "devices, and let consoles read and set their "
+                       "parameters."}})},
             {"exclude",
              Restart({{"type", "array"},
                       {"items",
@@ -562,7 +569,8 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
     settings.usb_dmx.devices.push_back(
         {.device = key,
          .kind = kind == "auto" ? std::nullopt : usb_dmx::ParseWidgetKind(kind),
-         .universes = device.value("universes", std::vector<uint16_t>{})});
+         .universes = device.value("universes", std::vector<uint16_t>{}),
+         .rdm = device.value("rdm", true)});
   }
   // The nodes' checks passed: these parse.
   std::vector<ValueError> errors;

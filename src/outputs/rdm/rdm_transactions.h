@@ -10,9 +10,9 @@
 #include <vector>
 
 #include "absl/functional/any_invocable.h"
+#include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "src/metrics/metrics.h"
-#include "src/outputs/datagram_sender.h"
 #include "src/outputs/rdm/rdm_port.h"
 #include "src/outputs/rdm/rdm_query.h"
 #include "src/rdm/rdm.h"
@@ -29,6 +29,9 @@ namespace wsc_server {
 class RdmTransactions {
  public:
   using Done = absl::AnyInvocable<void(RdmResult)>;
+  // Sends an RDM message, without its start code, out of a port.
+  using Sender = absl::AnyInvocable<absl::Status(
+      const RdmPort&, std::span<const uint8_t> message)>;
 
   // A gateway may have a few requests of others to do first.
   static constexpr absl::Duration kResponseTimeout = absl::Seconds(1);
@@ -42,8 +45,7 @@ class RdmTransactions {
   static constexpr size_t kMaxAnswer = 60000;
 
   // Sends as `server`; counts into `metrics` under /outputs/rdm.
-  RdmTransactions(const rdm::Uid& server, DatagramSender& sender,
-                  Metrics& metrics);
+  RdmTransactions(const rdm::Uid& server, Sender send, Metrics& metrics);
 
   // Queues a GET or SET to the device on `port` and sends it when it is its
   // turn, in Tick(). `done` gets the result, once, unless the source goes.
@@ -92,7 +94,7 @@ class RdmTransactions {
                      const rdm::Response& response, absl::Time now);
 
   const rdm::Uid server_;
-  DatagramSender& sender_;
+  Sender send_;
   Counter& sent_;
   Counter& retries_;
   Counter& no_answer_;

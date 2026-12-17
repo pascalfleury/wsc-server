@@ -26,7 +26,7 @@ target_link_libraries(wsc_outputs PUBLIC
 foreach(test address_pattern_test artnet/artnet_streams_test
     dmx512/dmx512_adapter_test midi/midi_map_test midi/midi_streams_test
     osc/osc_map_test osc/osc_streams_test
-    rdm/rdm_devices_test rdm/rdm_query_test rdm/rdm_transactions_test sacn/sacn_streams_test
+    rdm/rdm_adapter_test rdm/rdm_devices_test rdm/rdm_query_test rdm/rdm_transactions_test sacn/sacn_streams_test
     sacn/sacn_adapter_test target_map_test)
   cmake_path(GET test FILENAME name)
   add_executable(${name} ${test}.cc)

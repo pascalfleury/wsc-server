@@ -115,7 +115,8 @@ Each step ends green before the next one starts.
 - [X] MidiToWsc, OscToWsc
 - [X] RDM module: =RDM_*= query types (=EXT=), ArtRdm/ArtTod, retries, ACK_TIMER, ACK_OVERFLOW, cached discovery
 - [ ] RDM: poll =QUEUED_MESSAGE= in the background, so that changes at a device become feedback
-- [ ] USB DMX RDM: Enttec Pro / Mk2 / DMXKing RDM labels on the phase 5 port drivers (USB_DMX.org)
+- [X] USB DMX RDM: Enttec Pro, Pro Mk2 and one-port DMXKing, on the phase 5 port drivers (USB_DMX.org)
+- [ ] USB DMX RDM with real widgets (USB_DMX.org, open points)
 - [ ] RDMnet Controller via ETCLabs/RDMnet (Broker discovery, unsolicited responses as feedback)
 - [X] RDM UID in the prototype range
 - [ ] RDM UID with an ESTA manufacturer ID, before release

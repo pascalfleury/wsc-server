@@ -1,5 +1,6 @@
 // Real sockets over loopback (CODING.org: only in tests/): the RDM module
 // with the Art-Net listener, against a small Art-Net gateway with one device.
+// And the RDM module with the USB DMX service, against a fake Enttec Pro.
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -27,7 +28,14 @@
 #include "src/metrics/metrics.h"
 #include "src/outputs/artnet/artnet_listener.h"
 #include "src/outputs/rdm/rdm_adapter.h"
+#include "src/rdm/rdm.h"
 #include "src/routing/message.h"
+#include "src/usb_dmx/usb_dmx_service.h"
+#include "testing/fake_datagram_sender.h"
+#include "testing/fake_device_scanner.h"
+#include "testing/fake_dmx_ports.h"
+#include "testing/fake_rdm_widget.h"
+#include "testing/fake_serial_port.h"
 
 namespace wsc_server {
 namespace {
@@ -150,7 +158,8 @@ class PromiseSink final : public ReplySink {
 };
 
 std::optional<QueryAnswer> Ask(RdmAdapter& rdm, wsc::QueryType type,
-                               std::string_view target) {
+                               std::string_view target,
+                               wsc::Iface iface = wsc::Iface::kUdp) {
   const auto sink = std::make_shared<PromiseSink>();
   rdm.Submit({.frame = std::make_shared<Frame>(1),
               .packet = {.header = {.flags = wsc::flags::kTransport |
@@ -159,7 +168,7 @@ std::optional<QueryAnswer> Ask(RdmAdapter& rdm, wsc::QueryType type,
                          .transport =
                              wsc::TransportDescriptor{
                                  .protocol = wsc::Protocol::kRdm,
-                                 .iface = wsc::Iface::kUdp,
+                                 .iface = iface,
                                  .addr_type = wsc::AddrType::kNone,
                                  .addr_data = {},
                                  .params = {}},
@@ -196,6 +205,7 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAnArtNetGateway) {
                }});
   ASSERT_TRUE(listener.ok()) << listener.status();
   ToGateway sender(**listener, gateway.port());
+  usb_dmx::FakeDmxPortDirectory usb_ports;
   std::promise<RdmDevice> found;
   rdm.emplace(io.get_executor(), clock,
               RdmConfig{.enabled = true,
@@ -206,7 +216,7 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAnArtNetGateway) {
                               EXPECT_TRUE(present);
                               found.set_value(device);
                             }},
-              sender, metrics);
+              sender, usb_ports, metrics);
   (*listener)->Start();
   std::jthread runner([&io] { io.run(); });
 
@@ -224,7 +234,7 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAnArtNetGateway) {
 
   ASSERT_TRUE(seen) << "no device within 5 s";
   EXPECT_EQ(device.get().port,
-            (RdmPort{.ip = {127, 0, 0, 1}, .port_address = 3}));
+            (RdmPort{GatewayPort{.ip = {127, 0, 0, 1}, .port_address = 3}}));
   if (!list || !value || !unknown) FAIL() << "a query got no answer";
   EXPECT_EQ(std::string(list->data.begin(), list->data.end()),
             R"([{"address":{"ip":"127.0.0.1","port_address":3},)"
@@ -233,6 +243,85 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAnArtNetGateway) {
   EXPECT_EQ(value->format, wsc::AnswerFormat::kRaw);
   EXPECT_THAT(value->data, ElementsAre(0x00, 0x60));
   EXPECT_EQ(unknown->status, wsc::AnswerStatus::kNotFound);
+}
+
+TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAUsbWidget) {
+  constexpr rdm::Uid kUid = {.manufacturer = 0x6574, .device = 1};
+  usb_dmx::FakeRdmWidget widget(0x0204);
+  widget.WithLine(0, [&](rdm::FakeRdmLine& line) { line.devices[kUid] = {}; });
+  usb_dmx::FakeDeviceScanner scanner;
+  usb_dmx::FakeSerialPortOpener opener;
+  opener.Line("/dev/ttyUSB0")->ReplyWith([&widget](std::span<const uint8_t> b) {
+    return widget(b);
+  });
+  usb_dmx::UsbDeviceInfo info;
+  info.id = {.vendor = 0x0403, .product = 0x6001};
+  info.product = "DMX USB PRO";
+  info.serial = "EN1";
+  info.location = "1-1";
+  info.port_path = "/dev/ttyUSB0";
+  scanner.Set({info});
+
+  asio::io_context io;
+  auto work = asio::make_work_guard(io);
+  const SystemClock clock;
+  Metrics metrics;
+  std::optional<RdmAdapter> rdm;
+  usb_dmx::UsbDmxConfig config;
+  config.devices.push_back(
+      {.device = "EN1", .kind = std::nullopt, .universes = {1}});
+  usb_dmx::UsbDmxService service(
+      io.get_executor(), scanner, opener, config, absl::Milliseconds(5),
+      usb_dmx::UsbRdm{
+          .controller = {.manufacturer = 0x7FF0, .device = 1},
+          .on_message =
+              [&rdm](uint32_t port_id, std::vector<uint8_t> message) {
+                rdm->OnUsbRdm(port_id, std::move(message));
+              },
+          .on_devices =
+              [&rdm](uint32_t port_id, std::vector<rdm::Uid> devices) {
+                rdm->OnUsbDevices(port_id, std::move(devices));
+              }});
+  FakeDatagramSender no_artnet;
+  std::promise<RdmDevice> found;
+  std::promise<void> lost;
+  rdm.emplace(io.get_executor(), clock,
+              RdmConfig{.enabled = true,
+                        .server = {.manufacturer = 0x7FF0, .device = 1},
+                        .on_change =
+                            [&](const RdmDevice& device, bool present) {
+                              if (present) {
+                                found.set_value(device);
+                              } else {
+                                lost.set_value();
+                              }
+                            }},
+              no_artnet, service, metrics);
+  service.Start();
+  std::jthread runner([&io] { io.run(); });
+
+  std::future<RdmDevice> device = found.get_future();
+  const bool seen = device.wait_for(kWait) == std::future_status::ready;
+  const std::optional<QueryAnswer> value = Ask(
+      *rdm, wsc::QueryType::kRdmGet, "6574:00000001/0060", wsc::Iface::kUsb);
+  const std::optional<QueryAnswer> elsewhere =
+      Ask(*rdm, wsc::QueryType::kRdmGet, "6574:00000001/0060");
+  scanner.Set({});  // unplugged
+  const bool gone =
+      lost.get_future().wait_for(kWait) == std::future_status::ready;
+  work.reset();
+  io.stop();
+  runner.join();
+
+  ASSERT_TRUE(seen) << "no device within 5 s";
+  EXPECT_TRUE(gone);
+  EXPECT_EQ(device.get().port,
+            (RdmPort{UsbPort{.port_id = 1, .usb_id = info.id}}));
+  if (!value || !elsewhere) FAIL() << "a query got no answer";
+  EXPECT_EQ(value->status, wsc::AnswerStatus::kSuccess);
+  EXPECT_THAT(value->data, ElementsAre(0x00, 0x60));
+  // Iface UDP means Art-Net gateways only.
+  EXPECT_EQ(elsewhere->status, wsc::AnswerStatus::kNotFound);
 }
 
 }  // namespace

@@ -344,22 +344,44 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                }});
   FeedbackRouter feedback(io.get_executor(), clock, settings_.feedback_routes,
                           metrics_);
+  std::optional<usb_dmx::UsbRdm> usb_rdm;
+  if (settings_.rdm_enabled) {
+    usb_rdm = {.controller = ServerRdmUid(server_id_),
+               .on_message =
+                   [&rdm](uint32_t port_id, std::vector<uint8_t> message) {
+                     if (rdm) rdm->OnUsbRdm(port_id, std::move(message));
+                   },
+               .on_devices =
+                   [&rdm](uint32_t port_id, std::vector<rdm::Uid> devices) {
+                     if (rdm) rdm->OnUsbDevices(port_id, std::move(devices));
+                   }};
+  }
+  // The composition root of USB DMX: the OS backend meets the logic here
+  // (D-33).
+  const std::unique_ptr<usb_dmx::DeviceScanner> scanner =
+      usb_dmx::MakeDeviceScanner();
+  const std::unique_ptr<usb_dmx::SerialPortOpener> opener =
+      usb_dmx::MakeSerialPortOpener();
+  usb_dmx::UsbDmxService usb_dmx(io.get_executor(), *scanner, *opener,
+                                 settings_.usb_dmx, absl::Seconds(1),
+                                 std::move(usb_rdm));
   const bool listening = artnet_listener.ok();
   DatagramSender& rdm_sender =
       listening ? static_cast<DatagramSender&>(**artnet_listener) : **udp;
   RdmAdapter& rdm_output = rdm.emplace(
       io.get_executor(), clock,
-      RdmConfig{.enabled = settings_.rdm_enabled && listening,
+      RdmConfig{.enabled = settings_.rdm_enabled,
                 .server = ServerRdmUid(server_id_),
+                .artnet = listening,
                 .excluded = settings_.rdm_excluded,
                 .on_change =
                     [&feedback](const RdmDevice& device, bool present) {
                       feedback.Publish(RdmFeedback(device, present));
                     }},
-      rdm_sender, metrics_);
+      rdm_sender, usb_dmx, metrics_);
   RETURN_IF_ERROR(router.Register(rdm_output));
   if (settings_.rdm_enabled && !listening) {
-    LOG(WARNING) << "no RDM: it needs the Art-Net port";
+    LOG(WARNING) << "no RDM through Art-Net: it needs the Art-Net port";
   }
   if (artnet_listener.ok()) {
     (*artnet_listener)->Start();
@@ -370,14 +392,6 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     LOG(WARNING) << "not listening for Art-Net: " << artnet_listener.status();
   }
 
-  // The composition root of USB DMX: the OS backend meets the logic here
-  // (D-33).
-  const std::unique_ptr<usb_dmx::DeviceScanner> scanner =
-      usb_dmx::MakeDeviceScanner();
-  const std::unique_ptr<usb_dmx::SerialPortOpener> opener =
-      usb_dmx::MakeSerialPortOpener();
-  usb_dmx::UsbDmxService usb_dmx(io.get_executor(), *scanner, *opener,
-                                 settings_.usb_dmx);
   usb_dmx.Start();
   UniverseStreamConfig dmx512_config;
   dmx512_config.ranges = settings_.dmx512_ranges;

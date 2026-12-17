@@ -79,13 +79,22 @@ TEST(InfoTest, ArtNetListsNodesAndBroadcastAddresses) {
 }
 
 TEST(InfoTest, RdmListsDevicesByUid) {
-  EXPECT_EQ(RdmJson({.manufacturer = 0x7FF0, .device = 0x12},
-                    {{.uid = {.manufacturer = 0x6574, .device = 1},
-                      .port = {.ip = {10, 0, 0, 5}, .port_address = 3},
-                      .last_seen = kNoon}}),
-            Json::parse(R"({"uid": "7ff0:00000012",
+  EXPECT_EQ(
+      RdmJson(
+          {.manufacturer = 0x7FF0, .device = 0x12},
+          {{.uid = {.manufacturer = 0x6574, .device = 1},
+            .port = GatewayPort{.ip = {10, 0, 0, 5}, .port_address = 3},
+            .last_seen = kNoon},
+           {.uid = {.manufacturer = 0x6574, .device = 2},
+            .port = UsbPort{.port_id = 4,
+                            .usb_id = {.vendor = 0x0403, .product = 0x6001}},
+            .last_seen = kNoon}}),
+      Json::parse(R"({"uid": "7ff0:00000012",
                       "devices": [{"uid": "6574:00000001", "ip": "10.0.0.5",
                                    "port_address": 3,
+                                   "last_seen": "2025-12-11T12:00:00+00:00"},
+                                  {"uid": "6574:00000002",
+                                   "usb_id": "0403:6001", "port_id": 4,
                                    "last_seen": "2025-12-11T12:00:00+00:00"}]})"));
 }
 
