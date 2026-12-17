@@ -69,6 +69,104 @@ class LibremidiOutput final : public MidiOutput {
   std::unique_ptr<libremidi::midi_out> out_;
 };
 
+class LibremidiInput final : public MidiInput {
+ public:
+  explicit LibremidiInput(OnMessage on_message)
+      : on_message_(std::move(on_message)) {}
+
+  absl::Status Open(const libremidi::input_port& port,
+                    const std::string& name) {
+    return Guard("MIDI open", [&] {
+      libremidi::input_configuration config;
+      config.ignore_sysex = false;  // MSC
+      config.on_message = [this](const libremidi::message& message) {
+        (void)Guard("MIDI input", [&] {
+          on_message_(std::span(message.bytes.data(), message.bytes.size()));
+          return absl::OkStatus();
+        });
+      };
+      config.on_error = [](std::string_view, const auto&) {};  // returned
+      config.on_warning = [](std::string_view, const auto&) {};
+      auto api = libremidi::midi1::in_default_configuration();
+      libremidi::set_client_name(api, std::string(kClientName));
+      in_.emplace(config, std::move(api));
+      return ToStatus("MIDI open", in_->open_port(port, name));
+    });
+  }
+
+ private:
+  OnMessage on_message_;
+  std::optional<libremidi::midi_in> in_;  // last: its thread uses the above
+};
+
+// The ports of one direction, kept from the observer's reports. Thread-safe.
+template <typename Port>
+class PortList {
+ public:
+  void Add(const Port& port) noexcept {
+    (void)Guard("MIDI port added", [&] {
+      // Our own clients: an output can also be read from.
+      if (port.device_name == kClientName) return absl::OkStatus();
+      const absl::MutexLock lock(mutex_);
+      ports_.push_back({.handle = ++last_handle_, .port = port});
+      return absl::OkStatus();
+    });
+  }
+
+  void Remove(const Port& port) noexcept {
+    (void)Guard("MIDI port removed", [&] {
+      const absl::MutexLock lock(mutex_);
+      // WinMM's port numbers shift, so its names count too.
+      std::erase_if(ports_, [&port](const Entry& known) {
+        return known.port.port == port.port &&
+               known.port.display_name == port.display_name;
+      });
+      return absl::OkStatus();
+    });
+  }
+
+  // Replaces the list; the OS's port numbers tell the ports apart.
+  void Set(std::vector<Port> ports) {
+    const absl::MutexLock lock(mutex_);
+    ports_.clear();
+    for (Port& port : ports) {
+      if (port.device_name == kClientName) continue;
+      ports_.push_back({.handle = port.port, .port = std::move(port)});
+    }
+  }
+
+  std::vector<MidiPortInfo> Infos() const {
+    const absl::MutexLock lock(mutex_);
+    std::vector<MidiPortInfo> infos;
+    infos.reserve(ports_.size());
+    for (const Entry& e : ports_) {
+      infos.push_back({.handle = e.handle,
+                       .name = e.port.display_name.empty()
+                                   ? e.port.port_name
+                                   : e.port.display_name,
+                       .location = Location(e.port.container)});
+    }
+    return infos;
+  }
+
+  absl::StatusOr<Port> Find(uint64_t handle) const {
+    const absl::MutexLock lock(mutex_);
+    const auto it = std::ranges::find(ports_, handle, &Entry::handle);
+    if (it == ports_.end()) return absl::NotFoundError("the MIDI port is gone");
+    return it->port;
+  }
+
+ private:
+  struct Entry {
+    uint64_t handle;
+    Port port;
+  };
+
+  mutable absl::Mutex mutex_;
+  std::vector<Entry> ports_ ABSL_GUARDED_BY(mutex_);
+  uint64_t last_handle_ ABSL_GUARDED_BY(mutex_) = 0;
+};
+
 class LibremidiSystem final : public MidiSystem {
  public:
   absl::Status Start() {
@@ -82,10 +180,16 @@ class LibremidiSystem final : public MidiSystem {
       config.on_warning = [](std::string_view, const auto&) {};
       // On a thread of the library, except on macOS.
       config.output_added = [this](const libremidi::output_port& port) {
-        Added(port);
+        outputs_.Add(port);
       };
       config.output_removed = [this](const libremidi::output_port& port) {
-        Removed(port);
+        outputs_.Remove(port);
+      };
+      config.input_added = [this](const libremidi::input_port& port) {
+        inputs_.Add(port);
+      };
+      config.input_removed = [this](const libremidi::input_port& port) {
+        inputs_.Remove(port);
       };
       auto api = libremidi::midi1::observer_default_configuration();
       libremidi::set_client_name(api, std::string(kClientName));
@@ -99,44 +203,22 @@ class LibremidiSystem final : public MidiSystem {
   }
 
   std::vector<MidiPortInfo> Outputs() override {
-#ifdef __APPLE__
-    // CoreMIDI reports a removed port without its identity, so ask for the
-    // list; that also lets its notifications in on this thread.
-    const absl::Status listed = Guard("MIDI ports", [this] {
-      std::vector<libremidi::output_port> now = observer_->get_output_ports();
-      const absl::MutexLock lock(mutex_);
-      ports_.clear();
-      for (libremidi::output_port& port : now) {
-        ports_.push_back({.handle = port.port, .port = std::move(port)});
-      }
-      return absl::OkStatus();
-    });
-    LOG_IF_EVERY_N_SEC(WARNING, !listed.ok(), 60) << listed;
-#endif
-    const absl::MutexLock lock(mutex_);
-    std::vector<MidiPortInfo> infos;
-    infos.reserve(ports_.size());
-    for (const Port& p : ports_) {
-      infos.push_back({.handle = p.handle,
-                       .name = p.port.display_name.empty()
-                                   ? p.port.port_name
-                                   : p.port.display_name,
-                       .location = Location(p.port.container)});
-    }
-    return infos;
+    Refresh();
+    return outputs_.Infos();
   }
 
-  absl::StatusOr<std::unique_ptr<MidiOutput>> Open(
+  std::vector<MidiPortInfo> Inputs() override {
+    Refresh();
+    return inputs_.Infos();
+  }
+
+  absl::StatusOr<std::unique_ptr<MidiOutput>> OpenOutput(
       const MidiPortInfo& info) override {
+    const absl::StatusOr<libremidi::output_port> port =
+        outputs_.Find(info.handle);
+    if (!port.ok()) return port.status();
     std::unique_ptr<MidiOutput> output;
     absl::Status opened = Guard("MIDI open", [&]() -> absl::Status {
-      std::optional<libremidi::output_port> port;
-      {
-        const absl::MutexLock lock(mutex_);
-        const auto it = std::ranges::find(ports_, info.handle, &Port::handle);
-        if (it != ports_.end()) port = it->port;
-      }
-      if (!port) return absl::NotFoundError("the MIDI port is gone");
       libremidi::output_configuration config;
       config.on_error = [](std::string_view, const auto&) {};  // returned
       config.on_warning = [](std::string_view, const auto&) {};
@@ -154,35 +236,33 @@ class LibremidiSystem final : public MidiSystem {
     return output;
   }
 
+  absl::StatusOr<std::unique_ptr<MidiInput>> OpenInput(
+      const MidiPortInfo& info, MidiInput::OnMessage on_message) override {
+    const absl::StatusOr<libremidi::input_port> port =
+        inputs_.Find(info.handle);
+    if (!port.ok()) return port.status();
+    auto input = std::make_unique<LibremidiInput>(std::move(on_message));
+    absl::Status opened = input->Open(*port, info.name);
+    if (!opened.ok()) return opened;
+    return input;
+  }
+
  private:
-  struct Port {
-    uint64_t handle;
-    libremidi::output_port port;
-  };
-
-  void Added(const libremidi::output_port& port) noexcept {
-    (void)Guard("MIDI port added", [&] {
-      const absl::MutexLock lock(mutex_);
-      ports_.push_back({.handle = ++last_handle_, .port = port});
+  // CoreMIDI reports a removed port without its identity, so ask for the
+  // lists; that also lets its notifications in on this thread.
+  void Refresh() {
+#ifdef __APPLE__
+    const absl::Status listed = Guard("MIDI ports", [this] {
+      outputs_.Set(observer_->get_output_ports());
+      inputs_.Set(observer_->get_input_ports());
       return absl::OkStatus();
     });
+    LOG_IF_EVERY_N_SEC(WARNING, !listed.ok(), 60) << listed;
+#endif
   }
 
-  void Removed(const libremidi::output_port& port) noexcept {
-    (void)Guard("MIDI port removed", [&] {
-      const absl::MutexLock lock(mutex_);
-      // WinMM's port numbers shift, so its names count too.
-      std::erase_if(ports_, [&port](const Port& known) {
-        return known.port.port == port.port &&
-               known.port.display_name == port.display_name;
-      });
-      return absl::OkStatus();
-    });
-  }
-
-  absl::Mutex mutex_;
-  std::vector<Port> ports_ ABSL_GUARDED_BY(mutex_);
-  uint64_t last_handle_ ABSL_GUARDED_BY(mutex_) = 0;
+  PortList<libremidi::output_port> outputs_;
+  PortList<libremidi::input_port> inputs_;
   std::string error_;  // while starting
   // Last: its callbacks use the members above until it is destroyed.
   std::optional<libremidi::observer> observer_;

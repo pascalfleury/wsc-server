@@ -17,6 +17,7 @@
 #include "libwsc/transport.h"
 #include "src/config/config_error.h"
 #include "src/config/json_pointer.h"
+#include "src/core/feedback_settings.h"
 #include "src/core/midi_settings.h"
 #include "src/core/osc_settings.h"
 #include "src/platform/net_interfaces.h"
@@ -334,7 +335,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
     return subtree != nullptr ? *subtree : Json::object();
   };
   const Settings defaults;
-  const std::array<config::ConfigNode, 8> nodes = {{
+  const std::array<config::ConfigNode, 11> nodes = {{
       {.path = "/server",
        .schema = Object(
            {{"name",
@@ -448,7 +449,10 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
            },
        .apply = nullptr},
       {.path = "/outputs/midi",
-       .schema = Object({{"ports", Restart(MidiPortsSchema())},
+       .schema = Object({{"ports", Restart(MidiPortsSchema(
+                                       "The MIDI outputs by the number that "
+                                       "consoles use for them (port_index, "
+                                       "0-255)."))},
                          {"map", Restart(MidiMapSchema())}}),
        .defaults = {{"ports", Json::object()}, {"map", Json::array()}},
        .check =
@@ -456,6 +460,38 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
              std::vector<ValueError> errors;
              ReadMidiPorts(output["ports"], "/outputs/midi/ports", errors);
              ReadMidiMap(output["map"], "/outputs/midi/map", errors);
+             return errors;
+           },
+       .apply = nullptr},
+      {.path = "/inputs/midi",
+       .schema = Object(
+           {{"ports",
+             Restart(MidiPortsSchema(
+                 "The MIDI inputs whose messages go to the consoles as "
+                 "feedback, by number (0-255); give a device the number of "
+                 "its output."))}}),
+       .defaults = {{"ports", Json::object()}},
+       .check =
+           [](const Json& input) {
+             std::vector<ValueError> errors;
+             ReadMidiPorts(input["ports"], "/inputs/midi/ports", errors);
+             return errors;
+           },
+       .apply = nullptr},
+      {.path = "/inputs/osc",
+       .schema = Object(
+           {{"port", Restart(Port("UDP port for OSC messages, which go to "
+                                  "the consoles as feedback; 0: none."))}}),
+       .defaults = {{"port", 0}},
+       .check = nullptr,
+       .apply = nullptr},
+      {.path = "/feedback",
+       .schema = Object({{"routes", Restart(FeedbackRoutesSchema())}}),
+       .defaults = {{"routes", Json::array()}},
+       .check =
+           [](const Json& feedback) {
+             std::vector<ValueError> errors;
+             ReadFeedbackRoutes(feedback["routes"], "/feedback/routes", errors);
              return errors;
            },
        .apply = nullptr},
@@ -487,6 +523,9 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .osc_map = {},
       .midi_ports = {},
       .midi_map = {},
+      .midi_inputs = {},
+      .osc_input_port = cfg["inputs"]["osc"]["port"].get<uint16_t>(),
+      .feedback_routes = {},
       .artnet_arbitration = ToArbitration(artnet["merge"]),
       .artnet_loss_action = ToLossAction(artnet["loss_action"]),
       .artnet_sync = artnet["sync"].get<bool>(),
@@ -510,6 +549,10 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
   settings.midi_ports =
       ReadMidiPorts(midi["ports"], "/outputs/midi/ports", errors);
   settings.midi_map = ReadMidiMap(midi["map"], "/outputs/midi/map", errors);
+  settings.midi_inputs = ReadMidiPorts(cfg["inputs"]["midi"]["ports"],
+                                       "/inputs/midi/ports", errors);
+  settings.feedback_routes =
+      ReadFeedbackRoutes(cfg["feedback"]["routes"], "/feedback/routes", errors);
   if (!errors.empty()) return config::ValidationFailed(errors);
   for (const Json& route : input["routes"]) {
     absl::StatusOr<SacnInputRoute> parsed =

@@ -262,6 +262,29 @@ TEST_F(AppTest, MidiSettingsAreCheckedWhenSaved) {
   EXPECT_EQ(store.PendingRestart().size(), 2u);
 }
 
+TEST_F(AppTest, FeedbackSettingsAreCheckedWhenSaved) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  using testing::ElementsAre;
+  const auto route = [&store](const config::Json& entry) {
+    return Codes(
+        store.Patch("/feedback/routes", config::Json::array({entry})).status());
+  };
+  EXPECT_THAT(route({{"source", "midi"},
+                     {"address", "audio.track.INDEX.level"},
+                     {"sessions", {"10.0.0.1", "fe80::1"}}}),
+              testing::IsEmpty());
+  EXPECT_THAT(route({{"sessions", config::Json::array()}}), testing::IsEmpty());
+  EXPECT_THAT(route({{"source", "midi"}}), ElementsAre("required"));
+  EXPECT_THAT(route({{"address", "x"}, {"sessions", {"desk"}}}),
+              ElementsAre("bad_address", "bad_session"));
+  EXPECT_THAT(
+      Codes(store.Patch("/inputs/midi/ports", {{"256", "Desk"}}).status()),
+      ElementsAre("bad_port_number"));
+  EXPECT_TRUE(store.Patch("/inputs/osc/port", 9000).ok());
+}
+
 TEST_F(AppTest, RunReturnsAtOnceWhenStopWasAlreadyRequested) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();

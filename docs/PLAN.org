@@ -111,8 +111,8 @@ Each step ends green before the next one starts.
 - [X] MIDI adapter (libremidi, D-43): notes, CC, MSC, MTC
 
 * TODO Phase 10 — Feedback (F-40..F-45)
-- [ ] FeedbackRouter, FeedbackRoutes (config), session return shaper
-- [ ] MidiToWsc, OscToWsc
+- [X] FeedbackRouter, FeedbackRoutes (config), session return shaper
+- [X] MidiToWsc, OscToWsc
 - [ ] RDM module: =RDM_*= query types (=EXT=), ArtRdm/ArtTod, retries, ACK_TIMER, ACK_OVERFLOW, cached discovery
 - [ ] USB DMX RDM: Enttec Pro / Mk2 / DMXKing RDM labels on the phase 5 port drivers (USB_DMX.org)
 - [ ] RDMnet Controller via ETCLabs/RDMnet (Broker discovery, unsolicited responses as feedback)

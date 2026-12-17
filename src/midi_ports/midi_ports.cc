@@ -7,6 +7,7 @@
 #include <span>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -41,9 +42,15 @@ const MidiPortInfo* Find(const std::vector<MidiPortInfo>& ports,
 
 }  // namespace
 
-MidiPorts::MidiPorts(Names names) {
+MidiPorts::MidiPorts(Names outputs, Names inputs, OnMessage on_message)
+    : on_message_(std::move(on_message)) {
   const absl::MutexLock lock(mutex_);
-  for (auto& [number, name] : names) slots_[number].name = std::move(name);
+  for (auto& [number, name] : outputs) {
+    outputs_.slots[number].name = std::move(name);
+  }
+  for (auto& [number, name] : inputs) {
+    inputs_.slots[number].name = std::move(name);
+  }
 }
 
 void MidiPorts::Start(MakeSystem make_system) {
@@ -51,7 +58,7 @@ void MidiPorts::Start(MakeSystem make_system) {
                              const std::stop_token& stop) mutable {
     const absl::StatusOr<std::unique_ptr<MidiSystem>> system = make_system();
     if (!system.ok()) {
-      LOG(WARNING) << "no MIDI output: " << system.status();
+      LOG(WARNING) << "no MIDI: " << system.status();
       return;
     }
     absl::Mutex mutex;
@@ -65,58 +72,77 @@ void MidiPorts::Start(MakeSystem make_system) {
       const absl::MutexLock lock(mutex);
       mutex.AwaitWithTimeout(absl::Condition(&stopped), kScanInterval);
     }
-    // The outputs go before their system, on its thread.
+    // The ports close before their system goes, on its thread.
     const absl::MutexLock lock(mutex_);
-    for (auto& [number, slot] : slots_) slot.output = nullptr;
+    for (auto& [number, slot] : outputs_.slots) slot.open = nullptr;
+    for (auto& [number, slot] : inputs_.slots) slot.open = nullptr;
   });
 }
 
 void MidiPorts::Scan(MidiSystem& system) {
-  const std::vector<MidiPortInfo> ports = system.Outputs();
+  ScanSide(outputs_, "output", system.Outputs(),
+           [&system](uint8_t /*number*/, const MidiPortInfo& port) {
+             return system.OpenOutput(port);
+           });
+  ScanSide(inputs_, "input", system.Inputs(),
+           [this, &system](uint8_t number, const MidiPortInfo& port) {
+             return system.OpenInput(
+                 port, [this, number](std::span<const uint8_t> message) {
+                   on_message_(number, message);
+                 });
+           });
+}
+
+template <typename Open>
+void MidiPorts::ScanSide(Side<Open>& side, std::string_view what,
+                         const std::vector<MidiPortInfo>& ports, auto open) {
   // Only this thread changes the slots' handles; opening may take a while,
   // so not under the lock, which Send() needs.
-  std::map<uint8_t, Slot> slots;
+  std::map<uint8_t, Slot<Open>> slots;
+  std::vector<std::shared_ptr<Open>> gone;  // closed after the lock
   {
     const absl::MutexLock lock(mutex_);
-    seen_ = ports;
-    for (auto& [number, slot] : slots_) {
+    side.seen = ports;
+    for (auto& [number, slot] : side.slots) {
       const MidiPortInfo* port = Find(ports, slot.name);
-      if (slot.output != nullptr &&
+      if (slot.open != nullptr &&
           (port == nullptr || port->handle != slot.handle)) {
-        LOG(INFO) << "MIDI port " << static_cast<int>(number) << " \""
+        LOG(INFO) << "MIDI " << what << " " << static_cast<int>(number) << " \""
                   << slot.name << "\" is unplugged";
-        slot.output = nullptr;
+        gone.push_back(std::exchange(slot.open, nullptr));
       }
     }
-    slots = slots_;
+    slots = side.slots;
   }
+  gone.clear();
   for (auto& [number, slot] : slots) {
     const MidiPortInfo* port = Find(ports, slot.name);
-    if (port == nullptr || slot.output != nullptr) continue;
-    absl::StatusOr<std::unique_ptr<MidiOutput>> output = system.Open(*port);
-    if (!output.ok()) {
+    if (port == nullptr || slot.open != nullptr) continue;
+    auto opened = open(number, *port);
+    if (!opened.ok()) {
       LOG_EVERY_N_SEC(WARNING, 60)
-          << "MIDI port " << static_cast<int>(number) << " \"" << slot.name
-          << "\" does not open: " << output.status();
+          << "MIDI " << what << " " << static_cast<int>(number) << " \""
+          << slot.name << "\" does not open: " << opened.status();
       continue;
     }
-    LOG(INFO) << "MIDI port " << static_cast<int>(number) << " is \""
+    LOG(INFO) << "MIDI " << what << " " << static_cast<int>(number) << " is \""
               << Id(*port) << "\"";
     const absl::MutexLock lock(mutex_);
-    slots_[number].handle = port->handle;
-    slots_[number].output = *std::move(output);
+    Slot<Open>& configured = side.slots[number];
+    configured.handle = port->handle;
+    configured.open = *std::move(opened);
   }
 }
 
 absl::Status MidiPorts::Check(uint8_t port) const {
   const absl::MutexLock lock(mutex_);
-  const auto it = slots_.find(port);
-  if (it == slots_.end()) {
+  const auto it = outputs_.slots.find(port);
+  if (it == outputs_.slots.end()) {
     return wsc::Error(wsc::ErrorCode::kNoRoute,
                       absl::StrCat("no MIDI port has the number ", port,
                                    " in /outputs/midi/ports"));
   }
-  if (it->second.output == nullptr) {
+  if (it->second.open == nullptr) {
     return wsc::Error(wsc::ErrorCode::kNoRoute,
                       absl::StrCat("MIDI port ", port, " \"", it->second.name,
                                    "\" is unplugged"));
@@ -129,40 +155,44 @@ absl::Status MidiPorts::Send(uint8_t port, std::span<const uint8_t> message) {
   std::shared_ptr<MidiOutput> output;
   {
     const absl::MutexLock lock(mutex_);
-    output = slots_[port].output;
+    output = outputs_.slots[port].open;
   }
   if (output == nullptr) return absl::UnavailableError("unplugged");
   const absl::Status status = output->Send(message);
   if (!status.ok()) {  // a dead handle: the next scan opens it again
     const absl::MutexLock lock(mutex_);
-    Slot& slot = slots_[port];
-    if (slot.output == output) slot.output = nullptr;
+    Slot<MidiOutput>& slot = outputs_.slots[port];
+    if (slot.open == output) slot.open = nullptr;
   }
   return status;
 }
 
-std::vector<MidiPorts::Device> MidiPorts::Devices() const {
-  const absl::MutexLock lock(mutex_);
-  std::vector<Device> devices;
-  for (const MidiPortInfo& port : seen_) {
+template <typename Open>
+MidiPorts::Table MidiPorts::MakeTable(const Side<Open>& side) {
+  Table table;
+  for (const MidiPortInfo& port : side.seen) {
     Device device{.id = Id(port), .name = port.name, .ports = {}};
-    for (const auto& [number, slot] : slots_) {
-      if (slot.output != nullptr && slot.handle == port.handle) {
+    for (const auto& [number, slot] : side.slots) {
+      if (slot.open != nullptr && slot.handle == port.handle) {
         device.ports.push_back(number);
       }
     }
-    devices.push_back(std::move(device));
+    table.devices.push_back(std::move(device));
   }
-  return devices;
+  for (const auto& [number, slot] : side.slots) {
+    table.ports[number] = {.name = slot.name, .online = slot.open != nullptr};
+  }
+  return table;
 }
 
-std::map<uint8_t, MidiPorts::Port> MidiPorts::Ports() const {
+MidiPorts::Table MidiPorts::Outputs() const {
   const absl::MutexLock lock(mutex_);
-  std::map<uint8_t, Port> ports;
-  for (const auto& [number, slot] : slots_) {
-    ports[number] = {.name = slot.name, .online = slot.output != nullptr};
-  }
-  return ports;
+  return MakeTable(outputs_);
+}
+
+MidiPorts::Table MidiPorts::Inputs() const {
+  const absl::MutexLock lock(mutex_);
+  return MakeTable(inputs_);
 }
 
 }  // namespace wsc_server

@@ -12,6 +12,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - Consoles can receive feedback: JSON that the server sends without being asked, as =STATE_ANSWER= with query ID 0.
 - The server can read MIDI, MIDI Show Control and OSC messages, not only send them.
 - Feedback names what devices send by its WSC address, taken from the output's map, and goes out only as fast as each console can follow.
+- Feedback settings, off until configured: =/inputs/midi/ports= names the MIDI inputs, =/inputs/osc/port= is the UDP port for OSC, and =/feedback/routes= chooses which consoles get what. =/info/midi= lists inputs and outputs.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

@@ -30,7 +30,11 @@
 #include "src/core/version.h"
 #include "src/discovery/mdns_announcer.h"
 #include "src/e131/e131.h"
+#include "src/feedback/feedback.h"
+#include "src/feedback/feedback_router.h"
+#include "src/feedback/feedback_session.h"
 #include "src/memory/frame_pool.h"
+#include "src/midi/midi.h"
 #include "src/midi_ports/midi_ports.h"
 #include "src/midi_ports/midi_system.h"
 #include "src/outputs/artnet/artnet_adapter.h"
@@ -46,6 +50,8 @@
 #include "src/platform/net_interfaces.h"
 #include "src/routing/routed_session.h"
 #include "src/routing/router.h"
+#include "src/translators/midi/midi_to_wsc.h"
+#include "src/translators/osc/osc_input.h"
 #include "src/translators/sacn/sacn_input.h"
 #include "src/usb_dmx/backend/backend.h"
 #include "src/usb_dmx/usb_dmx_service.h"
@@ -331,7 +337,15 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   OscAdapter osc(io.get_executor(), clock, {.map = settings_.osc_map}, **udp,
                  metrics_);
   RETURN_IF_ERROR(router.Register(osc));
-  MidiPorts midi_ports(settings_.midi_ports);
+  FeedbackRouter feedback(io.get_executor(), clock, settings_.feedback_routes,
+                          metrics_);
+  MidiPorts midi_ports(
+      settings_.midi_ports, settings_.midi_inputs,
+      [this, &feedback](uint8_t port, std::span<const uint8_t> message) {
+        if (const std::optional<midi::Event> event = midi::Decode(message)) {
+          feedback.Publish(MidiToWsc(port, *event, settings_.midi_map));
+        }
+      });
   midi_ports.Start(&MakeMidiSystem);
   MidiAdapter midi(io.get_executor(), clock, {.map = settings_.midi_map},
                    midi_ports, metrics_);
@@ -351,6 +365,19 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     sacn_input->Start();
     LOG(INFO) << "sACN input on UDP port " << sacn_input->port() << ", "
               << settings_.sacn_input.size() << " route(s)";
+  }
+
+  std::unique_ptr<OscInput> osc_input;
+  if (settings_.osc_input_port != 0) {
+    absl::StatusOr<std::unique_ptr<OscInput>> input =
+        OscInput::Create(io.get_executor(), settings_.osc_input_port,
+                         settings_.osc_map, [&feedback](Feedback message) {
+                           feedback.Publish(std::move(message));
+                         });
+    if (!input.ok()) return input.status();
+    osc_input = *std::move(input);
+    osc_input->Start();
+    LOG(INFO) << "OSC input on UDP port " << osc_input->port();
   }
 
   asio::steady_timer sweep(io);
@@ -377,8 +404,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   absl::StatusOr<std::unique_ptr<WsServer>> ws = WsServer::Create(
       {.port = settings_.port, .bind_address = settings_.bind_address},
       io.get_executor(),
-      [&router](const std::string& /*peer*/) {
-        return std::make_unique<RoutedSession>(router);
+      [&router, &feedback](const std::string& peer) {
+        return std::make_unique<FeedbackSession>(
+            std::make_unique<RoutedSession>(router), feedback, peer);
       },
       pool, clock);
   if (!ws.ok()) {

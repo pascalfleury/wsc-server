@@ -64,7 +64,7 @@ MIDI (=src/outputs/midi/=, codec =src/midi/=, ports =src/midi_ports/=):
 - MSC takes cues through the map's =msc= entries. Without one, =<domain>.cue.N= becomes cue N for all devices of the domain's format. Load, start and resume are sent as LOAD, GO and RESUME, release as GO_OFF, and both pause and stop as STOP, as MSC has no other pause.
 - Timecode (=STREAM_TIMECODE=, protocol MTC or MIDI) is sent as MTC: quarter frames spread over the time they stand for, and a full frame at the start, after a jump and when the rate changes. 24, 25, 29.97 and 30 fps go out as they are; of 60 fps every second frame, as 30. One source sends timecode to a port until it is lost; others get =STATE_ERROR(CONFIG_ERROR)=. When timecode stops, so does MTC.
 - Cues leave at once and in order. A parameter is a stream of its latest value, at most every 10 ms, and waits while its port is busy at MIDI's 31250 baud; parameters take turns. A waiting value goes out before a cue to the same port. Loss and ownership are as for OSC.
-- Not yet: MIDI input (phase 10), MMC, MIDI 2.0.
+- Not yet: MMC, MIDI 2.0.
 
 44 Hz is the DMX512 frame-rate ceiling for a full 512-slot universe. sACN receivers declare a source lost after 2.5 s without data, so keepalive must stay well under that.
 Later: KiNET, MIDI 2.0, NDI, VISCA, Modbus, ... per WSC protocol list. Expected models: KiNET cyclic; MIDI 2.0, MQTT, WebSocket, tally, GPI/GPO event; Modbus, HTTP, VISCA, CANopen SDO transactional; EtherCAT / PROFINET cyclic. The model list is our own reading of these protocols, to check when each adapter is designed.
@@ -113,8 +113,12 @@ A transition bridge: lets existing sACN consoles drive the gateway until they sp
 - Limited functionality: DMX channel data, multiple universes.
 
 ** MidiToWsc / OscToWsc (return)
-- Translate incoming messages to =STATE_ANSWER(query_id = 0)= JSON (address mapping configurable), deliver to FeedbackRouter -> sessions selected by =FeedbackRoutes=.
-- Continuous controls -> latest-value shaping; notes/triggers -> FIFO.
+- Turn incoming messages into feedback JSON (DATAPATH.org "Feedback") and hand it to the =FeedbackRouter=. Off until configured: =/inputs/midi/ports= names the MIDI inputs by number, =/inputs/osc/port= is the UDP port that listens for OSC, on every interface and from any sender.
+- The target map of the output gives the WSC address, read backwards: the first entry that sends such a message. An entry is skipped when its message does not tell every =INDEX= of the address. To name messages that a device only sends, add entries for them at the end of the output's map.
+- Without an entry, MSC and OSC are read as the outputs send them without one: MSC cue 42 of the lighting format is =lighting.cue.42=, =/lighting/cue/42/START= is its start. Other messages go out as they are.
+- MIDI: notes, control changes, program changes and MSC (a timed GO counts as GO). The value of a mapped note or controller goes from 0 to 1, a program is its number. For a cue entry that sends a note, only on (velocity above 0) and off count.
+- OSC 1.0 messages and bundles, whose time is ignored; numbers, strings and booleans are passed on, other arguments become null. An entry's =destination= matches the sender's IP address; the port does not count.
+- Not yet: MTC, pitch bend and aftertouch. The OSC output sends from a port of its own, so a device that answers to the sender's port does not reach the input; set the device's reply port to =/inputs/osc/port=.
 
 ** RDM module (both directions)
 RDM is request/response and doesn't fit the stream/feedback split, so it is one module (=src/outputs/rdm/=) that owns all RDM mechanics (D-18):

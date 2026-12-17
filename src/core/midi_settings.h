@@ -12,9 +12,9 @@
 
 namespace wsc_server {
 
-// The JSON Schemas of the MIDI output's port numbers and target map
+// The JSON Schemas of MIDI port numbers and of the output's target map
 // (CONFIG.org).
-config::Json MidiPortsSchema();
+config::Json MidiPortsSchema(std::string_view description);
 config::Json MidiMapSchema();
 
 // Port names by number. `ports` passed the schema; adds what else is wrong

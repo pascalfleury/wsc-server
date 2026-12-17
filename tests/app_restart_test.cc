@@ -10,6 +10,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <variant>
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
@@ -166,6 +167,52 @@ TEST_F(AppRestartTest, SendsACueAsTheMappedOscMessage) {
   EXPECT_TRUE(result.ok()) << result;
   EXPECT_EQ(std::string_view(buffer.data(), size),
             std::string_view("/eos/cue/42/fire\0\0\0\0,\0\0\0", 24));
+}
+
+// The way back: an OSC message arrives over UDP and reaches the client.
+TEST_F(AppRestartTest, SendsAnOscMessageToTheClientAsFeedback) {
+  asio::io_context io;
+  asio::ip::udp::socket device(io, {asio::ip::make_address_v4("127.0.0.1"), 0});
+  uint16_t input_port = 0;
+  {
+    const asio::ip::udp::socket free(io, {asio::ip::udp::v4(), 0});
+    input_port = free.local_endpoint().port();
+  }
+  const auto app = App::Create(
+      {.state_dir = dir_,
+       .cfg_flags = {
+           {"server",
+            {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}},
+           {"inputs", {{"osc", {{"port", input_port}}}}}}});
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  absl::Status result;
+  std::thread runner([&] { result = (*app)->Run(stop.get_token()); });
+  ASSERT_TRUE(WaitForGeneration(**app, 1));
+  const auto port = (*app)->info().Get("/server/port").value().get<int>();
+  Client client(absl::StrCat("ws://127.0.0.1:", port, "/ws"));
+  ASSERT_TRUE(client.WaitOpen());
+  client.Send(Keepalive(1));  // starts the session
+  ASSERT_TRUE(client.WaitReceived(1));
+
+  constexpr std::string_view kMessage(
+      "/audio/track/3/level\0\0\0\0,f\0\0\x3f\0\0\0", 32);
+  asio::error_code ec;
+  device.send_to(asio::buffer(kMessage),
+                 {asio::ip::make_address_v4("127.0.0.1"), input_port}, 0, ec);
+  EXPECT_FALSE(ec) << ec.message();
+  EXPECT_TRUE(client.WaitReceived(2));
+  if (client.WaitReceived(2)) {
+    const wsc::Packet packet = client.Received(1);
+    const auto& answer = std::get<wsc::StateAnswer>(packet.body);
+    EXPECT_EQ(answer.query_id, 0u);
+    EXPECT_EQ(std::string(answer.data.begin(), answer.data.end()),
+              R"({"address":"audio.track.3.level","from":"127.0.0.1",)"
+              R"("source":"osc","value":0.5})");
+  }
+  stop.request_stop();
+  runner.join();
+  EXPECT_TRUE(result.ok()) << result;
 }
 
 }  // namespace

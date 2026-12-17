@@ -26,13 +26,16 @@ The paths each component owns:
 | =cfg=   | =/outputs/osc=           | =map=                                                                                | OSC output      |
 | =cfg=   | =/outputs/midi=          | =ports=, =map=                                                                       | MIDI output     |
 | =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                                                | E1.31 input     |
+| =cfg=   | =/inputs/midi=           | =ports=                                                                              | MIDI input      |
+| =cfg=   | =/inputs/osc=            | =port=                                                                               | OSC input       |
+| =cfg=   | =/feedback=              | =routes=                                                                             | FeedbackRouter  |
 | =cfg=   | =/usb_dmx/devices/{key}= | =kind=, =universes=                                                                  | USB DMX service |
 | =info=  | =/server=                | =id=, =name=, =version=, =port=, =api_port=, =generation=, =started=, =last_restart= | =App=           |
 | =info=  | =/config=                | =pending_restart=, =api_restart=                                                     | =ConfigStore=   |
 | =info=  | =/interfaces=            | per interface: name, address, netmask                                                | platform        |
 | =info=  | =/sessions=              | per session: transport (websocket, webrtc), peer address, since (UTC)                | WSC server      |
 | =info=  | =/usb_dmx=               | =devices= (the device table), =warnings= (=IdentityWarning=s)                        | USB DMX service |
-| =info=  | =/midi=                  | =devices= (the computer's MIDI outputs), =ports= (the configured ones)               | MIDI output     |
+| =info=  | =/midi=                  | =outputs=, =inputs=: each the computer's =devices= and the configured =ports=        | MIDI            |
 | =info=  | =/artnet=                | =devices= (nodes heard in the last 5.5 s), =broadcast=                               | Art-Net output  |
 | =info=  | =/metrics=               | =since_start=, =since_restart=: the counters (below)                                 | =App=           |
 | =state= | =/outputs/{output}/locks= | the locked exclusive ranges of =sacn=, =artnet=, =dmx512=; =null= releases one       | each output     |
@@ -68,7 +71,11 @@ The paths each component owns:
 | =list=, =cue= | =msc=: the cue list (optional) and the cue: digits, dots and ={index}=                                        |
 | =on_loss=, =safe_value= | as for OSC, with a =safe_value= from 0 to 127                                                       |
 
-=/info/midi= lists in =devices= each MIDI output of the computer (=id=, =name=, =ports=: the numbers it is open as) and in =ports= each configured number (=name=, =online=).
+=/info/midi= has =outputs= and =inputs=. Each lists in =devices= the computer's MIDI ports of that direction (=id=, =name=, =ports=: the numbers it is open as) and in =ports= each configured number (=name=, =online=).
+
+=ports= of =/inputs/midi= names the MIDI inputs whose messages go to the consoles, in the same form; give a device the number of its output. =port= of =/inputs/osc= is the UDP port that listens for OSC; 0, the default, is none.
+
+=routes= of =/feedback= is an array of ={"source", "address", "sessions"}=, of which the first that matches a message is used: =source= (optional) is =midi= or =osc=, =address= (optional) a WSC address in dot notation as in the target maps, and =sessions= the IP addresses of the clients that get it (empty: none). A message without an entry goes to every client.
 
 ={"address": "lighting.cue.INDEX", "message": "cue", "action": "start", "path": "/eos/cue/{index}/fire"}=
 
@@ -192,7 +199,7 @@ At most =/server/max_event_streams= clients (default 4) follow the stream at onc
 | =outputs/{output}/streams/{to}/{universe}/updates=       | values the stream received                                                   |
 | =.../sent=, =.../repeats=, =.../coalesced=               | values sent (repeats included), sent again for keepalive, overwritten unsent |
 
-={output}= is =sacn=, =artnet=, =dmx512=, =midi= or =osc=. The OSC output counts all its parameters together under =outputs/osc/params/= (=updates=, =sent=, =coalesced=) and its cues under =outputs/osc/cues/sent=. The MIDI output does the same under =outputs/midi/=, and counts MTC messages under =outputs/midi/timecode/sent=. ={to}= is the destination =a.b.c.d:port=, =all= for an Art-Net stream sent to every node of its universe, or the =port_id= of a USB DMX port (=/info/usb_dmx=). A stream's counters stay after the stream ends. For example:
+={output}= is =sacn=, =artnet=, =dmx512=, =midi= or =osc=. The OSC output counts all its parameters together under =outputs/osc/params/= (=updates=, =sent=, =coalesced=) and its cues under =outputs/osc/cues/sent=. The MIDI output does the same under =outputs/midi/=, and counts MTC messages under =outputs/midi/timecode/sent=. =feedback/received= counts the messages from devices; =feedback/params/= and =feedback/events/sent= what went to the sessions, each session counted; =feedback/dropped= what a slow session did not get. ={to}= is the destination =a.b.c.d:port=, =all= for an Art-Net stream sent to every node of its universe, or the =port_id= of a USB DMX port (=/info/usb_dmx=). A stream's counters stay after the stream ends. For example:
 
 ={"since_start": {"outputs": {"sacn": {"applied": 1200, "streams": {"239.255.0.1:5568": {"1": {"sent": 980, "coalesced": 220}}}}}}, "since_restart": {...}}=
 

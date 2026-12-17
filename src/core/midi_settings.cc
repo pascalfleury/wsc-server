@@ -199,12 +199,12 @@ std::optional<MidiMapping> ReadEntry(const Json& entry, const std::string& at,
 
 }  // namespace
 
-Json MidiPortsSchema() {
+Json MidiPortsSchema(std::string_view description) {
   return {{"type", "object"},
           {"description",
-           "The MIDI ports by the number that consoles use for them "
-           "(port_index, 0-255). /info/midi lists the names. Where devices "
-           "have the same name, use the port's id: name@location."},
+           absl::StrCat(description,
+                        " /info/midi lists the names. Where devices have the "
+                        "same name, use the port's id: name@location.")},
           {"x-error-codes", {{"bad_port_number", Json::array()}}},
           {"additionalProperties", {{"type", "string"}, {"minLength", 1}}}};
 }

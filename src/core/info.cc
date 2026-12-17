@@ -135,16 +135,17 @@ Json UsbDmxJson(const usb_dmx::DeviceTable& table) {
   return {{"devices", std::move(devices)}, {"warnings", std::move(warnings)}};
 }
 
-Json MidiJson(const MidiPorts& midi) {
+// The ports of one direction.
+Json MidiJson(const MidiPorts::Table& table) {
   Json devices = Json::array();
-  for (const MidiPorts::Device& device : midi.Devices()) {
+  for (const MidiPorts::Device& device : table.devices) {
     devices.push_back({{"id", device.id},
                        {"name", device.name},
                        {"ports", std::vector<int>(device.ports.begin(),
                                                   device.ports.end())}});
   }
   Json ports = Json::object();
-  for (const auto& [number, port] : midi.Ports()) {
+  for (const auto& [number, port] : table.ports) {
     ports[absl::StrCat(number)] = {{"name", port.name},
                                    {"online", port.online}};
   }
@@ -280,10 +281,14 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
        .get = [&usb_dmx = sources.usb_dmx] {
          return UsbDmxJson(usb_dmx.Table());
        }}));
-  RETURN_IF_ERROR(info.Register(
-      {.path = "/midi",
-       .schema = Object({{"devices", kArray}, {"ports", {{"type", "object"}}}}),
-       .get = [&midi = sources.midi] { return MidiJson(midi); }}));
+  RETURN_IF_ERROR(
+      info.Register({.path = "/midi",
+                     .schema = Object({{"outputs", {{"type", "object"}}},
+                                       {"inputs", {{"type", "object"}}}}),
+                     .get = [&midi = sources.midi] {
+                       return Json{{"outputs", MidiJson(midi.Outputs())},
+                                   {"inputs", MidiJson(midi.Inputs())}};
+                     }}));
   return info.Register(
       {.path = "/artnet",
        .schema = Object({{"devices", kArray}, {"broadcast", kArray}}),

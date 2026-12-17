@@ -17,7 +17,9 @@ TEST(MidiSystemTest, ListsTheComputersPorts) {
     EXPECT_FALSE(port.name.empty());
   }
   EXPECT_FALSE(
-      (*system)->Open({.handle = ~0ULL, .name = "gone", .location = ""}).ok());
+      (*system)
+          ->OpenOutput({.handle = ~0ULL, .name = "gone", .location = ""})
+          .ok());
 }
 
 }  // namespace

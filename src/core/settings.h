@@ -10,6 +10,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "src/config/config_store.h"
+#include "src/feedback/feedback_router.h"
 #include "src/outputs/midi/midi_map.h"
 #include "src/outputs/osc/osc_map.h"
 #include "src/shaping/universe_merge.h"
@@ -39,6 +40,11 @@ struct Settings {
   // MIDI port names by the consoles' port_index, and what goes there.
   std::map<uint8_t, std::string> midi_ports;
   std::vector<MidiMapping> midi_map;
+  // Feedback (F-40): the MIDI inputs by port number, the UDP port that
+  // listens for OSC (0: none), and which sessions get what.
+  std::map<uint8_t, std::string> midi_inputs;
+  uint16_t osc_input_port = 0;
+  std::vector<FeedbackRoute> feedback_routes;
   // The same for the Art-Net output, whether it sends ArtSync, and whether
   // it follows Art-Net 4 to the letter (D-38).
   Arbitration artnet_arbitration = Arbitration::kPriorityHtp;

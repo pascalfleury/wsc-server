@@ -48,12 +48,20 @@ class FakeOutput final : public MidiOutput {
 class FakeSystem final : public MidiSystem {
  public:
   std::vector<MidiPortInfo> Outputs() override { return ports; }
-  absl::StatusOr<std::unique_ptr<MidiOutput>> Open(
+  std::vector<MidiPortInfo> Inputs() override { return inputs; }
+  absl::StatusOr<std::unique_ptr<MidiOutput>> OpenOutput(
       const MidiPortInfo& port) override {
     return std::make_unique<FakeOutput>(port.handle, log);
   }
+  absl::StatusOr<std::unique_ptr<MidiInput>> OpenInput(
+      const MidiPortInfo& /*port*/, MidiInput::OnMessage on_message) override {
+    receive = std::move(on_message);
+    return std::make_unique<MidiInput>();
+  }
 
   std::vector<MidiPortInfo> ports;
+  std::vector<MidiPortInfo> inputs;
+  MidiInput::OnMessage receive;  // of the input opened last
   Log log;
 };
 
@@ -82,8 +90,8 @@ TEST(MidiPortsTest, APortKeepsItsNumberWhileItIsAway) {
   system.ports.clear();
   ports.Scan(system);
   EXPECT_EQ(Code(ports.Check(7)), wsc::ErrorCode::kNoRoute);
-  EXPECT_FALSE(ports.Ports().at(7).online);
-  EXPECT_EQ(ports.Ports().at(7).name, "Desk");
+  EXPECT_FALSE(ports.Outputs().ports.at(7).online);
+  EXPECT_EQ(ports.Outputs().ports.at(7).name, "Desk");
 }
 
 TEST(MidiPortsTest, OpensAReplacedOrBrokenPortAgain) {
@@ -114,11 +122,31 @@ TEST(MidiPortsTest, TellsDevicesOfTheSameNameApartByLocation) {
   EXPECT_TRUE(ports.Send(0, kMessage).ok());
   EXPECT_TRUE(ports.Send(1, kMessage).ok());
   EXPECT_THAT(system.log.sent, ElementsAre(2, 1));
-  const std::vector<MidiPorts::Device> devices = ports.Devices();
+  const std::vector<MidiPorts::Device> devices = ports.Outputs().devices;
   ASSERT_EQ(devices.size(), 2u);
   EXPECT_EQ(devices[0].id, "UM-ONE@usb-1");
   EXPECT_EQ(devices[0].name, "UM-ONE");
   EXPECT_THAT(devices[0].ports, ElementsAre(1));
+}
+
+TEST(MidiPortsTest, InputsHaveNumbersOfTheirOwn) {
+  FakeSystem system;
+  std::vector<uint8_t> received;
+  MidiPorts ports({{0, "Synth"}}, {{3, "Desk"}},
+                  [&received](uint8_t port, std::span<const uint8_t> message) {
+                    received = {message.begin(), message.end()};
+                    received.push_back(port);
+                  });
+  ports.Scan(system);
+  EXPECT_FALSE(ports.Inputs().ports.at(3).online);
+  system.inputs = {{.handle = 1, .name = "Desk", .location = ""}};
+  ports.Scan(system);
+  EXPECT_TRUE(ports.Inputs().ports.at(3).online);
+  EXPECT_THAT(ports.Inputs().devices.at(0).ports, ElementsAre(3));
+  EXPECT_THAT(ports.Outputs().devices, IsEmpty());
+  ASSERT_TRUE(system.receive);
+  system.receive(kMessage);
+  EXPECT_THAT(received, ElementsAre(0xC0, 5, 3));
 }
 
 TEST(MidiPortsTest, ScansOnItsOwnThreadUntilDestroyed) {
@@ -151,7 +179,7 @@ TEST(MidiPortsTest, StaysEmptyWithoutMidi) {
   });
   asked.WaitForNotification();
   EXPECT_EQ(Code(ports.Check(0)), wsc::ErrorCode::kNoRoute);
-  EXPECT_THAT(ports.Devices(), IsEmpty());
+  EXPECT_THAT(ports.Outputs().devices, IsEmpty());
 }
 
 }  // namespace

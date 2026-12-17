@@ -3,7 +3,7 @@
 find_package(libremidi CONFIG REQUIRED)
 add_library(wsc_midi_system midi_system.cc midi_system.h)
 wsc_target_defaults(wsc_midi_system EXCEPTIONS)
-target_link_libraries(wsc_midi_system PUBLIC absl::status absl::statusor
+target_link_libraries(wsc_midi_system PUBLIC absl::any_invocable absl::status absl::statusor
   PRIVATE absl::core_headers absl::log absl::strings absl::synchronization
   libremidi)
 
