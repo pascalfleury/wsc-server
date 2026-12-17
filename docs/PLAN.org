@@ -132,9 +132,10 @@ Each step ends green before the next one starts.
 - [ ] Config API =/devices=, including the USB DMX device table
 
 * TODO Phase 11 — Interop
-- [ ] Interop test suite against the upstream JS client and gateway
+- [X] Interop tests (=tests/interop/=) with the upstream JS client and gateway: the JS client against our server and against its own gateway, and our client against the JS gateway; levels to Art-Net, and keepalives
+- [ ] Interop of cues and parameters: our OSC output against the gateway's
 - [X] Chain of two servers, as a test with real processes: WSC client -> A -> sACN -> B -> Art-Net; the ArtDmx that comes out has the DMX values that the client sent
-- [ ] WSC output: the server as a WSC client of another server (WebSocket). It needs a design first: the address setting and reconnecting, which messages go over it, the priority (the TD one, 100 by default, against the sACN source's), and no loops between servers
+- [ ] WSC output: the server as a WSC client of another server (WebSocket). It needs a design first: the address setting and reconnecting, WebSocket or WebRTC (the JS gateway takes WSC packets only over WebRTC), which messages go over it, the priority (the TD one, 100 by default, against the sACN source's), and no loops between servers
 - [ ] Chain of three servers, with a WSC link between the last two: WSC client -> A -> sACN -> B -> WSC -> C -> Art-Net; the same check on the values
 
 * TODO Phase 12 — Remaining protocols (F-51)

@@ -25,9 +25,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/vcpkg
+      # Turns on js_interop_test: upstream's JS client and gateway.
+      - if: matrix.os == 'ubuntu-latest'
+        run: tests/interop/js/fetch_upstream.sh
       - run: cmake --preset dev
       - run: cmake --build --preset dev --config Debug
       - run: ctest --preset dev -C Debug
+      - if: matrix.os == 'ubuntu-latest'
+        run: ctest --preset dev -C Debug -R js_interop_test --no-tests=error
 
   packages:
     name: Packages (${{ matrix.platform }})

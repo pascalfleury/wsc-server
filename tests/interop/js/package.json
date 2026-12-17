@@ -1,0 +1,13 @@
+{
+  "name": "wsc-interop",
+  "private": true,
+  "description": "What the upstream JS client and gateway need to run; the interop tests only.",
+  "dependencies": {
+    "@roamhq/wrtc": "0.8.0",
+    "dotenv": "17.4.1",
+    "serialport": "12.0.0",
+    "systeminformation": "5.31.5",
+    "tsx": "4.21.0",
+    "ws": "8.20.0"
+  }
+}

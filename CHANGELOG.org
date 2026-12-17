@@ -32,6 +32,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - Planned: tests of two and three servers in a chain, and an output that sends WSC to another server.
 - The sACN input can also send to Art-Net and to USB DMX devices: =1:artnet/0= and =1:dmx512/3= next to =1:101=.
 - A test of two servers in a chain, linked by sACN.
+- Tests of the server with the upstream JS client and gateway.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
