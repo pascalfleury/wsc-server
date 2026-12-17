@@ -23,10 +23,19 @@ inline constexpr size_t kMaxData = 600;  // longer lengths are taken as garbage
 inline constexpr size_t kMaxMessageSize = kOverhead + kMaxData;
 
 // Labels.
-inline constexpr uint8_t kSendDmx = 0x06;         // port 1
+inline constexpr uint8_t kGetParameters = 0x03;
+inline constexpr uint8_t kReceivedPacket = 0x05;
+inline constexpr uint8_t kSendDmx = 0x06;  // port 1
+inline constexpr uint8_t kSendRdm = 0x07;
+inline constexpr uint8_t kSendRdmDiscovery = 0x0B;
+inline constexpr uint8_t kRdmTimeout = 0x0C;
 inline constexpr uint8_t kSetApiKey = 0x0D;       // Pro Mk2
 inline constexpr uint8_t kSendDmxPort2 = 0xA9;    // Pro Mk2
 inline constexpr uint8_t kPortAssignment = 0xCB;  // Pro Mk2
+inline constexpr uint8_t kSendRdmPort2 = 0x9D;    // Pro Mk2
+inline constexpr uint8_t kSendRdmDiscoveryPort2 = 0xB6;
+inline constexpr uint8_t kRdmTimeoutPort2 = 0x8E;
+inline constexpr uint8_t kReceivedMidi = 0xE8;  // Pro Mk2
 inline constexpr uint8_t kDmxKingManufacturer = 0x4D;
 inline constexpr uint8_t kDmxKingDeviceName = 0x4E;
 inline constexpr uint8_t kDmxKingSendDmx = 0x64;  // + physical port index
@@ -40,6 +49,7 @@ inline constexpr std::array<uint8_t, 2> kMk2BothPortsDmx = {0x01, 0x01};
 
 inline constexpr uint16_t kDmxKingEstaId = 0x6A6B;
 inline constexpr uint16_t kUltraDmxProDeviceId = 0x0002;
+inline constexpr uint16_t kUltraDmxRdmDeviceId = 0x0004;
 
 // Writes one message to `out`; returns its size, kOverhead + data.size().
 absl::StatusOr<size_t> EncodeMessage(uint8_t label,

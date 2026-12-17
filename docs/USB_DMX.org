@@ -13,7 +13,7 @@ Detection rules and wire protocols are taken from QLC+'s =plugins/dmxusb=, =plug
 - A USB serial port that the server does not recognise is listed too, as unrecognised, so the operator can say what it is (a rebranded widget, an FTDI clone with its own USB ID).
 - Hardware code lives in =src/usb_dmx/= only. The rest of the server sees a hardware-neutral port interface (=src/usb_dmx/api/dmx_ports.h=) and the device table, nothing else.
 - Standard C++ and the OS's own APIs. No new third-party dependency for serial-class devices. libusb (vcpkg, LGPL-2.1) only for vendor-class devices (uDMX, Peperoni), which come after phase 5.
-- Not in phase 5: DMX input (Pro RX), RDM (phase 10), MIDI on the Pro Mk2, the config API (phase 7).
+- Not covered: DMX input (Pro RX) and MIDI on the Pro Mk2.
 
 * Widget types
 | Type               | Hardware                                                                    | Who generates DMX timing                                                                               | Ports                                      | RDM | Default max rate |
@@ -22,7 +22,7 @@ Detection rules and wire protocols are taken from QLC+'s =plugins/dmxusb=, =plug
 | Enttec Open DMX    | FTDI USB-serial + RS-485 driver, no microcontroller; most low-cost adapters | the server: break 110 µs, mark-after-break 16 µs, then start code 0 and the channels, at 250 kbaud 8N2 | 1 out                                      | no  | 30 Hz            |
 | Enttec DMX USB Pro | microcontroller                                                             | the widget; the server sends framed messages (=0x7E=, label, 2-byte length LSB first, data, =0xE7=)    | 1 in/out                                   | yes | 44 Hz            |
 | Enttec Pro Mk2     | microcontroller                                                             | the widget (Pro framing)                                                                               | 2 out, 1 in, MIDI                          | yes | 44 Hz            |
-| DMXKing ultraDMX   | microcontroller, Pro framing                                                | the widget (Pro framing)                                                                               | from the device: port count and directions | yes | 44 Hz            |
+| DMXKing ultraDMX   | microcontroller, Pro framing                                                | the widget (Pro framing)                                                                               | from the device: port count and directions | one-port models | 44 Hz            |
 Later, when hardware is available to test: DMX4ALL, Eurolite, Nano DMX, Vince.
 - Open DMX timing runs in its I/O endpoint, not in the shaper: the shaper hands it the latest universe and the endpoint keeps its own frame clock.
 
@@ -355,12 +355,17 @@ Vendor-class devices (after phase 5) add a =UsbLink= interface (control and bulk
 | =0x64+n= | DMXKing send DMX, physical port n (from 0) | as =0x06=                       |
 | =0x0D= | Mk2: set API key       | =AD 88 D0 C8= (QLC+ sends it before port assignment)  |
 | =0xCB= | Mk2: port assignment   | =01 01= (port 1 DMX/RDM, port 2 DMX/RDM)              |
+| =0x03= | get parameters         | =00 00=; reply: firmware version (minor, major), then settings |
+| =0x05= | received packet (from the widget) | status (0: good), then the bytes on the line; RDM begins with =0xCC= |
+| =0x07= | send RDM, port 1       | =0xCC= + RDM message; also ends the DMX output        |
+| =0x0B= | send an RDM search question, port 1 | =0xCC= + DISC_UNIQUE_BRANCH; its answer has no break |
+| =0x0C= | RDM timeout, port 1 (from the widget) | none; no answer came, or no more will     |
+| =0x9D=, =0xB6=, =0x8E= | as =0x07=, =0x0B=, =0x0C= for port 2 (Mk2) | with the API key above   |
 | =0x4D= | DMXKing: manufacturer  | reply: ESTA ID (u16 LSB first) + name; DMXKing = =0x6A6B= |
 | =0x4E= | DMXKing: device name   | reply: device ID (u16 LSB first) + name; ultraDMX Pro = 2 |
 | =0x63= | DMXKing: port count    | reply: u8                                             |
 | =0x71= | DMXKing: port directions | reply: four bit masks (direction, USB DMX, Art-Net/sACN forward, Art-Net/sACN select), bit n for port n; direction bit clear = DMX output |
 The Pro's own serial number (label =0x0A=) is not read: QLC+ only displays it, and devices are keyed by their USB serial number.
-Later (RDM, phase 10): =0x07= send RDM, =0x0B= RDM discovery, =0x0C= receive timeout; port 2 variants =0x9D=, =0xB6=, =0x8E=.
 =codec/enttec_pro.h= offers =EncodeMessage(label, data, out)=, =EncodeDmx(label, slots, out)=, and =ProReader=: it takes raw bytes as they arrive, resynchronises on =0x7E=, checks length and =0xE7=, and yields ={label, data}=. =ProReader= parses untrusted device bytes, so it gets a fuzz target (CODING.org).
 
 Pro widgets keep repeating the last frame by themselves. So their driver writes only when a new frame arrives, and the adapter's 1 s keepalive is enough.
@@ -399,6 +404,18 @@ The server makes the DMX signal itself: break (at least 92 µs; QLC+ uses 110), 
 - A port without a configured universe stays =kUnassigned=, and a device with no assigned port is never opened (probes aside). Assigning a universe later opens it at the next restart, without a replug.
 - =kNoAccess=: open fails with =PermissionDenied=; the table says so, with the fix in the error text ("add the user to group dialout or install the udev rule").
 
+** RDM
+With =/outputs/rdm/enabled=, each driver of an Enttec Pro or Pro Mk2 asks for the firmware version when it starts. Version 2.4 and later do RDM; a DMXKing ultraDMX RDM Pro (DMXKing device 4) does whatever version it reports. The log says which it is. =rdm= = false of a device in =/usb_dmx/devices= leaves its lines alone. The two-port ultraDMX Pro and the ultraDMX MAX get no RDM: their messages for it are not documented. An Open DMX has no microcontroller to meet RDM's timing.
+
+=WidgetRdm= runs on the driver's thread, between the DMX frames:
+- An RDM message ends the widget's DMX output, so the driver writes the last frame again after each exchange, then leaves the line to DMX for 50 ms. DMX thus pauses for every exchange, 100 ms at most.
+- An exchange ends with the answer, with the widget's timeout message, or after 100 ms. Firmware before 4.15 sends the timeout message after each search question, answered or not, and must not get a request before that.
+- The search (=src/rdm/discovery.h=, E1.20 section 7) first un-mutes all devices, then asks for a range of UIDs, mutes the device that answers, and halves the range while answers collide. A device that answers although it is muted does not hide others, and noise ends the search.
+- Once the line is silent, the driver sends one question every 2 s: in turns whether a new device is there, and whether one known device still is. So a new device shows up within seconds, and one of N devices is missed after about 4 s × N. The first search takes a few seconds: 6 s for 8 devices with consecutive UIDs, at 20 ms per answer. A search that found nothing new is followed by a pause ten times as long, so noise or a misbehaving device does not keep the line busy.
+- A device that comes back without having lost its power is still muted, so the server goes on asking for the devices it has lost.
+- GETs and SETs go before search questions. The RDM module (ADAPTERS.org) does their retries and puts their answers together; =DmxPortDirectory::SendRdm()= takes its messages.
+- The label of packets received on the Mk2's port 2 is not documented for our API key: any label from 0x80 up counts while port 2 waits for an answer, except the Mk2's MIDI.
+
 * Output adapter (=src/outputs/dmx512/=)
 - =Dmx512Adapter= is an =OutputAdapter= for protocol =DMX512= on ifaces =USB= and =SERIAL= (both allowed by spec 05), delivery model =kCyclic=. It is registered in =App= next to the sACN adapter. It sees only =DmxPortDirectory= and =DmxPort=.
 - On its strand, =Apply()= turns the TD and the universe into a =PortSelector=, looks up the ports, and applies the slice to each port's =UniverseStream= (phase 4: the merge of its sources, a latest-value slot and the loss action; 1/44 s minimum interval, 1 s keepalive). =Tick()= calls =DmxPort::Send()= for what is due; the driver keeps only the latest frame and writes at the widget's own =min_frame_interval=. A lost source leaves every port's merge through =RemoveSource()=.
@@ -434,6 +451,7 @@ Among those, the ports whose =universe= equals the packet's universe get the fra
 | Linux scanner | a fake sysfs tree in a temp dir: FT232R with serial, CDC-ACM, FT4232H (4 interfaces), a device with no serial number |
 | Probe | =FakeSerialPort= with scripted replies: DMXKing ultraDMX Pro, a genuine Enttec Pro (no reply), a truncated reply |
 | =PortDriver= | =FakeSerialPort= records configure, break, write and purge events: break before every Open DMX frame, frames repeat without new data, a released line goes quiet, a write error is reported once and stops the driver; Pro writes only on new frames; Mk2 init before port 2 |
+| =WidgetRdm= | the driver with =FakeRdmWidget= (RDM devices behind a Pro or Mk2, old and new firmware): finds devices, carries a GET, DMX again after each exchange, both Mk2 ports, firmware without RDM gets only DMX |
 | =DeviceMonitor= | scans as values, no fakes needed: plug, probe, open, unplug, replug -> actions, table versions, port states and stable port IDs; an unconfigured device is never opened; unsupported kinds, open and write errors; each =IdentityWarning= kind |
 | =UsbDmxService= | =FakeDeviceScanner= + =FakeSerialPortOpener= on a real io_context: a configured device plays its universe, unplug -> offline, replug on another path resends the last frame, a Pro is probed before it is opened, a write error shows on the port |
 | =Dmx512Adapter= | =FakeDmxPortDirectory=: selector from each TD form, =NO_ROUTE= (no port, port unplugged), =VALIDATION_FAILED=, release when the last source leaves, through =FakeReplySink= |
@@ -441,6 +459,8 @@ Among those, the ports whose =universe= equals the packet's universe get the fra
 | Hardware | =tools/usb_dmx_list= and =wsc-send --protocol=dmx512= against each widget, checked with a DMX analyser: Open DMX break/MAB/rate on all three OSes, Pro, Pro Mk2 port 2, ultraDMX; unplug and replug during output |
 
 * Open points
+- [ ] RDM against real widgets and devices: the 100 ms wait (how long does a silent question stop DMX?), the 50 ms of DMX between two exchanges, the label of packets received on the Mk2's port 2, and whether firmware from 4.15 on sends a timeout message when nobody answers a search question.
+- [ ] RDM on the ultraDMX Pro (two ports) and ultraDMX MAX: needs their messages from DMXKing.
 - [ ] CH340-based adapters (=1a86:7523=): not detected automatically, since the same chip sits in Arduinos and generic USB-serial cables. Candidate: allowed as Open DMX only when configured explicitly, Linux only, unsupported. Known so far (forums and kernel sources, no hardware tested):
   - 250 kbaud is exact in hardware (12 MHz / 48) and the Linux driver accepts it; Apple's macOS driver computes such rates inaccurately, and the Windows driver may stop at 128 kbaud;
   - some clones ("HL340") have no break; Linux then simulates a fixed ~196 ms break, which caps output at ~5 Hz and rules them out;

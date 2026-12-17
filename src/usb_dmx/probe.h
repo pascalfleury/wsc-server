@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,11 @@ struct DmxKingInfo {
   friend bool operator==(const DmxKingInfo&, const DmxKingInfo&) = default;
 };
 
+// Sends a Pro-framed request and returns the data of the reply with the same
+// label, skipping other messages; nullopt without one after ~100 ms.
+std::optional<std::vector<uint8_t>> Ask(SerialPort& port, uint8_t label,
+                                        std::span<const uint8_t> data = {});
+
 // Asks a Pro-framed device for its DMXKing manufacturer and device name, and
 // a DMXKing for its ports, as QLC+'s detectDMXKingDevice() does. nullopt: not
 // a DMXKing, or no answer. Blocks up to ~100 ms per request.
@@ -30,6 +36,7 @@ std::optional<DmxKingInfo> ProbeDmxKing(SerialPort& port);
 struct DeviceShape {
   WidgetKind kind;
   std::vector<uint8_t> outputs;
+  bool rdm = false;  // does RDM, whatever version its firmware reports
   friend bool operator==(const DeviceShape&, const DeviceShape&) = default;
 };
 

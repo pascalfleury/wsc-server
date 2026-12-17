@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -55,9 +56,14 @@ class FakeDmxPortDirectory final : public DmxPortDirectory {
     }
     return found;
   }
-  [[nodiscard]] DeviceTable Table() const override { return {}; }
+  [[nodiscard]] DeviceTable Table() const override { return table; }
+  void SendRdm(uint32_t port_id, std::vector<uint8_t> message) override {
+    rdm.emplace_back(port_id, std::move(message));
+  }
 
   std::vector<Entry> entries;
+  DeviceTable table;
+  std::vector<std::pair<uint32_t, std::vector<uint8_t>>> rdm;
 };
 
 }  // namespace wsc_server::usb_dmx

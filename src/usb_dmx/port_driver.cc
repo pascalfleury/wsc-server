@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <utility>
@@ -18,11 +20,15 @@
 #include "src/usb_dmx/codec/enttec_pro.h"
 #include "src/usb_dmx/codec/open_dmx.h"
 #include "src/usb_dmx/widget.h"
+#include "src/usb_dmx/widget_rdm.h"
 
 namespace wsc_server::usb_dmx {
 namespace {
 
 const absl::Duration kWriteTimeout = absl::Milliseconds(100);
+// Two frames and a bit.
+constexpr std::chrono::milliseconds kDmxBetweenRdm{50};
+constexpr size_t kMaxRdmRequests = 16;
 
 // The Pro-framed label that sends DMX on a widget's port.
 uint8_t DmxLabel(WidgetKind kind, uint8_t port) {
@@ -33,10 +39,12 @@ uint8_t DmxLabel(WidgetKind kind, uint8_t port) {
 }  // namespace
 
 PortDriver::PortDriver(DeviceShape shape, std::unique_ptr<SerialPort> port,
-                       absl::AnyInvocable<void(absl::Status)> on_error)
+                       absl::AnyInvocable<void(absl::Status)> on_error,
+                       std::optional<RdmHooks> rdm)
     : shape_(std::move(shape)),
       port_(std::move(port)),
       on_error_(std::move(on_error)),
+      rdm_hooks_(std::move(rdm)),
       mailboxes_(shape_.outputs.size()),
       thread_([this](std::stop_token stop) { Run(std::move(stop)); }) {}
 
@@ -61,6 +69,15 @@ void PortDriver::Send(size_t output, std::span<const uint8_t> slots) {
 void PortDriver::Release(size_t output) {
   const std::scoped_lock lock(mu_);
   if (output < mailboxes_.size()) mailboxes_[output].released = true;
+}
+
+void PortDriver::SendRdm(size_t output, std::vector<uint8_t> message) {
+  {
+    const std::scoped_lock lock(mu_);
+    if (rdm_requests_.size() >= kMaxRdmRequests) return;  // it is sent again
+    rdm_requests_.push_back({.output = output, .message = std::move(message)});
+  }
+  changed_.notify_one();
 }
 
 void PortDriver::Run(std::stop_token stop) {
@@ -91,35 +108,83 @@ void PortDriver::RunWidget(std::stop_token stop) {
       }
     }
   }
+  using Clock = WidgetRdm::Clock;
+  std::optional<WidgetRdm> widget_rdm;
+  if (rdm_hooks_) {
+    widget_rdm.emplace(*port_, shape_, *rdm_hooks_);
+    if (!widget_rdm->Supported()) widget_rdm.reset();
+  }
+  // DMX gets this time after each RDM exchange.
+  Clock::time_point rdm_from = Clock::now();
+
   std::vector<uint64_t> written(mailboxes_.size(), 0);
   std::vector<Mailbox> pending(mailboxes_.size());
   while (!stop.stop_requested()) {
+    std::optional<RdmRequest> request;
     {
       std::unique_lock lock(mu_);
+      if (!widget_rdm) rdm_requests_.clear();
+      const size_t waiting = rdm_requests_.size();
       const auto has_news = [&] {
+        if (rdm_requests_.size() != waiting) return true;
         for (size_t i = 0; i < mailboxes_.size(); ++i) {
           if (mailboxes_[i].sequence != written[i]) return true;
         }
         return false;
       };
-      if (!changed_.wait(lock, stop, has_news)) return;  // stopped
+      if (widget_rdm) {
+        changed_.wait_until(
+            lock, stop,
+            waiting > 0 ? rdm_from : std::max(rdm_from, widget_rdm->due()),
+            has_news);
+      } else {
+        changed_.wait(lock, stop, has_news);
+      }
+      if (stop.stop_requested()) return;
       pending = mailboxes_;
-    }
-    for (size_t i = 0; i < pending.size(); ++i) {
-      if (pending[i].sequence == written[i]) continue;
-      written[i] = pending[i].sequence;
-      const absl::StatusOr<size_t> size = pro::EncodeDmx(
-          DmxLabel(shape_.kind, shape_.outputs[i]),
-          std::span(pending[i].slots).first(pending[i].size), message);
-      if (!size.ok()) continue;  // Send() caps at 512 slots: cannot happen
-      if (absl::Status status =
-              port_->Write(std::span(message).first(*size), kWriteTimeout);
-          !status.ok()) {
-        on_error_(std::move(status));
-        return;
+      if (widget_rdm && Clock::now() >= rdm_from && !rdm_requests_.empty()) {
+        request = std::move(rdm_requests_.front());
+        rdm_requests_.pop_front();
       }
     }
+    absl::Status status = WriteFrames(pending, written);
+    if (status.ok() && widget_rdm && Clock::now() >= rdm_from &&
+        (request || widget_rdm->due() <= Clock::now())) {
+      status = request ? widget_rdm->Request(request->output, request->message)
+                       : widget_rdm->Discover();
+      // The widget has stopped its DMX output: start it again.
+      for (size_t i = 0; i < pending.size(); ++i) {
+        if (pending[i].sequence == 0) continue;
+        written[i] = 0;
+        rdm_from = Clock::now() + kDmxBetweenRdm;
+      }
+      if (status.ok()) status = WriteFrames(pending, written);
+    }
+    if (!status.ok()) {
+      on_error_(std::move(status));
+      return;
+    }
   }
+}
+
+absl::Status PortDriver::WriteFrames(std::span<const Mailbox> mailboxes,
+                                     std::vector<uint64_t>& written) {
+  std::array<uint8_t, pro::kMaxMessageSize> message{};
+  for (size_t i = 0; i < mailboxes.size(); ++i) {
+    const Mailbox& box = mailboxes[i];
+    if (box.sequence == written[i]) continue;
+    written[i] = box.sequence;
+    const absl::StatusOr<size_t> size =
+        pro::EncodeDmx(DmxLabel(shape_.kind, shape_.outputs[i]),
+                       std::span(box.slots).first(box.size), message);
+    if (!size.ok()) continue;  // Send() caps at 512 slots: cannot happen
+    if (absl::Status status =
+            port_->Write(std::span(message).first(*size), kWriteTimeout);
+        !status.ok()) {
+      return status;
+    }
+  }
+  return absl::OkStatus();
 }
 
 void PortDriver::RunOpenDmx(std::stop_token stop) {

@@ -29,6 +29,7 @@ class DeviceMonitor {
     std::string port_path;
     DeviceShape shape;
     std::vector<uint32_t> port_ids;  // one per output
+    bool rdm = true;                 // DeviceAssignment::rdm
   };
   struct Actions {
     std::vector<KeyedDevice> probe;  // open, ProbeDmxKing(), OnProbed()

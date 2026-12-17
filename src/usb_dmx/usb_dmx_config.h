@@ -20,6 +20,7 @@ struct DeviceAssignment {
   std::string device;
   std::optional<WidgetKind> kind;   // nullopt: the detected kind ("auto")
   std::vector<uint16_t> universes;  // output n plays universes[n]
+  bool rdm = true;                  // false: no RDM on its outputs
   friend bool operator==(const DeviceAssignment&,
                          const DeviceAssignment&) = default;
 };

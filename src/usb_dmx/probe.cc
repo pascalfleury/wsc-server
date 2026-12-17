@@ -22,11 +22,12 @@ constexpr int kReadAttempts = 10;
 const absl::Duration kReadTimeout = absl::Milliseconds(10);
 const absl::Duration kWriteTimeout = absl::Milliseconds(100);
 
-// Sends a request with no data and returns the data of the reply with the
-// same label, skipping other messages.
-std::optional<std::vector<uint8_t>> Ask(SerialPort& port, uint8_t label) {
-  std::array<uint8_t, pro::kOverhead> request{};
-  if (!pro::EncodeMessage(label, {}, request).ok() ||
+}  // namespace
+
+std::optional<std::vector<uint8_t>> Ask(SerialPort& port, uint8_t label,
+                                        std::span<const uint8_t> data) {
+  std::vector<uint8_t> request(pro::kOverhead + data.size());
+  if (!pro::EncodeMessage(label, data, request).ok() ||
       !port.Write(request, kWriteTimeout).ok()) {
     return std::nullopt;
   }
@@ -42,8 +43,6 @@ std::optional<std::vector<uint8_t>> Ask(SerialPort& port, uint8_t label) {
   }
   return std::nullopt;
 }
-
-}  // namespace
 
 std::optional<DmxKingInfo> ProbeDmxKing(SerialPort& port) {
   if (!port.Configure({}).ok() || !port.Purge().ok()) return std::nullopt;
@@ -90,7 +89,9 @@ DeviceShape ShapeAfterProbe(const Classification& classification,
   if (info && info->device_id == pro::kUltraDmxProDeviceId) {
     return {.kind = WidgetKind::kDmxKingUltra, .outputs = {0, 1}};
   }
-  return DefaultShape(WidgetKind::kEnttecPro);
+  DeviceShape shape = DefaultShape(WidgetKind::kEnttecPro);
+  shape.rdm = info && info->device_id == pro::kUltraDmxRdmDeviceId;
+  return shape;
 }
 
 }  // namespace wsc_server::usb_dmx

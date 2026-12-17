@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -38,6 +39,12 @@ class FakeSerialLine {
   void ReplyTo(std::vector<uint8_t> request, std::vector<uint8_t> reply) {
     const absl::MutexLock lock(mu_);
     replies_[std::move(request)] = std::move(reply);
+  }
+  // `answer` gives the device's reply to each write without a ReplyTo().
+  void ReplyWith(
+      std::function<std::vector<uint8_t>(std::span<const uint8_t>)> answer) {
+    const absl::MutexLock lock(mu_);
+    answer_ = std::move(answer);
   }
   void FailWrites(bool fail) {
     const absl::MutexLock lock(mu_);
@@ -82,6 +89,9 @@ class FakeSerialLine {
     std::vector<uint8_t> written(bytes.begin(), bytes.end());
     if (const auto it = replies_.find(written); it != replies_.end()) {
       pending_.insert(pending_.end(), it->second.begin(), it->second.end());
+    } else if (answer_) {
+      const std::vector<uint8_t> reply = answer_(bytes);
+      pending_.insert(pending_.end(), reply.begin(), reply.end());
     }
     events_.push_back({SerialEvent::Kind::kWrite, std::move(written)});
     return absl::OkStatus();
@@ -104,6 +114,8 @@ class FakeSerialLine {
   mutable absl::Mutex mu_;
   std::vector<SerialEvent> events_ ABSL_GUARDED_BY(mu_);
   absl::flat_hash_map<std::vector<uint8_t>, std::vector<uint8_t>> replies_
+      ABSL_GUARDED_BY(mu_);
+  std::function<std::vector<uint8_t>(std::span<const uint8_t>)> answer_
       ABSL_GUARDED_BY(mu_);
   std::deque<uint8_t> pending_ ABSL_GUARDED_BY(mu_);
   SerialSettings settings_ ABSL_GUARDED_BY(mu_);

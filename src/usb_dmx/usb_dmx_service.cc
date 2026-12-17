@@ -52,6 +52,11 @@ class UsbDmxService::Port final : public DmxPort {
     if (driver_ != nullptr) driver_->Release(output_);
   }
 
+  void SendRdm(std::vector<uint8_t> message) {
+    const std::scoped_lock lock(mu_);
+    if (driver_ != nullptr) driver_->SendRdm(output_, std::move(message));
+  }
+
   void Attach(PortDriver* driver, size_t output) {
     const std::scoped_lock lock(mu_);
     driver_ = driver;
@@ -72,12 +77,14 @@ class UsbDmxService::Port final : public DmxPort {
 
 UsbDmxService::UsbDmxService(const asio::any_io_executor& executor,
                              DeviceScanner& scanner, SerialPortOpener& opener,
-                             UsbDmxConfig config, absl::Duration scan_interval)
+                             UsbDmxConfig config, absl::Duration scan_interval,
+                             std::optional<UsbRdm> rdm)
     : strand_(asio::make_strand(executor)),
       timer_(strand_),
       scanner_(scanner),
       opener_(opener),
       scan_interval_(scan_interval),
+      rdm_(std::move(rdm)),
       monitor_(std::move(config)) {}
 
 UsbDmxService::~UsbDmxService() {
@@ -143,6 +150,20 @@ void UsbDmxService::OpenDevice(const DeviceMonitor::Open& open) {
     monitor_.OnOpened(open.key, port.status());
     return;
   }
+  std::optional<RdmHooks> hooks;
+  if (rdm_ && open.rdm) {
+    hooks = {.controller = rdm_->controller,
+             .on_message =
+                 [this, ids = open.port_ids](size_t output,
+                                             std::vector<uint8_t> message) {
+                   rdm_->on_message(ids[output], std::move(message));
+                 },
+             .on_devices =
+                 [this, ids = open.port_ids](size_t output,
+                                             std::vector<rdm::Uid> devices) {
+                   rdm_->on_devices(ids[output], std::move(devices));
+                 }};
+  }
   const uint64_t generation = ++generation_;
   auto driver = std::make_unique<PortDriver>(
       open.shape, *std::move(port),
@@ -157,7 +178,8 @@ void UsbDmxService::OpenDevice(const DeviceMonitor::Open& open) {
               monitor_.OnFailed(key, status);
               Publish();
             });
-      });
+      },
+      std::move(hooks));
   for (size_t i = 0; i < open.port_ids.size(); ++i) {
     PortFor(open.port_ids[i])->Attach(driver.get(), i);
   }
@@ -167,12 +189,17 @@ void UsbDmxService::OpenDevice(const DeviceMonitor::Open& open) {
 }
 
 void UsbDmxService::CloseDevice(const DeviceKey& key) {
-  const auto ports = device_ports_.find(key);
-  if (ports != device_ports_.end()) {
-    for (const uint32_t id : ports->second) PortFor(id)->Attach(nullptr, 0);
+  std::vector<uint32_t> port_ids;
+  if (const auto ports = device_ports_.find(key);
+      ports != device_ports_.end()) {
+    port_ids = std::move(ports->second);
     device_ports_.erase(ports);
   }
+  for (const uint32_t id : port_ids) PortFor(id)->Attach(nullptr, 0);
   drivers_.erase(key);
+  // Now the driver reports no more devices.
+  if (!rdm_) return;
+  for (const uint32_t id : port_ids) rdm_->on_devices(id, {});
 }
 
 std::shared_ptr<UsbDmxService::Port> UsbDmxService::PortFor(uint32_t port_id) {
@@ -219,6 +246,14 @@ std::vector<std::shared_ptr<DmxPort>> UsbDmxService::Find(
 DeviceTable UsbDmxService::Table() const {
   const absl::MutexLock lock(mu_);
   return table_;
+}
+
+void UsbDmxService::SendRdm(uint32_t port_id, std::vector<uint8_t> message) {
+  asio::post(strand_, [this, port_id, message = std::move(message)]() mutable {
+    if (const auto port = ports_.find(port_id); port != ports_.end()) {
+      port->second->SendRdm(std::move(message));
+    }
+  });
 }
 
 }  // namespace wsc_server::usb_dmx

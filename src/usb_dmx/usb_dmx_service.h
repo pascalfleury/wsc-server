@@ -2,14 +2,17 @@
 #define WSC_SERVER_SRC_USB_DMX_USB_DMX_SERVICE_H_
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "absl/base/thread_annotations.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "libwsc_server/asio.h"
+#include "src/rdm/rdm.h"
 #include "src/usb_dmx/api/device_table.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 #include "src/usb_dmx/api/usb_id.h"
@@ -21,6 +24,19 @@
 
 namespace wsc_server::usb_dmx {
 
+// Who wants RDM on the ports. The callbacks run on any thread, also several
+// at a time.
+struct UsbRdm {
+  rdm::Uid controller;  // what the server sends as
+  // The answer of a device to a GET or SET, without the start code.
+  std::function<void(uint32_t port_id, std::vector<uint8_t> message)>
+      on_message;
+  // All the devices of the port, whenever they were checked; none once the
+  // port is closed.
+  std::function<void(uint32_t port_id, std::vector<rdm::Uid> devices)>
+      on_devices;
+};
+
 // Runs the DeviceMonitor on its strand: scans every second, probes on
 // short-lived threads, opens a PortDriver per configured device, and serves
 // the ports and the table to the output adapter (DmxPortDirectory). Sees the
@@ -30,7 +46,8 @@ class UsbDmxService final : public DmxPortDirectory {
  public:
   UsbDmxService(const asio::any_io_executor& executor, DeviceScanner& scanner,
                 SerialPortOpener& opener, UsbDmxConfig config,
-                absl::Duration scan_interval = absl::Seconds(1));
+                absl::Duration scan_interval = absl::Seconds(1),
+                std::optional<UsbRdm> rdm = std::nullopt);
   ~UsbDmxService() override;
   UsbDmxService(const UsbDmxService&) = delete;
   UsbDmxService& operator=(const UsbDmxService&) = delete;
@@ -42,6 +59,7 @@ class UsbDmxService final : public DmxPortDirectory {
   [[nodiscard]] std::vector<std::shared_ptr<DmxPort>> Find(
       const PortSelector& selector) const override;
   [[nodiscard]] DeviceTable Table() const override;
+  void SendRdm(uint32_t port_id, std::vector<uint8_t> message) override;
 
  private:
   class Port;
@@ -65,6 +83,7 @@ class UsbDmxService final : public DmxPortDirectory {
   DeviceScanner& scanner_;
   SerialPortOpener& opener_;
   const absl::Duration scan_interval_;
+  const std::optional<UsbRdm> rdm_;
 
   // On the strand.
   DeviceMonitor monitor_;

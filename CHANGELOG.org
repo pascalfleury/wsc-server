@@ -19,6 +19,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - Queries to a device are passed on and answered with =STATE_ANSWER=.
 - RDM through Art-Net gateways, off until =/outputs/rdm/enabled= is set: consoles list the devices (=DISCOVER=), read and set their parameters (=RDM_GET=, =RDM_SET=, raw data), and hear when a device comes or goes. =/outputs/rdm/exclude= leaves ports alone, and =/info/rdm= lists the devices.
 - The server can search a line for RDM devices itself, for interfaces that leave this to it.
+- The drivers of Enttec DMX USB Pro, Pro Mk2 and DMXKing ultraDMX RDM Pro find RDM devices and carry requests to them beside the DMX output.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

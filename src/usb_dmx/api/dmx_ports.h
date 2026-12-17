@@ -44,6 +44,9 @@ class DmxPortDirectory {
   [[nodiscard]] virtual std::vector<std::shared_ptr<DmxPort>> Find(
       const PortSelector& selector) const = 0;
   [[nodiscard]] virtual DeviceTable Table() const = 0;
+  // Sends an RDM GET or SET, without its start code, to a device on the port.
+  // No answer comes when the port is offline or does no RDM.
+  virtual void SendRdm(uint32_t port_id, std::vector<uint8_t> message) = 0;
 };
 
 }  // namespace wsc_server::usb_dmx
