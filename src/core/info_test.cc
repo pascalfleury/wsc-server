@@ -78,6 +78,17 @@ TEST(InfoTest, ArtNetListsNodesAndBroadcastAddresses) {
                       "broadcast": ["10.0.0.255"]})"));
 }
 
+TEST(InfoTest, RdmListsDevicesByUid) {
+  EXPECT_EQ(RdmJson({.manufacturer = 0x7FF0, .device = 0x12},
+                    {{.uid = {.manufacturer = 0x6574, .device = 1},
+                      .port = {.ip = {10, 0, 0, 5}, .port_address = 3},
+                      .last_seen = kNoon}}),
+            Json::parse(R"({"uid": "7ff0:00000012",
+                      "devices": [{"uid": "6574:00000001", "ip": "10.0.0.5",
+                                   "port_address": 3,
+                                   "last_seen": "2025-12-11T12:00:00+00:00"}]})"));
+}
+
 TEST(InfoTest, MetricsNestEachCounterAtItsPathTwice) {
   EXPECT_EQ(MetricsJson({{.path = {"outputs", "sacn", "applied"},
                           .since_start = 7,

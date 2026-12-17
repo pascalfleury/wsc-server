@@ -23,8 +23,9 @@ Spec 02 defines flag bit 11 =TS= ("Timestamp prefix attached") but not the times
 * TODO Proposal: STATE_QUERY types for discovery and RDM (D-14)
 Spec 05 lists RDM (0x05) as a downstream protocol, but no message type can carry an RDM request, and there is no way to discover downstream devices. Proposal (implemented as an extension in our gateway):
 - =0x80 DISCOVER=: TD protocol selects the device table (ARTNET, SACN, RDM, OSC, MIDI, ...); answer is JSON.
-- =0x81 RDM_GET=, =0x82 RDM_SET=: GW = 1, TD protocol = RDM; =target_id= = UID; =RDM_SET= carries the parameter data after =target_id= (a decoder that does not know the type sees trailing bytes; is that acceptable?).
-- Answers via =STATE_ANSWER(query_id = request id)=.
+- =0x81 RDM_GET=, =0x82 RDM_SET=: GW = 1, TD protocol = RDM; =target_id= = =<uid>/<pid>[/<sub_device>]= in hex; both carry raw parameter data after =target_id=, GETs only where the parameter takes it (a decoder that does not know the type sees trailing bytes; is that acceptable?).
+- Answers via =STATE_ANSWER(query_id = request id)=, with the raw parameter data.
+- Open: a transport parameter that asks for another form of the data, such as JSON.
 - Also: allow =(RDM, TCP)= in the protocol/interface matrix for RDMnet (E1.33).
 We picked 0x80+ to leave 0x01+ for upstream growth. Happy to renumber.
 

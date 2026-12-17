@@ -17,6 +17,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The server builds with Visual C++ 14.52.
 - The server can read and write RDM messages, with ETC's open-source library, and the Art-Net packets that carry them.
 - Queries to a device are passed on and answered with =STATE_ANSWER=.
+- RDM through Art-Net gateways, off until =/outputs/rdm/enabled= is set: consoles list the devices (=DISCOVER=), read and set their parameters (=RDM_GET=, =RDM_SET=, raw data), and hear when a device comes or goes. =/outputs/rdm/exclude= leaves ports alone, and =/info/rdm= lists the devices.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

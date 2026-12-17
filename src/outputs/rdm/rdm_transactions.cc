@@ -1,0 +1,249 @@
+#include "src/outputs/rdm/rdm_transactions.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <list>
+#include <map>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
+#include "src/artnet/artnet.h"
+
+namespace wsc_server {
+namespace {
+
+// What QUEUED_MESSAGE asks for when the queue is empty: the status messages
+// of errors only (E1.20, table A-4).
+constexpr std::array<uint8_t, 1> kStatusError = {0x04};
+constexpr absl::Duration kMinWait = absl::Milliseconds(100);
+
+// The time in an ACK_TIMER: tenths of a second.
+absl::Duration WaitOf(const rdm::Response& response) {
+  return std::max(kMinWait, absl::Milliseconds(100) *
+                                ((response.data[0] << 8) | response.data[1]));
+}
+
+bool Answers(const rdm::Response& response, const RdmQuery& query) {
+  return response.set == (query.kind == RdmQuery::Kind::kSet) &&
+         response.pid == query.pid &&
+         (response.sub_device == query.sub_device ||
+          query.sub_device == rdm::kAllSubDevices);
+}
+
+}  // namespace
+
+RdmTransactions::RdmTransactions(const rdm::Uid& server, DatagramSender& sender,
+                                 Metrics& metrics)
+    : server_(server),
+      sender_(sender),
+      sent_(metrics.At({"outputs", "rdm", "sent"})),
+      retries_(metrics.At({"outputs", "rdm", "retries"})),
+      no_answer_(metrics.At({"outputs", "rdm", "no_answer"})),
+      busy_(metrics.At({"outputs", "rdm", "busy"})) {}
+
+void RdmTransactions::Add(const RdmPort& port, RdmQuery query, SourceId source,
+                          Done done) {
+  Queue& queue = ports_[port];
+  if (queue.size() >= kMaxQueued) {
+    busy_.Add();
+    done({.outcome = RdmResult::Outcome::kBusy, .data = {}});
+    return;
+  }
+  queue.push_back({.query = std::move(query),
+                   .source = source,
+                   .done = std::move(done),
+                   .transactions = {},
+                   .data = {}});
+}
+
+void RdmTransactions::Remove(SourceId source) {
+  for (auto& [port, queue] : ports_) {
+    queue.remove_if(
+        [source](const Transaction& t) { return t.source == source; });
+  }
+}
+
+RdmTransactions::Queue::iterator RdmTransactions::FindInFlight(Queue& queue) {
+  return std::ranges::find_if(queue, InFlight);
+}
+
+RdmTransactions::Queue::iterator RdmTransactions::FindNext(Queue& queue,
+                                                           absl::Time now) {
+  if (FindInFlight(queue) != queue.end()) return queue.end();
+  for (auto it = queue.begin(); it != queue.end(); ++it) {
+    const bool waits_for_earlier =
+        std::any_of(queue.begin(), it, [it](const Transaction& earlier) {
+          return earlier.query.uid == it->query.uid;
+        });
+    if (it->ready <= now && !waits_for_earlier) return it;
+  }
+  return queue.end();
+}
+
+void RdmTransactions::Send(const RdmPort& port, Transaction& t,
+                           absl::Time now) {
+  t.sent_at = now;
+  t.transactions.push_back(++last_transaction_);
+  rdm::Request request = {.source = server_,
+                          .destination = t.query.uid,
+                          .transaction = last_transaction_,
+                          .data = {}};
+  if (t.poll) {
+    request.pid = rdm::kPidQueuedMessage;
+    request.data = kStatusError;
+  } else {
+    request.sub_device = t.query.sub_device;
+    request.set = t.query.kind == RdmQuery::Kind::kSet;
+    request.pid = t.query.pid;
+    request.data = t.query.data;
+  }
+  const absl::StatusOr<std::vector<uint8_t>> message = rdm::Encode(request);
+  std::array<uint8_t, artnet::kMaxRdmPacketSize> packet{};
+  const absl::StatusOr<size_t> size =
+      message.ok() ? artnet::EncodeRdm({.port_address = port.port_address,
+                                        .message = *message},
+                                       packet)
+                   : message.status();
+  const absl::Status status =
+      size.ok() ? sender_.Send({.address = port.ip, .port = artnet::kPort},
+                               std::span(packet).first(*size))
+                : size.status();
+  if (!status.ok()) LOG_EVERY_N_SEC(WARNING, 5) << "ArtRdm: " << status;
+  sent_.Add();
+}
+
+void RdmTransactions::Finish(Queue& queue, Queue::iterator it,
+                             RdmResult::Outcome outcome,
+                             std::vector<uint8_t> data) {
+  if (outcome == RdmResult::Outcome::kBusy) busy_.Add();
+  if (outcome == RdmResult::Outcome::kNoAnswer) no_answer_.Add();
+  Done done = std::move(it->done);
+  queue.erase(it);
+  done({.outcome = outcome, .data = std::move(data)});
+}
+
+void RdmTransactions::OnRdm(const RdmPort& port,
+                            std::span<const uint8_t> message, absl::Time now) {
+  const auto found = ports_.find(port);
+  if (found == ports_.end()) return;
+  Queue& queue = found->second;
+  const auto it = FindInFlight(queue);
+  const absl::StatusOr<rdm::Response> response = rdm::DecodeResponse(message);
+  if (it == queue.end() || !response.ok()) return;  // tried again in time
+  // A late answer to any try counts; the gateway may be slow.
+  if (response->source != it->query.uid || response->destination != server_ ||
+      std::ranges::find(it->transactions, response->transaction) ==
+          it->transactions.end()) {
+    return;
+  }
+  const bool answers = Answers(*response, it->query);
+  if (!answers && !it->poll) return;
+  it->sent_at = absl::InfiniteFuture();
+  it->transactions.clear();
+  it->ready = now;
+  if (answers) {
+    OnAnswer(queue, it, *response, now);
+  } else {
+    OnOtherQueued(queue, it, *response, now);
+  }
+}
+
+void RdmTransactions::OnAnswer(Queue& queue, Queue::iterator it,
+                               const rdm::Response& response, absl::Time now) {
+  Transaction& t = *it;
+  switch (response.type) {
+    case rdm::ResponseType::kNack:
+      Finish(queue, it, RdmResult::Outcome::kNack,
+             {response.data.begin(), response.data.end()});
+      return;
+
+    case rdm::ResponseType::kAckTimer:
+      t.give_up = std::min(t.give_up, now + kGiveUp);
+      t.ready = now + WaitOf(response);
+      // In the middle of an answer in parts: start it again.
+      t.poll = t.data.empty();
+      t.data.clear();
+      return;
+
+    case rdm::ResponseType::kAck:
+    case rdm::ResponseType::kAckOverflow:
+      t.data.insert(t.data.end(), response.data.begin(), response.data.end());
+      if (t.data.size() > kMaxAnswer) {
+        t.data.resize(kMaxAnswer);
+        Finish(queue, it, RdmResult::Outcome::kTruncated, std::move(t.data));
+      } else if (response.type == rdm::ResponseType::kAck) {
+        Finish(queue, it, RdmResult::Outcome::kAck, std::move(t.data));
+      } else if (response.set) {  // asking again would set again
+        Finish(queue, it, RdmResult::Outcome::kTruncated, std::move(t.data));
+      } else {
+        t.give_up = std::min(t.give_up, now + kGiveUp);
+      }
+      return;
+  }
+}
+
+// shortcut: what the device reports here besides the answer is dropped; send
+// it as feedback when the module polls QUEUED_MESSAGE in the background.
+void RdmTransactions::OnOtherQueued(Queue& queue, Queue::iterator it,
+                                    const rdm::Response& response,
+                                    absl::Time now) {
+  Transaction& t = *it;
+  const bool get = t.query.kind == RdmQuery::Kind::kGet;
+  if (response.type == rdm::ResponseType::kAckTimer) {
+    t.ready = now + WaitOf(response);
+  } else if (response.pid == rdm::kPidQueuedMessage &&
+             response.type == rdm::ResponseType::kNack) {
+    // It has no queue. A GET can be sent again; how a SET ended cannot be
+    // known.
+    t.poll = false;
+    if (!get) Finish(queue, it, RdmResult::Outcome::kBusy, {});
+  } else if (response.pid == rdm::kPidStatusMessages) {
+    // The queue is empty.
+    t.poll = !get;
+    if (!get) t.ready = now + kPollInterval;
+  }
+  // Else a message about something else: ask for the next one at once.
+}
+
+absl::Time RdmTransactions::Tick(absl::Time now) {
+  absl::Time next = absl::InfiniteFuture();
+  for (auto& [port, queue] : ports_) {
+    if (const auto it = FindInFlight(queue);
+        it != queue.end() && it->sent_at + kResponseTimeout <= now) {
+      if (it->transactions.size() < kTries) {
+        retries_.Add();
+        Send(port, *it, now);
+      } else {
+        Finish(queue, it, RdmResult::Outcome::kNoAnswer, {});
+      }
+    }
+    for (auto it = queue.begin(); it != queue.end();) {
+      const auto current = it++;
+      if (!InFlight(*current) && current->give_up <= now) {
+        Finish(queue, current, RdmResult::Outcome::kBusy, {});
+      }
+    }
+    if (const auto it = FindNext(queue, now); it != queue.end()) {
+      Send(port, *it, now);
+    }
+    for (const Transaction& t : queue) {
+      if (InFlight(t)) {
+        next = std::min(next, t.sent_at + kResponseTimeout);
+      } else if (t.ready > now) {
+        next = std::min({next, t.ready, t.give_up});
+      }
+    }
+  }
+  std::erase_if(ports_, [](const auto& entry) { return entry.second.empty(); });
+  return next;
+}
+
+}  // namespace wsc_server

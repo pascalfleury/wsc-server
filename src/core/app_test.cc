@@ -198,6 +198,19 @@ TEST_F(AppTest, OscMapIsCheckedWhenSaved) {
   EXPECT_EQ(pending[0]["path"], "/outputs/osc/map");
 }
 
+TEST_F(AppTest, RdmIsOffUntilConfigured) {
+  options_.cfg_flags["outputs"] = {{"rdm", {{"exclude", {3, 32767}}}}};
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  EXPECT_FALSE((*app)->settings().rdm_enabled);
+  EXPECT_THAT((*app)->settings().rdm_excluded, testing::ElementsAre(3, 32767));
+  config::ConfigStore& store = (*app)->store();
+  EXPECT_THAT(Codes(store.Patch("/outputs/rdm/exclude", {32768}).status()),
+              testing::ElementsAre("maximum"));
+  ASSERT_TRUE(store.Patch("/outputs/rdm/enabled", true).ok());
+  EXPECT_EQ(store.PendingRestart().size(), 1u);
+}
+
 TEST_F(AppTest, MidiSettingsAreCheckedWhenSaved) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();

@@ -146,7 +146,7 @@ Delivers the messages of the return-path translators (MIDI, OSC) to the sessions
 - WSC has no subscribe message. Feedback is sent as =STATE_ANSWER(query_id = 0, format = JSON)= (spec 1.1.0's replacement for =STATE_NOTIFY=).
 - =FeedbackRoutes= (=/feedback/routes=, CONFIG.org): the first entry whose source and WSC address match a message names the sessions that get it, by the IP address of their client. A message without an entry goes to every session.
 - A session gets what arrives after its first message; it is not told the values from before.
-- JSON: =source= (=midi= or =osc=); where it came from, =port= (the MIDI port's number) or =from= (the OSC sender's IP address); and what happened:
+- JSON: =source= (=midi=, =osc= or =rdm=); where it came from, =port= (the MIDI port's number) or =from= (the OSC sender's IP address); and what happened:
   | Message                             | Fields                                                                          |
   |-------------------------------------+---------------------------------------------------------------------------------|
   | a parameter                         | =address= (dot notation), =value=                                               |
@@ -154,10 +154,12 @@ Delivers the messages of the return-path translators (MIDI, OSC) to the sessions
   | MIDI without a WSC address          | =message= (=note=, =control_change=, =program_change=), =channel=, =number=, =value= (0-127) |
   | MSC without a WSC address           | =message= = =msc=, =device_id=, =format=, =command=, =cue=, =list=              |
   | OSC without a WSC address           | =path=, =value=                                                                 |
+  | an RDM device appeared or moved     | =id= (its UID), =value= (its entry in =DISCOVER=)                                |
+  | an RDM device is gone               | =id=, =value= = null                                                            |
   An OSC message with several arguments has an array as =value=, one without arguments has none. For example: ={"source": "midi", "port": 0, "address": "audio.track.3.level", "value": 0.5039}=.
 
 ** RDM transactions
-Not here: the RDM module owns its transaction state (see ADAPTERS.org, D-18). The FeedbackRouter only delivers its final answers to the originating session.
+Not here: the RDM module owns its transaction state (see ADAPTERS.org, D-18). Its answers go straight to the session that asked; the FeedbackRouter delivers the changes of its device table.
 
 * Open points
 - [X] Confirm the arbitration defaults (D-22): priority + HTP for lighting, server-side merge with one sACN CID per output.

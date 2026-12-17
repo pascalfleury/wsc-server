@@ -34,8 +34,8 @@ Json FeedbackRoutesSchema() {
         {"properties",
          {{"source",
            {{"type", "string"},
-            {"enum", {"midi", "osc"}},
-            {"description", "Only feedback from this input."}}},
+            {"enum", {"midi", "osc", "rdm"}},
+            {"description", "Only feedback from this source."}}},
           {"address",
            StringSchema("Only feedback for this WSC address in dot notation; "
                         "INDEX stands for any number.")},

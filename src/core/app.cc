@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <thread>
 #include <utility>
@@ -44,6 +45,9 @@
 #include "src/outputs/dmx512/dmx512_adapter.h"
 #include "src/outputs/midi/midi_adapter.h"
 #include "src/outputs/osc/osc_adapter.h"
+#include "src/outputs/rdm/rdm_adapter.h"
+#include "src/outputs/rdm/rdm_port.h"
+#include "src/outputs/rdm/rdm_query.h"
 #include "src/outputs/sacn/sacn_adapter.h"
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/outputs/udp_sender.h"
@@ -85,6 +89,15 @@ std::vector<Ipv4Endpoint> ArtNetBroadcasts() {
     LOG(WARNING) << "Art-Net broadcasts nothing: no interface can broadcast";
   }
   return broadcasts;
+}
+
+// What the sessions hear when a device comes, moves or goes: its entry in
+// DISCOVER as the value, null when it is gone.
+Feedback RdmFeedback(const RdmDevice& device, bool present) {
+  config::Json entry = RdmDeviceJson(device);
+  config::Json message = {{"source", "rdm"}, {"id", entry["id"]}};
+  message["value"] = present ? std::move(entry) : config::Json();
+  return {.message = std::move(message), .address = "", .event = false};
 }
 
 // Frees idle frames once a second (DATAPATH.org, idle eviction).
@@ -147,6 +160,9 @@ void App::Announce(uint16_t port) {
   announcement_.port = port;
   announcement_.api_port = api_->port();
   announcement_.address = settings_.bind_address;
+  announcement_.outputs = {"artnet", "dmx512", "midi", "osc"};
+  if (settings_.rdm_enabled) announcement_.outputs.emplace_back("rdm");
+  announcement_.outputs.emplace_back("sacn");
   if (announcer_ != nullptr) {
     announcer_->Update(announcement_);
     return;
@@ -199,7 +215,7 @@ absl::Status App::Run(std::stop_token stop) {
     announcement_ = {.name = std::move(name),
                      .id = server_id_.ToString(),
                      .version = absl::StrJoin(wsc::kVersion, "."),
-                     .outputs = {"artnet", "dmx512", "midi", "osc", "sacn"},
+                     .outputs = {},
                      .port = 0,
                      .api_port = 0,
                      .address = ""};
@@ -301,16 +317,50 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   RETURN_IF_ERROR(router.Register(artnet));
   // Art-Net output works without it, though strict mode then finds no
   // nodes; another program may hold the port.
+  // Made below, before the listener starts: it sends through the listener.
+  std::optional<RdmAdapter> rdm;
   absl::StatusOr<std::unique_ptr<ArtNetListener>> artnet_listener =
       ArtNetListener::Create(
           io.get_executor(),
           {.poll_to = artnet_broadcasts,
            .strict = settings_.artnet_strict,
-           .on_node = [&artnet](const artnet::Node& node) {
-             artnet.Post([node](ArtNetStreams& streams, absl::Time now) {
-               streams.OnPollReply(node, now);
-             });
-           }});
+           .always_poll = settings_.rdm_enabled,
+           .on_node =
+               [&artnet, &rdm](const artnet::Node& node) {
+                 artnet.Post([node](ArtNetStreams& streams, absl::Time now) {
+                   streams.OnPollReply(node, now);
+                 });
+                 if (rdm) rdm->OnNode(node);
+               },
+           .on_tod =
+               [&rdm](const std::array<uint8_t, 4>& from,
+                      const artnet::TodData& tod) {
+                 if (rdm) rdm->OnTodData(from, tod);
+               },
+           .on_rdm =
+               [&rdm](const std::array<uint8_t, 4>& from,
+                      const artnet::RdmPacket& packet) {
+                 if (rdm) rdm->OnRdm(from, packet);
+               }});
+  FeedbackRouter feedback(io.get_executor(), clock, settings_.feedback_routes,
+                          metrics_);
+  const bool listening = artnet_listener.ok();
+  DatagramSender& rdm_sender =
+      listening ? static_cast<DatagramSender&>(**artnet_listener) : **udp;
+  RdmAdapter& rdm_output = rdm.emplace(
+      io.get_executor(), clock,
+      RdmConfig{.enabled = settings_.rdm_enabled && listening,
+                .server = ServerRdmUid(server_id_),
+                .excluded = settings_.rdm_excluded,
+                .on_change =
+                    [&feedback](const RdmDevice& device, bool present) {
+                      feedback.Publish(RdmFeedback(device, present));
+                    }},
+      rdm_sender, metrics_);
+  RETURN_IF_ERROR(router.Register(rdm_output));
+  if (settings_.rdm_enabled && !listening) {
+    LOG(WARNING) << "no RDM: it needs the Art-Net port";
+  }
   if (artnet_listener.ok()) {
     (*artnet_listener)->Start();
     artnet_poller = artnet_listener->get();
@@ -337,8 +387,6 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   OscAdapter osc(io.get_executor(), clock, {.map = settings_.osc_map}, **udp,
                  metrics_);
   RETURN_IF_ERROR(router.Register(osc));
-  FeedbackRouter feedback(io.get_executor(), clock, settings_.feedback_routes,
-                          metrics_);
   MidiPorts midi_ports(
       settings_.midi_ports, settings_.midi_inputs,
       [this, &feedback](uint8_t port, std::span<const uint8_t> message) {
@@ -434,6 +482,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                                        .usb_dmx = usb_dmx,
                                        .midi = midi_ports,
                                        .artnet = artnet,
+                                       .rdm = rdm_output,
                                        .clock = clock,
                                        .artnet_broadcast = artnet_broadcasts});
   }

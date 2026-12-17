@@ -47,7 +47,7 @@ Art-Net (=src/outputs/artnet/=, codec =src/artnet/=):
 - =--artnet_sync=: an ArtSync to the directed broadcast addresses after each round that sent ArtDmx, so nodes in sync mode output all universes of the round together. Off by default: a node that once saw ArtSync holds its output until the next one, for up to 4 s.
 - The =ArtNetListener= owns UDP port 6454. While the Art-Net output has at least one stream, it sends an ArtPoll to the directed broadcast addresses every 2.5 s, as Art-Net 4 requires of every controller, and from port 6454, so that replies reach it; like QLC+, it does not poll while nothing uses Art-Net. It answers each ArtPoll with an ArtPollReply sent to the poller: style controller, no DMX ports, the address the poller reaches the server at. It hands each ArtPollReply to =ArtNetStreams=, which keeps the subscriptions (Port-Addresses of the node's input and output ports) per node and drops a node that has not answered for 5.5 s. In strict mode it gives a targeted ArtPoll no reply (the server has no ports in any range) and waits a random 0-1 s before each reply. When another program holds the port without sharing it, the server logs a warning and runs without the listener.
 - ArtDmx and ArtSync leave from the shared UDP sender's port, not from 6454.
-- Not yet: the node table in =DISCOVER= (phase 10b), ArtTimeCode, ArtRdm (RDM module).
+- Not yet: the node table in =DISCOVER= (phase 10b), ArtTimeCode.
 
 OSC (=src/outputs/osc/=, codec =src/osc/=):
 - Takes =CONTROL_CUE= and =CONTROL_PARAM= with a TD IPv4 address; port 0 means 8000, spec 05's default. =STREAM_CHANNELS= and =STREAM_TIMECODE= carry no WSC address to map and get =STATE_ERROR(VALIDATION_FAILED)=.
@@ -122,21 +122,28 @@ A transition bridge: lets existing sACN consoles drive the gateway until they sp
 
 ** RDM module (both directions)
 RDM is request/response and doesn't fit the stream/feedback split, so it is one module (=src/outputs/rdm/=) that owns all RDM mechanics (D-18):
-- receives =RDM_*= queries (=EXT=, CODEC.org) from the router;
-- per port: one request in flight, transaction numbers, retries, timeouts;
-- ACK_TIMER: waits the device's estimated time and polls again (=QUEUED_MESSAGE=) without involving the console;
-- ACK_OVERFLOW: repeats the GET and concatenates the parts;
+- off until configured (=/outputs/rdm/enabled=); then the Art-Net listener polls all the time, not only while Art-Net streams run;
+- receives =RDM_*= and =DISCOVER= queries (=EXT=, CODEC.org) from the router;
+- per port: one request in flight, up to 64 that wait, a transaction number per try, three tries of 1 s. A late answer to an earlier try counts;
+- ACK_TIMER: waits the device's estimated time, then fetches the answer with =QUEUED_MESSAGE=, without involving the console. The port serves other devices meanwhile; requests to one device stay in order. When the device queued nothing, a GET is sent again; a SET never is, since it could act twice;
+- ACK_OVERFLOW: repeats the GET and concatenates the parts. A device has 30 s from its first ACK_TIMER or ACK_OVERFLOW on;
 - discovery (ArtTodRequest/ArtTodData, USB widget discovery, RDMnet Broker client list) in the background, keeping a cached device table per port / Broker;
-- sends exactly one final =STATE_ANSWER= per query, plus device-table changes as feedback (=query_id = 0=), through the FeedbackRouter.
+- sends exactly one final =STATE_ANSWER= per query, plus device-table changes as feedback (=query_id = 0=) through the FeedbackRouter.
+
+Art-Net discovery: each output port of a node whose =ArtPollReply= says that it does RDM is asked for its table (=ArtTodRequest=) every 10 s; a table sent unasked counts as well. A device leaves the table when its port no longer lists it, or sent no table for 35 s. Requests go out from the listener's port 6454, where gateways answer; when another program holds that port, RDM is off and its queries get =CONFIG_ERROR=.
+
+The messages are read and written with ETC's library (D-44, =src/rdm/=). The server sends as UID =7ff0:xxxxxxxx=, derived from the server ID (F-46).
+
+Not yet: parameters decoded to JSON, requests to many devices at once, polling =QUEUED_MESSAGE= in the background for changes made at the device, and other messages found in a device's queue, which are dropped.
 
 *** Transports inside the module
 | Transport      | Implementation                                                                              | Device changes reach us by                                                     |
 |----------------+---------------------------------------------------------------------------------------------+--------------------------------------------------------------------------------|
 |                | <50>                                                                                        | <50>                                                                           |
-| Art-Net        | our code (ArtRdm, ArtTod*)                                                                  | polling =QUEUED_MESSAGE= (budget per port)                                     |
+| Art-Net        | our code (ArtRdm, ArtTod*)                                                                  | polling =QUEUED_MESSAGE= (budget per port), later                              |
 | USB/serial DMX | our code, per widget                                                                        | polling =QUEUED_MESSAGE=; RDM traffic lowers the DMX refresh rate on that line |
 | RDMnet         | ETCLabs/RDMnet C library (Apache-2.0, E1.33-2019, Win/macOS/Linux, EtcPal), Controller role | unsolicited RDM responses pushed by devices through the Broker, no polling     |
-- RDM can be switched off per port (some older fixtures misbehave on RDM traffic).
+- RDM can be switched off per port (=/outputs/rdm/exclude=; some older fixtures misbehave on RDM traffic).
 - The server does not run its own Broker or an RDMnet Gateway role for its DMX ports (not needed to talk to RDMnet devices; can be added later from the same library).
 
 * Downstream discovery
@@ -152,7 +159,7 @@ Each adapter that can find devices keeps its own device table, refreshed in the 
 | MIDI     | enumerate local ports (libremidi), send Identity Request SysEx (=F0 7E 7F 06 01 F7=), collect Identity Replies        | port names, manufacturer, family, model, version                           | network MIDI (RTP-MIDI =_apple-midi._udp=) appears as OS ports; MIDI-CI later |
 
 - Discovery traffic is sent only on interfaces/ports enabled for that protocol, and at a low, configurable rate (it shares the wire with show data).
-- JSON entries share a common envelope: ={"protocol": "artnet", "id": "<stable key>", "name": "...", "address": {...}, "details": {...}}=; =id= is what later changes refer to.
+- JSON entries share a common envelope: ={"protocol": "artnet", "id": "<stable key>", "name": "...", "address": {...}, "details": {...}}=; =id= is what later changes refer to. =name= and =details= are missing where nothing is known, as for RDM.
 - Not included: KiNET, AES70/OCA, NDI, Dante discovery (later, with their adapters).
 
 * Open points

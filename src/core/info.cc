@@ -168,6 +168,17 @@ Json ArtNetJson(const std::vector<ArtNetStreams::SeenNode>& nodes,
   return {{"devices", std::move(devices)}, {"broadcast", std::move(addresses)}};
 }
 
+Json RdmJson(const rdm::Uid& server, const std::vector<RdmDevice>& devices) {
+  Json list = Json::array();
+  for (const RdmDevice& device : devices) {
+    list.push_back({{"uid", rdm::ToString(device.uid)},
+                    {"ip", Dotted(device.port.ip)},
+                    {"port_address", device.port.port_address},
+                    {"last_seen", Timestamp(device.last_seen)}});
+  }
+  return {{"uid", rdm::ToString(server)}, {"devices", std::move(list)}};
+}
+
 void ServerStatus::Started(uint64_t generation, uint16_t ws_port,
                            uint16_t api_port, bool as_asked) {
   const absl::MutexLock lock(mutex_);
@@ -289,6 +300,23 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
                        return Json{{"outputs", MidiJson(midi.Outputs())},
                                    {"inputs", MidiJson(midi.Inputs())}};
                      }}));
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/rdm",
+       .schema = Object({{"uid", kString}, {"devices", kArray}}),
+       .get = [&rdm = sources.rdm, to_wall] {
+         // As for /artnet.
+         auto promise = std::make_shared<std::promise<Json>>();
+         std::future<Json> result = promise->get_future();
+         rdm.WithDevices([promise, to_wall,
+                          uid = rdm.uid()](std::vector<RdmDevice> devices) {
+           for (RdmDevice& device : devices) device.last_seen += to_wall;
+           promise->set_value(RdmJson(uid, devices));
+         });
+         if (result.wait_for(kStrandWait) != std::future_status::ready) {
+           return Json();
+         }
+         return result.get();
+       }}));
   return info.Register(
       {.path = "/artnet",
        .schema = Object({{"devices", kArray}, {"broadcast", kArray}}),

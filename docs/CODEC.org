@@ -66,15 +66,18 @@ WSC 1.1.0 defines only =STATE_QUERY= type =KEEPALIVE (0x00)=, with no way to dis
 |------------+----------+----------------------------------------------------------+-------------------------------|
 |            |          | <60>                                                     |                               |
 |       0x80 | =DISCOVER= | empty                                                    | none                          |
-|       0x81 | =RDM_GET=  | =<uid>/<pid>[/<sub_device>]=, hex, e.g. =6574:00000001/0060= | none                          |
+|       0x81 | =RDM_GET=  | =<uid>/<pid>[/<sub_device>]=, hex, e.g. =6574:00000001/0060= | raw parameter data, if the parameter takes any |
 |       0x82 | =RDM_SET=  | same                                                     | raw parameter data            |
 - =DISCOVER= is generic: the TD's =protocol= picks which device table (ARTNET, SACN, RDM, OSC, MIDI, ...), the TD iface/address optionally narrows it (one Art-Net subnet, one RDMnet Broker, one MIDI port). See ADAPTERS.org, Downstream discovery.
 - Codes start at 0x80 to stay clear of future upstream query types, which will presumably grow from 0x01.
 - Sent with =GW = 1=, =TR = 1=, TD =protocol = RDM= and iface UDP (Art-Net), USB or SERIAL, or TCP for RDMnet (=EXT=, outside spec 05's matrix). For RDMnet the TD address is the Broker (IPV4 / HOSTNAME), or NONE for the Broker found by DNS-SD in the default scope.
 - The RDM module does all RDM mechanics itself (retries, ACK_TIMER polling, ACK_OVERFLOW reassembly, timeouts, discovery); the console gets exactly one final =STATE_ANSWER(query_id = query id)= per query (D-18).
-- =DISCOVER= returns the cached device table as JSON immediately and triggers a background refresh; changes found by the refresh are pushed as feedback (=query_id = 0=). For RDM the table is a list of UIDs.
-- GET/SET return the complete (reassembled) parameter data as raw bytes. Final status: ACK -> =SUCCESS=, NACK -> =ERROR= (NACK reason code in data), no response after retries -> =NOT_FOUND=, port busy / queue full -> =BUSY=.
-- Size: RDM parameter data is at most 231 bytes per message; reassembled overflow responses and device lists stay far below the 65 527-byte =data= limit. If a list is truncated anyway, status =PARTIAL=.
+- Parameter data is raw bytes in both directions, as E1.20 lays it out; the server does not interpret it. Some GETs need data too (=SENSOR_VALUE=, =PARAMETER_DESCRIPTION=).
+- The module reads queries in one function (=ParseRdmQuery=) and writes answers in one (=FormatAnswer=, =src/outputs/rdm/rdm_query.h=). An option that WSC adds to the Transport Descriptor, such as JSON instead of raw data, is added there; the transactions below do not know it.
+- For RDM over Art-Net the TD address is the gateway (IPV4, its port is not used) or NONE for whichever gateway has the device. Other address types, UIDs that stand for many devices, parameter 0 and =QUEUED_MESSAGE= (the server polls it itself) are refused with =STATE_ERROR(VALIDATION_FAILED)=; so is everything else that the module cannot read.
+- =DISCOVER= returns the cached device table as JSON at once. The server keeps the table fresh in the background; changes are pushed as feedback (=query_id = 0=, DATAPATH.org). An RDM entry is ={"protocol": "rdm", "id": "6574:00000001", "address": {"ip": "10.0.0.5", "port_address": 3}}=, one for each port that has the device. Protocols without a table answer =NOT_SUPPORTED=.
+- GET/SET return the complete (reassembled) parameter data as raw bytes. Final status: ACK -> =SUCCESS=, NACK -> =ERROR= (NACK reason code in data), unknown device or no response after retries -> =NOT_FOUND=, port queue full or a device that does not finish within 30 s -> =BUSY=.
+- Size: RDM parameter data is at most 231 bytes per message; reassembled responses are cut at 60 000 bytes and device lists at the 65 527-byte =data= limit, with status =PARTIAL=.
 
 ** Open points
 - [ ] Spec and SDK issues to raise upstream (index ambiguity, wrong length bytes in two examples, =TS= format, RDM/discovery query types, =TARGET= param, version bytes, SDK bugs): see [[file:WSC_UPSTREAM.org][WSC_UPSTREAM.org]].
@@ -111,7 +114,7 @@ Both share the =/ws= endpoint: a WebSocket that sends JSON text is a signalling 
 libdatachannel's C++ API throws; we use its C API (=rtc.h=). =WsServer= keeps one map of all libdatachannel objects (WebSockets, peer connections, data channels; their ids are unique across kinds). Callbacks never delete their own object: they mark it closing and post a reap to the executor, because a delete from inside a callback does not wait for that object's other callbacks; the reap, or the destructor, deletes it and so waits. =WsServer::ShutdownLibrary()= (=rtcCleanup=) stops libdatachannel's threads before the process exits.
 
 ** Lifecycle
-- On close: notify the RDM module to drop answers still owed to this session; release all frames.
+- On close: the session's source leaves every adapter, and the RDM module drops its pending requests (F-45); release all frames.
 - A session owns a return-path =RateShaper= toward its peer.
 
 ** Virtual session

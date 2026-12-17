@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -335,7 +336,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
     return subtree != nullptr ? *subtree : Json::object();
   };
   const Settings defaults;
-  const std::array<config::ConfigNode, 11> nodes = {{
+  const std::array<config::ConfigNode, 12> nodes = {{
       {.path = "/server",
        .schema = Object(
            {{"name",
@@ -463,6 +464,25 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
              return errors;
            },
        .apply = nullptr},
+      {.path = "/outputs/rdm",
+       .schema = Object(
+           {{"enabled",
+             Restart({{"type", "boolean"},
+                      {"description",
+                       "Find RDM devices through Art-Net gateways and let "
+                       "consoles read and set their parameters."}})},
+            {"exclude",
+             Restart({{"type", "array"},
+                      {"items",
+                       {{"type", "integer"},
+                        {"minimum", kPortAddresses.first},
+                        {"maximum", kPortAddresses.last}}},
+                      {"description",
+                       "Art-Net Port-Addresses (0-32767) without RDM, for "
+                       "lines whose devices misbehave when they get it."}})}}),
+       .defaults = {{"enabled", false}, {"exclude", Json::array()}},
+       .check = nullptr,
+       .apply = nullptr},
       {.path = "/inputs/midi",
        .schema = Object(
            {{"ports",
@@ -530,6 +550,9 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .artnet_loss_action = ToLossAction(artnet["loss_action"]),
       .artnet_sync = artnet["sync"].get<bool>(),
       .artnet_strict = artnet["strict"].get<bool>(),
+      .rdm_enabled = cfg["outputs"]["rdm"]["enabled"].get<bool>(),
+      .rdm_excluded =
+          cfg["outputs"]["rdm"]["exclude"].get<std::set<uint16_t>>(),
       .sacn_input = {},
       .sacn_input_interface = {},
       .usb_dmx = {},

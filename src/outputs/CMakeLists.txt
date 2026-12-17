@@ -9,11 +9,14 @@ add_library(wsc_outputs
   midi/midi_streams.cc midi/midi_streams.h
   osc/osc_adapter.h osc/osc_map.cc osc/osc_map.h
   osc/osc_streams.cc osc/osc_streams.h
+  rdm/rdm_adapter.cc rdm/rdm_adapter.h rdm/rdm_devices.cc rdm/rdm_devices.h
+  rdm/rdm_port.h rdm/rdm_query.cc rdm/rdm_query.h
+  rdm/rdm_transactions.cc rdm/rdm_transactions.h
   sacn/sacn_adapter.h
   sacn/sacn_streams.cc sacn/sacn_streams.h)
 wsc_target_defaults(wsc_outputs)
 target_link_libraries(wsc_outputs PUBLIC
-  wsc_artnet wsc_asio wsc_codec wsc_core wsc_e131 wsc_osc wsc_routing wsc_session_api wsc_shaping
+  wsc_artnet wsc_asio wsc_codec wsc_config wsc_core wsc_e131 wsc_osc wsc_rdm wsc_routing wsc_session_api wsc_shaping
   wsc_usb_dmx_api
   wsc_metrics wsc_midi absl::any_invocable absl::btree absl::flat_hash_map absl::inlined_vector absl::random_random
   absl::strings
@@ -22,7 +25,8 @@ target_link_libraries(wsc_outputs PUBLIC
 
 foreach(test address_pattern_test artnet/artnet_streams_test
     dmx512/dmx512_adapter_test midi/midi_map_test midi/midi_streams_test
-    osc/osc_map_test osc/osc_streams_test sacn/sacn_streams_test
+    osc/osc_map_test osc/osc_streams_test
+    rdm/rdm_devices_test rdm/rdm_query_test rdm/rdm_transactions_test sacn/sacn_streams_test
     sacn/sacn_adapter_test target_map_test)
   cmake_path(GET test FILENAME name)
   add_executable(${name} ${test}.cc)

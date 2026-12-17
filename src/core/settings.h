@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,9 @@ struct Settings {
   LossAction artnet_loss_action = LossAction::kHold;
   bool artnet_sync = false;
   bool artnet_strict = false;
+  // RDM through Art-Net gateways, and the Port-Addresses it leaves alone.
+  bool rdm_enabled = false;
+  std::set<uint16_t> rdm_excluded;
   // E1.31 input (F-30..F-33); none: no sACN input socket.
   std::vector<SacnInputRoute> sacn_input;
   std::array<uint8_t, 4> sacn_input_interface{};  // 0.0.0.0: OS default

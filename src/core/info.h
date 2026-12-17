@@ -22,6 +22,9 @@
 #include "src/midi_ports/midi_ports.h"
 #include "src/outputs/artnet/artnet_adapter.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/outputs/rdm/rdm_adapter.h"
+#include "src/outputs/rdm/rdm_port.h"
+#include "src/rdm/rdm.h"
 #include "src/shaping/universe_stream.h"
 #include "src/usb_dmx/api/device_table.h"
 #include "src/usb_dmx/api/dmx_ports.h"
@@ -67,17 +70,18 @@ struct GenerationInfo {
   const usb_dmx::DmxPortDirectory& usb_dmx;
   const MidiPorts& midi;
   ArtNetAdapter& artnet;
+  RdmAdapter& rdm;
   const Clock& clock;  // monotonic: times are shown as wall clock time
   std::vector<Ipv4Endpoint> artnet_broadcast;
 };
 
 // The paths of the nodes RegisterGenerationInfo adds.
-inline constexpr std::array<std::string_view, 4> kGenerationInfoPaths = {
-    "/sessions", "/usb_dmx", "/midi", "/artnet"};
+inline constexpr std::array<std::string_view, 5> kGenerationInfoPaths = {
+    "/sessions", "/usb_dmx", "/midi", "/artnet", "/rdm"};
 
 // Registers a generation's nodes; unregister them (kGenerationInfoPaths)
-// before its components go. /artnet waits up to a second for the Art-Net
-// output's strand and is null when it does not answer.
+// before its components go. /artnet and /rdm wait up to a second for their
+// output's strand and are null when it does not answer.
 absl::Status RegisterGenerationInfo(config::LiveTree& info,
                                     GenerationInfo sources);
 
@@ -89,6 +93,8 @@ config::Json SessionsJson(const std::vector<WsServer::SessionInfo>& sessions);
 config::Json UsbDmxJson(const usb_dmx::DeviceTable& table);
 config::Json ArtNetJson(const std::vector<ArtNetStreams::SeenNode>& nodes,
                         const std::vector<Ipv4Endpoint>& broadcast);
+config::Json RdmJson(const rdm::Uid& server,
+                     const std::vector<RdmDevice>& devices);
 
 // Runs its argument on an output's strand with the output's streams.
 using WithStreams =
