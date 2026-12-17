@@ -1,6 +1,6 @@
-// libFuzzer target for rdm::DecodeResponse, which parses what RDM devices
-// send. The checksum is put right first: it would stop nearly every input.
-// Property: no crash, and the data lies inside the message.
+// libFuzzer target for rdm::DecodeResponse and DecodeBranchAnswer, which parse
+// what RDM devices send. The checksum is put right first: it would stop nearly
+// every input. Property: no crash, and the data lies inside the message.
 
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +12,7 @@
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   std::vector<uint8_t> message(data, data + size);
+  (void)wsc_server::rdm::DecodeBranchAnswer(message);
   if (size >= 2) {
     unsigned sum = 0xCC;
     for (size_t i = 0; i + 2 < size; ++i) sum += message[i];

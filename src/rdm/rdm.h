@@ -37,6 +37,11 @@ Uid UidFromBytes(const std::array<uint8_t, 6>& bytes);
 std::string ToString(const Uid& uid);
 std::optional<Uid> ParseUid(std::string_view text);
 
+// The 48 bits of the UID, for the order and the ranges of a search.
+inline uint64_t ToNumber(const Uid& uid) {
+  return uint64_t{uid.manufacturer} << 32 | uid.device;
+}
+
 // Whether the UID stands for many devices, not one.
 inline bool IsBroadcast(const Uid& uid) { return uid.device == 0xFFFFFFFF; }
 
@@ -76,6 +81,24 @@ absl::StatusOr<std::vector<uint8_t>> Encode(const Request& request);
 // Fails with InvalidArgument on anything but a well-formed answer to a GET
 // or SET. kAckTimer and kNack always have their two bytes of data.
 absl::StatusOr<Response> DecodeResponse(std::span<const uint8_t> message);
+
+// The messages of a search for devices (E1.20, section 7); discovery.h runs
+// it. DISC_UNIQUE_BRANCH: every device from `lower` to `upper` that is not
+// muted answers, all at once.
+std::vector<uint8_t> EncodeBranch(const Uid& source, const Uid& lower,
+                                  const Uid& upper, uint8_t transaction);
+// DISC_MUTE: the device stays silent in the search from now on.
+std::vector<uint8_t> EncodeMute(const Uid& source, const Uid& device,
+                                uint8_t transaction);
+// DISC_UN_MUTE to all devices; none answers.
+std::vector<uint8_t> EncodeUnmuteAll(const Uid& source, uint8_t transaction);
+
+// The device that answered a DISC_UNIQUE_BRANCH, from all the bytes on the
+// line; nullopt when several answers collided, or on noise.
+std::optional<Uid> DecodeBranchAnswer(std::span<const uint8_t> bytes);
+// Whether `message` is the answer of `device` to a DISC_MUTE of `source`.
+bool IsMuteAnswer(std::span<const uint8_t> message, const Uid& source,
+                  const Uid& device);
 
 }  // namespace wsc_server::rdm
 
