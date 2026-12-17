@@ -3,12 +3,14 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 
 #include "libwsc/address.h"
 #include "libwsc/types.h"
+#include "src/outputs/address_pattern.h"
 
 // What the target maps of the outputs (D-24) have in common.
 namespace wsc_server {
@@ -29,6 +31,17 @@ bool IsMachine(const wsc::Segments& address);
 // {index} without an index.
 void FillTemplate(std::string_view text, std::span<const uint16_t>& indices,
                   std::string_view action, std::string& out);
+
+// What FillTemplate() put into a template.
+struct TemplateFields {
+  AddressPattern::Indices indices;
+  std::optional<wsc::CueAction> action;
+};
+
+// The fields of `filled`, which the template `text` became; nullopt when it
+// did not come from it.
+std::optional<TemplateFields> MatchTemplate(std::string_view text,
+                                            std::string_view filled);
 
 }  // namespace wsc_server
 

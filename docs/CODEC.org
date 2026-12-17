@@ -97,7 +97,7 @@ The sessions speak the protocol; what a packet does is the application's busines
 - =ReceivedPacket=: the decoded packet, the Frame its views point into, and a =weak_ptr<ReplySink>=.
 - =FeedbackSink=: where the application sends unsolicited feedback (=STATE_ANSWER= with =query_id = 0=) to one session, and asks whether its client keeps up. The handler gets it in =OnStart()=.
 - =ReplySink=: where the application reports later what became of an accepted packet; the session answers =STATE_ERROR=, or =STATE_ANSWER= when =ACK= is set.
-In this server, =FramePool= (=src/memory/=) is the frame source, and =RoutedSession= (=src/routing/=) is the handler: it takes a =SourceId= from the Router, routes each packet under it, and removes the source when the session ends (F-28).
+In this server, =FramePool= (=src/memory/=) is the frame source, and =RoutedSession= (=src/routing/=), inside a =FeedbackSession= (=src/feedback/=) that connects the session to the feedback, is the handler: it takes a =SourceId= from the Router, routes each packet under it, and removes the source when the session ends (F-28).
 
 ** Transports
 Both share the =/ws= endpoint: a WebSocket that sends JSON text is a signalling channel, one that sends binary frames is a plain WebSocket WSC session.

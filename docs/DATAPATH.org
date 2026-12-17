@@ -137,12 +137,24 @@ struct ChannelRange {
 
 * Feedback (=src/feedback/=)
 ** FeedbackRouter
-Receives WSC frames from return-path translators (MIDI/OSC/RDM) and delivers them to sessions through each session's return shaper.
+Delivers the messages of the return-path translators (MIDI, OSC) to the sessions. Each session has its own return shaper:
+- Parameters are streams of their latest value, at most every 10 ms, one per message that differs in more than its =value=.
+- Events (cues, notes, program changes, OSC messages without arguments) go out in order and are never merged; up to 1024 wait.
+- A session takes feedback while less than 16 KiB wait for its client (=FeedbackSink::ReadyForFeedback=). Otherwise values and events wait and the router asks again every 20 ms. So a slow client falls behind in steps, not in time, and ends with the last value.
 
 ** Delivery of unsolicited feedback
 - WSC has no subscribe message. Feedback is sent as =STATE_ANSWER(query_id = 0, format = JSON)= (spec 1.1.0's replacement for =STATE_NOTIFY=).
-- =FeedbackRoutes= (from config): feedback source (adapter + optional address filter) -> sessions. Default: all connected sessions.
-- JSON shape (proposal): ={"source": "midi", "port": "...", "address": "audio.track.3.level", "value": 0.42}=; address uses WSC dot notation when a mapping exists, raw message otherwise.
+- =FeedbackRoutes= (=/feedback/routes=, CONFIG.org): the first entry whose source and WSC address match a message names the sessions that get it, by the IP address of their client. A message without an entry goes to every session.
+- A session gets what arrives after its first message; it is not told the values from before.
+- JSON: =source= (=midi= or =osc=); where it came from, =port= (the MIDI port's number) or =from= (the OSC sender's IP address); and what happened:
+  | Message                             | Fields                                                                          |
+  |-------------------------------------+---------------------------------------------------------------------------------|
+  | a parameter                         | =address= (dot notation), =value=                                               |
+  | a cue                               | =address=, =action= (=start=, ...; missing when the message does not tell), =list= (MSC, when sent) |
+  | MIDI without a WSC address          | =message= (=note=, =control_change=, =program_change=), =channel=, =number=, =value= (0-127) |
+  | MSC without a WSC address           | =message= = =msc=, =device_id=, =format=, =command=, =cue=, =list=              |
+  | OSC without a WSC address           | =path=, =value=                                                                 |
+  An OSC message with several arguments has an array as =value=, one without arguments has none. For example: ={"source": "midi", "port": 0, "address": "audio.track.3.level", "value": 0.5039}=.
 
 ** RDM transactions
 Not here: the RDM module owns its transaction state (see ADAPTERS.org, D-18). The FeedbackRouter only delivers its final answers to the originating session.
@@ -150,5 +162,4 @@ Not here: the RDM module owns its transaction state (see ADAPTERS.org, D-18). Th
 * Open points
 - [X] Confirm the arbitration defaults (D-22): priority + HTP for lighting, server-side merge with one sACN CID per output.
 - [ ] Confirm the frame pool defaults (=max_slot_waste= 1 KiB, =slot_idle_timeout= 10 s), choose =max_pool_bytes=, and expose all three in config.
-- [ ] Feedback JSON schema details.
-- [ ] How sessions are selected in =FeedbackRoutes= (session id is ephemeral; by peer address? by client-provided name?). The same stable client identity names per-session sACN CIDs (D-28).
+- [ ] =FeedbackRoutes= select sessions by IP address, so two clients on one computer cannot be told apart. A stable client identity would solve it, and could name per-session sACN CIDs (D-28).

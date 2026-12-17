@@ -70,5 +70,20 @@ TEST(AddressPatternTest, RejectsPatternsThatNoAddressMatches) {
   }
 }
 
+TEST(AddressPatternTest, MatchesAndFillsDotNotation) {
+  const AddressPattern pattern =
+      AddressPattern::Parse("lighting.group.INDEX.cue.INDEX").value();
+  const AddressPattern::Indices indices =
+      pattern.MatchText("lighting.group.3.cue.65535")
+          .value_or(AddressPattern::Indices{});
+  EXPECT_THAT(indices, testing::ElementsAre(3, 65535));
+  EXPECT_EQ(pattern.Fill(indices), "lighting.group.3.cue.65535");
+  EXPECT_FALSE(pattern.MatchText("lighting.group.3.cue.65536"));
+  EXPECT_FALSE(pattern.MatchText("lighting.group.3.cue.x"));
+  EXPECT_FALSE(pattern.MatchText("lighting.group.3.cue."));
+  EXPECT_FALSE(pattern.MatchText("lighting.group.3.cue"));
+  EXPECT_FALSE(pattern.MatchText("audio.group.3.cue.1"));
+}
+
 }  // namespace
 }  // namespace wsc_server

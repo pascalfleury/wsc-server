@@ -2,6 +2,7 @@
 #define WSC_SERVER_SRC_SHAPING_PARAM_STREAMS_H_
 
 #include <algorithm>
+#include <cstddef>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -62,6 +63,11 @@ class ParamStreams {
     }
     stream.slot.Update(std::move(value));
     return absl::OkStatus();
+  }
+
+  [[nodiscard]] size_t size() const { return streams_.size(); }
+  [[nodiscard]] bool contains(const auto& key) const {
+    return streams_.contains(key);
   }
 
   // The source is lost: the parameters it owns apply their loss action.
