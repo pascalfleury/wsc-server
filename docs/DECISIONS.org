@@ -295,6 +295,6 @@ ETCLabs/RDM (Apache-2.0, C) reads and writes RDM messages and has the standard's
 * D-45 RDMnet with ETC's library, its Broker found by our own browser
 :PROPERTIES:
 :DATE: 2026-12-17
-:STATUS: proposed
+:STATUS: confirmed
 :END:
-ETCLabs/RDMnet does E1.33 for the server: the connection to the Broker, its messages and their reassembly (D-19). =src/rdmnet/= is the only code that sees it. Its own DNS-SD needs Avahi's client library on Linux and Bonjour on Windows, while the server already has an =MdnsBrowser= on every platform; so our port builds it without discovery, and the server gives it the Broker's address. It also builds EtcPal without libuuid, since the server brings its own IDs. The port has ETC's Broker as a library of its own, for the tests only: they run the RDM module against it and one of ETC's gateways.
+ETCLabs/RDMnet does E1.33 for the server: the connection to the Broker, its messages and their reassembly (D-19). =src/rdmnet/= is the only code that sees it. Its own DNS-SD needs Avahi's client library on Linux and Bonjour on Windows, while the server already has an =MdnsBrowser= on every platform; so our port builds it without discovery, and the server gives it the Broker's address. It also builds EtcPal without libuuid, since the server brings its own IDs. The port has ETC's Broker as a library of its own, for the tests only: they run the RDM module against it and one of ETC's gateways. Confirmed by the user on 2026-12-17.
