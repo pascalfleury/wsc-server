@@ -29,7 +29,7 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
 * Language standard
 - The build sets C++23 (=CMAKE_CXX_STANDARD 23=, extensions off). Minimum toolchains: GCC 13 and Clang 18 (with libstdc++ 13) build and pass all checks on Linux; MSVC and Apple Clang minimums are taken from the first green CI run.
 - A C++20/23 feature may be used once it compiles on all three CI toolchains (GCC/libstdc++, MSVC, Apple Clang/libc++). Apple's libc++ is usually the one that lags. Until then, use the Abseil equivalent.
-- No exceptions, no RTTI (=-fno-exceptions -fno-rtti= and MSVC equivalents; only the libremidi wrapper builds with exceptions, D-43); errors are =absl::Status= / =absl::StatusOr<T>=, always checked.
+- No exceptions, no RTTI (=-fno-exceptions -fno-rtti= and MSVC equivalents; only the libremidi wrapper builds with both, D-43; exceptions without RTTI would break every =catch (const std::exception&)= in the program on arm64 macOS); errors are =absl::Status= / =absl::StatusOr<T>=, always checked.
 
 ** Preferred constructs
 | Instead of                                                                    | Use                                                                                                                             |

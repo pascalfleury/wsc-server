@@ -17,7 +17,10 @@ if(NOT WSC_HAS_STOP_TOKEN)
 endif()
 
 # Applies language, warning and instrumentation settings to a project target.
-# With EXCEPTIONS, for a library that needs them (D-43), they stay on.
+# With EXCEPTIONS, for a library that needs them (D-43), they stay on, and RTTI
+# with them: a catch built without RTTI adds its own type info of
+# std::exception to the program, and on arm64 macOS no library in it can then
+# catch by that class.
 function(wsc_target_defaults target)
   cmake_parse_arguments(PARSE_ARGV 1 arg "EXCEPTIONS" "" "")
   target_include_directories(${target} PUBLIC ${PROJECT_SOURCE_DIR})
@@ -26,14 +29,17 @@ function(wsc_target_defaults target)
     # /external; C4189 fires on the COUNTER of Abseil's LOG_EVERY_N macros.
     # GCC and Clang still flag our unused variables. /utf-8: sources and
     # string literals are UTF-8, as with GCC and Clang (not code page 1252).
-    target_compile_options(${target} PRIVATE /W4 /WX /permissive- /GR-
-      /utf-8 /wd4702 /wd4189 $<IF:$<BOOL:${arg_EXCEPTIONS}>,/EHsc,/EHs-c->)
+    target_compile_options(${target} PRIVATE /W4 /WX /permissive-
+      /utf-8 /wd4702 /wd4189
+      $<IF:$<BOOL:${arg_EXCEPTIONS}>,/EHsc,/EHs-c->
+      $<IF:$<BOOL:${arg_EXCEPTIONS}>,/GR,/GR->)
     target_compile_definitions(${target} PRIVATE
       $<$<NOT:$<BOOL:${arg_EXCEPTIONS}>>:_HAS_EXCEPTIONS=0> NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
   else()
     target_compile_options(${target} PRIVATE
-      -Wall -Wextra -Wpedantic -Werror -fno-rtti
-      $<$<NOT:$<BOOL:${arg_EXCEPTIONS}>>:-fno-exceptions>)
+      -Wall -Wextra -Wpedantic -Werror
+      $<$<NOT:$<BOOL:${arg_EXCEPTIONS}>>:-fno-exceptions>
+      $<$<NOT:$<BOOL:${arg_EXCEPTIONS}>>:-fno-rtti>)
     # Conversions that may lose data, which MSVC's /W4 flags too.
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
       target_compile_options(${target} PRIVATE
