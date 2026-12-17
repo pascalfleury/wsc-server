@@ -20,6 +20,11 @@ class Reader {
   // Next byte without consuming it; 0 at the end (callers check remaining()).
   [[nodiscard]] uint8_t Peek() const { return bytes_.empty() ? 0 : bytes_[0]; }
 
+  // What remains, as text, without consuming it.
+  [[nodiscard]] std::string_view PeekText() const {
+    return {reinterpret_cast<const char*>(bytes_.data()), bytes_.size()};
+  }
+
   uint8_t U8() { return static_cast<uint8_t>(Uint(1)); }
   uint16_t U16() { return static_cast<uint16_t>(Uint(2)); }
   uint32_t U32() { return static_cast<uint32_t>(Uint(4)); }

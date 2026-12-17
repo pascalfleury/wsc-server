@@ -1,8 +1,12 @@
 #include "src/midi/midi.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
@@ -15,10 +19,62 @@ constexpr uint8_t kSysExEnd = 0xF7;
 constexpr uint8_t kRealTime = 0x7F;  // universal real-time SysEx
 constexpr uint8_t kQuarterFrame = 0xF1;
 constexpr size_t kMaxCueNumber = 32;
+constexpr uint8_t kMsc = 0x02;  // sub-ID 1
+constexpr uint8_t kTimedGo = 0x04;
 
 uint8_t HoursAndRate(const Timecode& time) {
   return static_cast<uint8_t>((static_cast<uint8_t>(time.rate) << 5) |
                               time.hours);
+}
+
+std::optional<MscCommand> CommandOf(uint8_t byte) {
+  switch (const auto command = static_cast<MscCommand>(byte)) {
+    case MscCommand::kGo:
+    case MscCommand::kStop:
+    case MscCommand::kResume:
+    case MscCommand::kLoad:
+    case MscCommand::kGoOff:
+      return command;
+  }
+  if (byte == kTimedGo) return MscCommand::kGo;
+  return std::nullopt;
+}
+
+// Takes the text up to the next 0 byte, or all of it.
+std::string TakeText(std::span<const uint8_t>& bytes) {
+  const auto end = std::ranges::find(bytes, 0);
+  std::string text(bytes.begin(), end);
+  const size_t used = text.size() + (end != bytes.end() ? 1 : 0);
+  bytes = bytes.subspan(used);
+  return text;
+}
+
+bool IsCueNumber(std::string_view text) {
+  return text.empty() || CheckCueNumber(text).ok();
+}
+
+std::optional<Event> DecodeShowControl(std::span<const uint8_t> message) {
+  // F0 7F <device> 02 <format> <command> ... F7
+  if (message.size() < 7 || message[1] != kRealTime || message[3] != kMsc ||
+      message.back() != kSysExEnd) {
+    return std::nullopt;
+  }
+  const std::optional<MscCommand> command = CommandOf(message[5]);
+  if (!command) return std::nullopt;
+  std::span<const uint8_t> data = message.subspan(6, message.size() - 7);
+  if (message[5] == kTimedGo) {
+    constexpr size_t kTimeSize = 5;
+    if (data.size() < kTimeSize) return std::nullopt;
+    data = data.subspan(kTimeSize);
+  }
+  ShowControlEvent event{.device_id = message[2],
+                         .format = static_cast<MscFormat>(message[4]),
+                         .command = *command,
+                         .cue = TakeText(data),
+                         .list = {}};
+  event.list = TakeText(data);
+  if (!IsCueNumber(event.cue) || !IsCueNumber(event.list)) return std::nullopt;
+  return event;
 }
 
 }  // namespace
@@ -45,7 +101,7 @@ Bytes ShowControl(uint8_t device_id, MscFormat format, MscCommand command,
   Bytes out = {kSysExStart,
                kRealTime,
                device_id,
-               0x02,  // sub-ID 1: MSC
+               kMsc,
                static_cast<uint8_t>(format),
                static_cast<uint8_t>(command)};
   out.insert(out.end(), cue.begin(), cue.end());
@@ -87,6 +143,40 @@ Bytes QuarterFrame(const Timecode& time, int piece) {
   const uint8_t field = fields[static_cast<size_t>(piece / 2)];
   const int nibble = piece % 2 == 0 ? field & 0x0F : field >> 4;
   return {kQuarterFrame, static_cast<uint8_t>((piece << 4) | nibble)};
+}
+
+std::optional<Event> Decode(std::span<const uint8_t> message) {
+  if (message.empty()) return std::nullopt;
+  if (message[0] == kSysExStart) return DecodeShowControl(message);
+  constexpr uint8_t kNoteOff = 0x80;
+  const auto status = static_cast<uint8_t>(message[0] & 0xF0);
+  const auto channel = static_cast<uint8_t>((message[0] & 0x0F) + 1);
+  const auto is_data = [](uint8_t byte) { return byte < 0x80; };
+  if (!std::ranges::all_of(message.subspan(1), is_data)) return std::nullopt;
+  if (message.size() == 2 &&
+      status == static_cast<uint8_t>(Kind::kProgramChange)) {
+    return ChannelEvent{.kind = Kind::kProgramChange,
+                        .channel = channel,
+                        .number = message[1],
+                        .value = 0};
+  }
+  if (message.size() != 3) return std::nullopt;
+  ChannelEvent event{.kind = Kind::kNote,
+                     .channel = channel,
+                     .number = message[1],
+                     .value = message[2]};
+  switch (status) {
+    case static_cast<uint8_t>(Kind::kNote):
+      return event;
+    case kNoteOff:
+      event.value = 0;  // it was the release velocity
+      return event;
+    case static_cast<uint8_t>(Kind::kControlChange):
+      event.kind = Kind::kControlChange;
+      return event;
+    default:
+      return std::nullopt;
+  }
 }
 
 }  // namespace wsc_server::midi

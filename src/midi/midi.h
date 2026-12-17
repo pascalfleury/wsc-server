@@ -4,13 +4,17 @@
 #include <array>
 #include <compare>
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "absl/status/status.h"
 
-// Encodes the MIDI 1.0 messages that the MIDI output sends: channel
-// messages, MIDI Show Control (MSC) and MIDI Time Code (MTC).
+// The MIDI 1.0 messages that the server sends and receives: channel messages,
+// MIDI Show Control (MSC) and, sent only, MIDI Time Code (MTC).
 namespace wsc_server::midi {
 
 using Bytes = std::vector<uint8_t>;
@@ -83,6 +87,33 @@ Bytes FullFrame(const Timecode& time);
 // One eighth (`piece` 0-7) of the time. A receiver that runs gets four per
 // frame.
 Bytes QuarterFrame(const Timecode& time, int piece);
+
+// A received channel message; a note off is a note with the value 0.
+struct ChannelEvent {
+  Kind kind;
+  uint8_t channel;  // 1-16
+  uint8_t number;   // note, controller or program
+  uint8_t value;    // a program change has none: 0
+
+  friend bool operator==(const ChannelEvent&, const ChannelEvent&) = default;
+};
+
+// A received MSC message. A timed GO counts as a GO.
+struct ShowControlEvent {
+  uint8_t device_id;
+  MscFormat format;  // any value: devices use more than the general ones
+  MscCommand command;
+  std::string cue;  // both may be empty: the next cue, the open list
+  std::string list;
+
+  friend bool operator==(const ShowControlEvent&,
+                         const ShowControlEvent&) = default;
+};
+
+using Event = std::variant<ChannelEvent, ShowControlEvent>;
+
+// Reads one complete message; nullopt for one that is neither.
+std::optional<Event> Decode(std::span<const uint8_t> message);
 
 }  // namespace wsc_server::midi
 

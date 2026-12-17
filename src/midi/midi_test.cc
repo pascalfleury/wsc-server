@@ -1,7 +1,9 @@
 #include "src/midi/midi.h"
 
 #include <array>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -56,6 +58,63 @@ TEST(MidiTest, EncodesTimecode) {
                 ElementsAre(0xF1, kExpected[piece]));
   }
   EXPECT_EQ(FrameNumber(kTime), ((21 * 60 + 58) * 60 + 37) * 25 + 20);
+}
+
+TEST(MidiDecodeTest, ReadsWhatTheEncoderWrites) {
+  for (const Kind kind : {Kind::kNote, Kind::kControlChange}) {
+    EXPECT_EQ(Decode(ChannelMessage(kind, 16, 60, 100)),
+              Event(ChannelEvent{
+                  .kind = kind, .channel = 16, .number = 60, .value = 100}));
+  }
+  EXPECT_EQ(Decode(ChannelMessage(Kind::kProgramChange, 1, 5, 0)),
+            Event(ChannelEvent{.kind = Kind::kProgramChange,
+                               .channel = 1,
+                               .number = 5,
+                               .value = 0}));
+  EXPECT_EQ(
+      Decode(ShowControl(3, MscFormat::kSound, MscCommand::kGoOff, "4.2", "1")),
+      Event(ShowControlEvent{.device_id = 3,
+                             .format = MscFormat::kSound,
+                             .command = MscCommand::kGoOff,
+                             .cue = "4.2",
+                             .list = "1"}));
+}
+
+TEST(MidiDecodeTest, ReadsTheOtherFormsDevicesSend) {
+  EXPECT_EQ(Decode(Bytes{0x82, 60, 64}),  // note off with a release velocity
+            Event(ChannelEvent{
+                .kind = Kind::kNote, .channel = 3, .number = 60, .value = 0}));
+  const ShowControlEvent go = {.device_id = 1,
+                               .format = MscFormat::kLighting,
+                               .command = MscCommand::kGo,
+                               .cue = "",
+                               .list = ""};
+  EXPECT_EQ(Decode(Bytes{0xF0, 0x7F, 1, 2, 1, 1, 0xF7}), Event(go));
+  // A timed GO for cue 7, with a cue path after the empty list.
+  ShowControlEvent timed = go;
+  timed.cue = "7";
+  EXPECT_EQ(Decode(Bytes{0xF0, 0x7F, 1, 2, 1, 4, 0, 0, 3, 0, 0, '7', 0, 0, '9',
+                         0xF7}),
+            Event(timed));
+}
+
+TEST(MidiDecodeTest, IgnoresTheRest) {
+  for (const Bytes& message : std::vector<Bytes>{
+           {},
+           {0x90},
+           {0x90, 60},
+           {0x90, 60, 0x80},
+           {0xE0, 0, 64},  // pitch bend
+           {0xF8},         // clock
+           {0xF1, 0x20},   // MTC
+           {0xF0, 0xF7},
+           {0xF0, 0x7E, 1, 2, 1, 1, 0xF7},          // not real-time
+           {0xF0, 0x7F, 1, 2, 1, 1, '7'},           // no end
+           {0xF0, 0x7F, 1, 2, 1, 0x26, 0xF7},       // an unknown command
+           {0xF0, 0x7F, 1, 2, 1, 4, 0, 0, 0xF7},    // a cut time
+           {0xF0, 0x7F, 1, 2, 1, 1, 'A', 0xF7}}) {  // no cue number
+    EXPECT_EQ(Decode(message), std::nullopt) << testing::PrintToString(message);
+  }
 }
 
 }  // namespace

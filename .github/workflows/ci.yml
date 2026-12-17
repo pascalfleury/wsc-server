@@ -140,6 +140,8 @@ jobs:
           config_api_fuzzer fuzz/config_api_seeds
           session_fuzzer tests/golden
           signalling_fuzzer fuzz/signalling_seeds
+          osc_decode_fuzzer fuzz/osc_seeds
+          midi_decode_fuzzer fuzz/midi_seeds
           EOF
 
   tsan:

@@ -179,8 +179,8 @@ src/
 ├── feedback/           feedback_router, feedback_routes
 ├── artnet/             Art-Net codec: ArtDmx, ArtSync, ArtPoll, ArtPollReply out; ArtPoll, ArtPollReply in
 ├── e131/               E1.31 codec, shared by the sACN output and input
-├── osc/                OSC 1.0 message encoder
-├── midi/               MIDI, MSC and MTC encoder; MidiSender interface
+├── osc/                OSC 1.0 message codec
+├── midi/               MIDI, MSC and MTC codec; MidiSender interface
 ├── midi_ports/         midi_ports (the ports by number), midi_system (the only file that sees libremidi)
 ├── translators/        sacn/ (input, receiver, sacn_to_wsc), midi_to_wsc, osc_to_wsc, rdm_to_wsc
 ├── outputs/            output_adapter.h, registry, artnet/, sacn/, dmx512/, midi/, osc/, rdm/
