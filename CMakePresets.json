@@ -20,11 +20,13 @@
     },
     {
       "name": "asan",
-      "displayName": "Clang with ASan + UBSan",
+      "displayName": "Clang with ASan + UBSan, clang-tidy and the fuzzers",
       "inherits": "dev",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "clang++",
         "WSC_SANITIZE": "address,undefined",
+        "WSC_CLANG_TIDY": "ON",
+        "WSC_FUZZ": "ON",
         "VCPKG_TARGET_TRIPLET": "x64-linux-asan",
         "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/cmake/triplets"
       }

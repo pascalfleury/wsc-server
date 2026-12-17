@@ -122,7 +122,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/vcpkg
       - run: clang-tidy --version
-      - run: cmake --preset asan -DWSC_CLANG_TIDY=ON -DWSC_FUZZ=ON
+      - run: cmake --preset asan
       - run: cmake --build --preset asan
       - run: ctest --preset asan
       - name: Fuzz for a minute each, as many at once as there are cores

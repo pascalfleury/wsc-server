@@ -124,7 +124,7 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
 |-------------------+--------------------------------------------------------------------+--------------------------|
 |                   | <40>                                                               |                          |
 | =clang-format=      | formatting                                                         | editor on save; CI check |
-| =clang-tidy=        | Google naming, bug-prone patterns, modernisation hints             | CI on changed files      |
+| =clang-tidy=        | Google naming, bug-prone patterns, modernisation hints             | CI, =asan= preset        |
 | compiler warnings | =-Wall -Wextra -Wpedantic -Werror= (MSVC =/W4 /WX=) on project targets; Clang also rejects conversions that may lose data | every build              |
 | sanitizers        | ASan, UBSan, TSan                                                  | CI, Linux                |
 | =llvm-cov=          | coverage thresholds                                                | CI, Linux                |
