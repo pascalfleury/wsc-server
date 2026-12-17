@@ -4,7 +4,9 @@
 #include <windows.h>
 // clang-format on
 
+#include <array>
 #include <stop_token>
+#include <string>
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -15,7 +17,7 @@
 namespace wsc_server {
 namespace {
 
-constexpr wchar_t kName[] = L"wsc-server";
+constexpr const wchar_t* kName = L"wsc-server";
 
 // What ServiceMain, which takes no context, works with.
 struct Running {
@@ -71,10 +73,10 @@ void WINAPI ServiceMain(DWORD /*argc*/, LPWSTR* /*argv*/) {
 absl::Status RunService(absl::FunctionRef<absl::Status(std::stop_token)> run) {
   Running state{.run = &run, .stop = {}, .handle = nullptr, .result = {}};
   running = &state;
-  wchar_t name[] = L"wsc-server";
-  const SERVICE_TABLE_ENTRYW table[] = {{name, ServiceMain},
-                                        {nullptr, nullptr}};
-  const bool dispatched = StartServiceCtrlDispatcherW(table) != 0;
+  std::wstring name = kName;
+  const std::array<SERVICE_TABLE_ENTRYW, 2> table = {
+      {{name.data(), ServiceMain}, {nullptr, nullptr}}};
+  const bool dispatched = StartServiceCtrlDispatcherW(table.data()) != 0;
   const DWORD error = GetLastError();
   running = nullptr;
   if (dispatched) return state.result;

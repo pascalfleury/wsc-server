@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -188,7 +189,7 @@ void MdnsBrowse::Found(const MdnsServiceKey& key, std::wstring full_name) {
                  << key.type << "): error " << status;
     return;
   }
-  (void)resolve.release();  // OnResolved's
+  std::ignore = resolve.release();  // OnResolved's
 }
 
 void MdnsBrowseDeleter::operator()(MdnsBrowse* browse) const {

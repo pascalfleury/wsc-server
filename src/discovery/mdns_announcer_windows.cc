@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -81,7 +82,7 @@ void Deregister(std::unique_ptr<Service> service) {
   }
   if (!done) {
     LOG(WARNING) << "DNS-SD did not end the registration of " << service->type;
-    (void)service.release();
+    std::ignore = service.release();
     return;
   }
   DnsServiceFreeInstance(service->instance);

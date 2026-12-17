@@ -67,7 +67,7 @@ std::string PortName(HDEVINFO set, SP_DEVINFO_DATA& device) {
                                         DIREG_DEV, KEY_READ);
   if (key == INVALID_HANDLE_VALUE) return "";
   std::array<wchar_t, 64> buffer{};
-  DWORD size = static_cast<DWORD>(buffer.size() * sizeof(wchar_t));
+  auto size = static_cast<DWORD>(buffer.size() * sizeof(wchar_t));
   DWORD type = 0;
   const LSTATUS status =
       RegQueryValueExW(key, L"PortName", nullptr, &type,
@@ -166,7 +166,7 @@ absl::StatusOr<std::vector<UsbDeviceInfo>> SetupApiScanner::Scan() {
     info.location = Property(set, device, SPDRP_LOCATION_INFORMATION);
     if (info.location.empty()) info.location = usb_id;
     info.access = Access::kSerialPort;
-    info.port_path = absl::StrCat("\\\\.\\", port);
+    info.port_path = absl::StrCat(R"(\\.\)", port);
     devices.push_back(std::move(info));
   }
   SetupDiDestroyDeviceInfoList(set);

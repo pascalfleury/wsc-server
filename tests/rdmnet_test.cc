@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "etcpal/cpp/uuid.h"
@@ -39,11 +40,17 @@
 namespace wsc_server {
 namespace {
 
+using ::testing::AllOf;
+using ::testing::ElementsAre;
+using ::testing::Field;
+using ::testing::Optional;
+using ::testing::SizeIs;
+
 constexpr absl::Duration kWait = absl::Seconds(20);
 constexpr rdm::Uid kServer = {.manufacturer = 0x7FF0, .device = 1};
 constexpr RdmUid kGateway = {.manu = 0x1111, .id = 1};
 constexpr RdmUid kFixture = {.manu = 0x6574, .id = 2};
-constexpr char kGatewayText[] = "1111:00000001";
+constexpr std::string_view kGatewayText = "1111:00000001";
 
 uint16_t FreePort() {
   asio::io_context io;
@@ -120,28 +127,30 @@ class RdmnetTest : public ::testing::Test {
          .on_no_answer = [this](uint32_t id) { rdm_->OnRdmnetNoAnswer(id); }});
     ASSERT_TRUE(link.ok()) << link.status();
     link_ = *std::move(link);
-    rdm_.emplace(io_.get_executor(), clock_,
-                 RdmConfig{.enabled = true,
-                           .server = kServer,
-                           .on_change =
-                               [this](const RdmDevice& device, bool present) {
-                                 const absl::MutexLock lock(mu_);
-                                 if (present) {
-                                   present_.insert(device.uid);
-                                 } else {
-                                   present_.erase(device.uid);
-                                 }
-                               },
-                           .on_parameter =
-                               [this](const rdmnet::Answer& answer) {
-                                 const absl::MutexLock lock(mu_);
-                                 reported_.push_back(answer);
-                               }},
-                 no_artnet_, no_usb_, link_.get(), metrics_);
+    rdm_ = std::make_unique<RdmAdapter>(
+        io_.get_executor(), clock_,
+        RdmConfig{.enabled = true,
+                  .server = kServer,
+                  .on_change =
+                      [this](const RdmDevice& device, bool present) {
+                        const absl::MutexLock lock(mu_);
+                        if (present) {
+                          present_.insert(device.uid);
+                        } else {
+                          present_.erase(device.uid);
+                        }
+                      },
+                  .on_parameter =
+                      [this](const rdmnet::Answer& answer) {
+                        const absl::MutexLock lock(mu_);
+                        reported_.push_back(answer);
+                      }},
+        no_artnet_, no_usb_, link_.get(), metrics_);
 
     ::rdmnet::Broker::Settings settings(Cid(1), ::rdm::Uid(0x1111, 100));
     settings.listen_port = port;
-    ASSERT_TRUE(broker_.emplace().Startup(settings).IsOk());
+    broker_ = std::make_unique<::rdmnet::Broker>();
+    ASSERT_TRUE(broker_->Startup(settings).IsOk());
 
     RdmnetDeviceConfig config;
     rdmnet_device_config_init(&config, kGateway.manu);
@@ -216,26 +225,25 @@ class RdmnetTest : public ::testing::Test {
   std::set<rdm::Uid> present_ ABSL_GUARDED_BY(mu_);
   std::vector<rdmnet::Answer> reported_ ABSL_GUARDED_BY(mu_);
   std::vector<uint8_t> buffer_ = std::vector<uint8_t>(1000);
-  std::optional<RdmAdapter> rdm_;
+  std::unique_ptr<RdmAdapter> rdm_;
   std::unique_ptr<rdmnet::Link> link_;
-  std::optional<::rdmnet::Broker> broker_;
+  std::unique_ptr<::rdmnet::Broker> broker_;
   rdmnet_device_t device_ = RDMNET_DEVICE_INVALID;
   std::jthread thread_;
 };
 
 TEST_F(RdmnetTest, FindsTheFixtureBehindAGatewayAndReadsItsParameters) {
   ASSERT_TRUE(AwaitDevices(both_));
-  for (const char* uid : {"6574:00000002", kGatewayText}) {
-    const std::optional<QueryAnswer> answer =
-        Ask(wsc::QueryType::kRdmGet, std::string(uid) + "/8000");
-    ASSERT_TRUE(answer.has_value()) << uid;
-    EXPECT_EQ(answer->status, wsc::AnswerStatus::kSuccess) << uid;
-    EXPECT_THAT(answer->data, testing::ElementsAre(0x80, 0x00)) << uid;
+  for (const std::string_view uid :
+       {std::string_view("6574:00000002"), kGatewayText}) {
+    EXPECT_THAT(
+        Ask(wsc::QueryType::kRdmGet, absl::StrCat(uid, "/8000")),
+        Optional(AllOf(Field(&QueryAnswer::status, wsc::AnswerStatus::kSuccess),
+                       Field(&QueryAnswer::data, ElementsAre(0x80, 0x00)))))
+        << uid;
   }
-  const std::optional<QueryAnswer> answer =
-      Ask(wsc::QueryType::kRdmGet, "6574:00000002/8001");
-  ASSERT_TRUE(answer.has_value());
-  EXPECT_THAT(answer->data, testing::SizeIs(1000));
+  EXPECT_THAT(Ask(wsc::QueryType::kRdmGet, "6574:00000002/8001"),
+              Optional(Field(&QueryAnswer::data, SizeIs(1000))));
 }
 
 TEST_F(RdmnetTest, HearsOfChangesWithoutAsking) {

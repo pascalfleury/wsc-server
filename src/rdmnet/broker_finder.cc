@@ -23,7 +23,7 @@ namespace wsc_server::rdmnet {
 namespace {
 
 constexpr std::chrono::seconds kRetry{10};
-constexpr char kServiceType[] = "_rdmnet._tcp";
+constexpr std::string_view kServiceType = "_rdmnet._tcp";
 
 }  // namespace
 
@@ -71,7 +71,7 @@ BrokerFinder::BrokerFinder(asio::strand<asio::any_io_executor> strand,
     return;
   }
   browser_ = std::make_unique<MdnsBrowser>(
-      std::vector<std::string>{kServiceType},
+      std::vector<std::string>{std::string(kServiceType)},
       [this](const std::vector<MdnsService>& services) {
         asio::post(strand_, [this, services] { OnServices(services); });
       });

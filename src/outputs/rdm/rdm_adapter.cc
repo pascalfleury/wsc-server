@@ -206,9 +206,9 @@ void RdmAdapter::Handle(const Message& message) {
     Report(message, query.status());
     return;
   }
-  if (absl::Status status = Check(*query); !status.ok()) {
+  if (const absl::Status status = Check(*query); !status.ok()) {
     rejected_.Add();
-    Report(message, std::move(status));
+    Report(message, status);
     return;
   }
   applied_.Add();
