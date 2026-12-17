@@ -284,3 +284,10 @@ The whole project is under GPL-3.0-or-later (=LICENSE=, =packaging/copyright=). 
 :STATUS: confirmed
 :END:
 libremidi covers ALSA, CoreMIDI and WinMM (as vcpkg builds it; also JACK, PipeWire and Windows MIDI Services), reports ports that come and go, names ports instead of numbering them, and supports MIDI 2.0; RtMidi, from which it derives, has none of the last three. Its C++ headers do not compile with exceptions off (checked with 5.4.3). So one source file wraps them behind our own MIDI port interface and is built with exceptions on. It catches every exception at its boundary, callbacks included, and returns =absl::Status=; no other file includes a libremidi header. The adapter is tested with a fake of the interface. The C API would need no special build, but hand-written wrappers for handles and callbacks. Confirmed by the user on 2026-12-16.
+
+* D-44 RDM messages with ETC's library, parameters as raw bytes
+:PROPERTIES:
+:DATE: 2026-12-17
+:STATUS: confirmed
+:END:
+ETCLabs/RDM (Apache-2.0, C) reads and writes RDM messages and has the standard's constants, also for the fake devices of the tests; transactions, discovery and Art-Net are ours. It is not in vcpkg, and its own build downloads its dependency, so our port builds its message and UID code with the one file it needs of EtcPal. It does not check the length that a message claims for its data, so =src/rdm/= does, and is fuzzed. It is also what ETCLabs/RDMnet (D-19) builds on. Parameter data goes through as raw bytes, so every parameter works, also those of a manufacturer. WSC may later get a Transport Descriptor option for another form; the query is read in one place and the answer written in one, so that it can be added there. Confirmed by the user on 2026-12-17.

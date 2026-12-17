@@ -15,6 +15,7 @@
       "name": "cpp-httplib",
       "default-features": false
     },
+    "etc-rdm",
     "gtest",
     "libdatachannel",
     "libremidi",

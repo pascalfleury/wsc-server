@@ -1,0 +1,17 @@
+{
+  "name": "etc-rdm",
+  "version": "0.3.0.4",
+  "description": "ETC's library to read and write RDM (ANSI E1.20) messages, with the one file it needs of their EtcPal",
+  "homepage": "https://github.com/ETCLabs/RDM",
+  "license": "Apache-2.0",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ]
+}

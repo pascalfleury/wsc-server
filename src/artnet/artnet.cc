@@ -22,6 +22,9 @@ constexpr uint16_t kOpPoll = 0x2000;
 constexpr uint16_t kOpPollReply = 0x2100;
 constexpr uint16_t kOpDmx = 0x5000;
 constexpr uint16_t kOpSync = 0x5200;
+constexpr uint16_t kOpTodRequest = 0x8000;
+constexpr uint16_t kOpTodData = 0x8100;
+constexpr uint16_t kOpRdm = 0x8300;
 constexpr uint16_t kProtocolVersion = 14;
 
 // ArtPollReply fields (Art-Net 4).
@@ -32,6 +35,8 @@ constexpr uint8_t kStyleController = 0x01;
 constexpr uint8_t kStatus2PortAddress15Bit = 0x08;
 constexpr uint8_t kBindIndexRoot = 1;
 constexpr uint16_t kRefreshRateHz = 44;
+constexpr uint8_t kTodFull = 0;        // ArtTodRequest and ArtTodData Command
+constexpr uint8_t kRdmVersion = 0x01;  // RDM as standardised (E1.20)
 constexpr size_t kShortNameSize = 18;
 constexpr size_t kLongNameSize = 64;
 constexpr size_t kNodeReportSize = 64;
@@ -145,6 +150,44 @@ absl::StatusOr<size_t> EncodePollReply(const PollReply& reply,
   return Written(w);
 }
 
+absl::StatusOr<size_t> EncodeTodRequest(uint16_t port_address,
+                                        std::span<uint8_t> out) {
+  if (port_address > kMaxPortAddress) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Art-Net: Port-Address ", port_address));
+  }
+  wsc::Writer w(out);
+  WriteHeader(w, kOpTodRequest);
+  w.U16(kProtocolVersion);
+  for (int i = 0; i < 2 + 7; ++i) w.U8(0);          // filler, spare
+  w.U8(static_cast<uint8_t>(port_address >> 8));    // Net
+  w.U8(kTodFull);                                   // Command
+  w.U8(1);                                          // AddCount
+  w.U8(static_cast<uint8_t>(port_address & 0xFF));  // Address[0]
+  while (w.ok() && w.written() < kTodRequestSize) w.U8(0);
+  return Written(w);
+}
+
+absl::StatusOr<size_t> EncodeRdm(const RdmPacket& packet,
+                                 std::span<uint8_t> out) {
+  if (packet.message.size() > kMaxRdmSize ||
+      packet.port_address > kMaxPortAddress) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Art-Net: RDM message of ", packet.message.size(),
+                     " bytes to Port-Address ", packet.port_address));
+  }
+  wsc::Writer w(out);
+  WriteHeader(w, kOpRdm);
+  w.U16(kProtocolVersion);
+  w.U8(kRdmVersion);
+  for (int i = 0; i < 1 + 5 + 2; ++i) w.U8(0);           // filler, spare, FIFO
+  w.U8(static_cast<uint8_t>(packet.port_address >> 8));  // Net
+  w.U8(0);                                               // Command: process
+  w.U8(static_cast<uint8_t>(packet.port_address & 0xFF));
+  w.Bytes(packet.message);
+  return Written(w);
+}
+
 namespace {
 
 absl::StatusOr<Received> DecodePoll(wsc::Reader& r) {
@@ -159,6 +202,8 @@ absl::StatusOr<Received> DecodePoll(wsc::Reader& r) {
 // ArtPollReply offsets (Art-Net 4 field table).
 constexpr size_t kNetSwitchAt = 18;
 constexpr size_t kSubSwitchAt = 19;
+constexpr size_t kStatus1At = 23;
+constexpr uint8_t kStatus1Rdm = 0x02;
 constexpr size_t kPortTypesAt = 174;
 constexpr size_t kSwInAt = 186;
 constexpr size_t kSwOutAt = 190;
@@ -174,7 +219,9 @@ absl::StatusOr<Received> DecodePollReply(std::span<const uint8_t> d) {
   Node node{
       .ip = {d[10], d[11], d[12], d[13]},
       .bind_index = d.size() > kBindIndexAt ? d[kBindIndexAt] : uint8_t{0},
-      .port_addresses = {}};
+      .port_addresses = {},
+      .rdm_port_addresses = {}};
+  const bool rdm = (d[kStatus1At] & kStatus1Rdm) != 0;
   const auto net_sub = static_cast<uint16_t>(((d[kNetSwitchAt] & 0x7F) << 8) |
                                              ((d[kSubSwitchAt] & 0x0F) << 4));
   for (size_t port = 0; port < kPorts; ++port) {
@@ -183,10 +230,64 @@ absl::StatusOr<Received> DecodePollReply(std::span<const uint8_t> d) {
       node.port_addresses.push_back(net_sub | (d[kSwInAt + port] & 0x0F));
     }
     if ((type & kPortOutputs) != 0) {
-      node.port_addresses.push_back(net_sub | (d[kSwOutAt + port] & 0x0F));
+      const auto output =
+          static_cast<uint16_t>(net_sub | (d[kSwOutAt + port] & 0x0F));
+      node.port_addresses.push_back(output);
+      if (rdm) node.rdm_port_addresses.push_back(output);
     }
   }
   return node;
+}
+
+// The fields that ArtTodData and ArtRdm share, after the OpCode.
+bool SkipRdmVersion(wsc::Reader& r) {
+  const uint16_t version = r.U16();
+  r.U8();  // RdmVer: old nodes send 0
+  return r.ok() && version >= kProtocolVersion;
+}
+
+uint16_t PortAddress(uint8_t net, uint8_t address) {
+  return static_cast<uint16_t>(((net & 0x7F) << 8) | address);
+}
+
+absl::StatusOr<Received> DecodeTodData(wsc::Reader& r) {
+  const bool version_ok = SkipRdmVersion(r);
+  TodData tod;
+  tod.port = r.U8();
+  r.Bytes(6);  // spare
+  tod.bind_index = r.U8();
+  const uint8_t net = r.U8();
+  tod.available = r.U8() == kTodFull;
+  tod.port_address = PortAddress(net, r.U8());
+  const uint16_t uid_total = r.U16();
+  const uint8_t block_count = r.U8();
+  const uint8_t uid_count = r.U8();
+  if (tod.available) {
+    tod.uid_total = uid_total;
+    tod.block_count = block_count;
+    for (int i = 0; i < uid_count && r.ok(); ++i) {
+      const std::span<const uint8_t> uid = r.Bytes(6);
+      if (r.ok()) std::ranges::copy(uid, tod.uids.emplace_back().begin());
+    }
+  }
+  if (!r.ok() || !version_ok) {
+    return absl::InvalidArgumentError("Art-Net: bad ArtTodData");
+  }
+  return tod;
+}
+
+absl::StatusOr<Received> DecodeRdm(wsc::Reader& r) {
+  const bool version_ok = SkipRdmVersion(r);
+  r.Bytes(1 + 5 + 2);  // filler, spare, FIFO
+  const uint8_t net = r.U8();
+  const uint8_t command = r.U8();
+  const uint8_t address = r.U8();
+  const RdmPacket packet{.port_address = PortAddress(net, address),
+                         .message = r.Rest()};
+  if (!r.ok() || !version_ok || command != 0) {
+    return absl::InvalidArgumentError("Art-Net: bad ArtRdm");
+  }
+  return packet;
 }
 
 }  // namespace
@@ -202,6 +303,8 @@ absl::StatusOr<Received> Decode(std::span<const uint8_t> datagram) {
   const auto op_code = static_cast<uint16_t>(op_lo | (op_hi << 8));
   if (op_code == kOpPoll) return DecodePoll(r);
   if (op_code == kOpPollReply) return DecodePollReply(datagram);
+  if (op_code == kOpTodData) return DecodeTodData(r);
+  if (op_code == kOpRdm) return DecodeRdm(r);
   return absl::UnimplementedError(
       absl::StrCat("Art-Net: OpCode 0x", absl::Hex(op_code)));
 }

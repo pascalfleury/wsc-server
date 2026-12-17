@@ -184,6 +184,85 @@ TEST(ArtNetTest, DecodesTheSubscriptionsOfAnArtPollReply) {
   EXPECT_EQ(Decode(old).status().code(), absl::StatusCode::kInvalidArgument);
 }
 
+TEST(ArtNetTest, OnlyOutputPortsOfAnRdmNodeDoRdm) {
+  std::vector<uint8_t> reply = NodeReply();
+  const absl::StatusOr<Received> without = Decode(reply);
+  ASSERT_TRUE(without.ok()) << without.status();
+  EXPECT_THAT(std::get<Node>(*without).rdm_port_addresses,
+              ::testing::IsEmpty());
+  reply[23] = 0x02;  // Status1: RDM
+  const absl::StatusOr<Received> with = Decode(reply);
+  ASSERT_TRUE(with.ok()) << with.status();
+  EXPECT_THAT(std::get<Node>(*with).rdm_port_addresses,
+              ElementsAre(0x0123, 0x0125));
+}
+
+TEST(ArtNetTest, EncodesArtTodRequest) {
+  std::array<uint8_t, kTodRequestSize> p{};
+  p.fill(0xEE);
+  ASSERT_EQ(EncodeTodRequest(0x1234, p).value_or(0), kTodRequestSize);
+  EXPECT_THAT(std::span(p).first(8), ElementsAreArray(kId));
+  EXPECT_THAT(std::span(p).subspan(8, 4), ElementsAre(0x00, 0x80, 0, 14));
+  EXPECT_THAT(std::span(p).subspan(12, 9), ::testing::Each(0));
+  EXPECT_THAT(std::span(p).subspan(21, 4), ElementsAre(0x12, 0, 1, 0x34));
+  EXPECT_THAT(std::span(p).subspan(25), ::testing::Each(0));
+  EXPECT_FALSE(EncodeTodRequest(0x8000, p).ok());
+}
+
+// An ArtTodData for Port-Address 0x0123, port 2, with two devices.
+std::vector<uint8_t> TodBytes() {
+  std::vector<uint8_t> p(kId.begin(), kId.end());
+  p.insert(p.end(), {0x00, 0x81, 0, 14,   1,    2,    0,    0,    0, 0,
+                     0,    0,    3, 0x01, 0x00, 0x23, 0x01, 0x02, 5, 2});
+  p.insert(p.end(), {0x65, 0x74, 0, 0, 0, 1, 0x65, 0x74, 0, 0, 0, 2});
+  return p;
+}
+
+TEST(ArtNetTest, DecodesArtTodData) {
+  const absl::StatusOr<Received> got = Decode(TodBytes());
+  ASSERT_TRUE(got.ok()) << got.status();
+  const TodData* tod = std::get_if<TodData>(&*got);
+  ASSERT_NE(tod, nullptr);
+  EXPECT_EQ(tod->port, 2);
+  EXPECT_EQ(tod->bind_index, 3);
+  EXPECT_EQ(tod->port_address, 0x0123);
+  EXPECT_TRUE(tod->available);
+  EXPECT_EQ(tod->uid_total, 0x0102);
+  EXPECT_EQ(tod->block_count, 5);
+  ASSERT_EQ(tod->uids.size(), 2);
+  EXPECT_THAT(tod->uids[1], ElementsAre(0x65, 0x74, 0, 0, 0, 2));
+
+  // Every cut of the packet misses something.
+  const std::vector<uint8_t> whole = TodBytes();
+  for (size_t size = 0; size < whole.size(); ++size) {
+    EXPECT_FALSE(Decode(std::span(whole).first(size)).ok()) << size;
+  }
+  std::vector<uint8_t> nak = TodBytes();
+  nak[22] = 0xFF;
+  const absl::StatusOr<Received> none = Decode(nak);
+  ASSERT_TRUE(none.ok()) << none.status();
+  EXPECT_FALSE(std::get<TodData>(*none).available);
+  EXPECT_THAT(std::get<TodData>(*none).uids, ::testing::IsEmpty());
+}
+
+TEST(ArtNetTest, ArtRdmCarriesAnRdmMessage) {
+  constexpr std::array<uint8_t, 4> kMessage = {0x01, 0x18, 0xAA, 0xBB};
+  std::array<uint8_t, kMaxRdmPacketSize> p{};
+  const absl::StatusOr<size_t> size =
+      EncodeRdm({.port_address = 0x1234, .message = kMessage}, p);
+  ASSERT_EQ(size.value_or(0), kRdmHeaderSize + kMessage.size());
+  EXPECT_THAT(std::span(p).subspan(8, 5), ElementsAre(0x00, 0x83, 0, 14, 1));
+  EXPECT_THAT(std::span(p).subspan(13, 8), ::testing::Each(0));
+  EXPECT_THAT(std::span(p).subspan(21, 3), ElementsAre(0x12, 0, 0x34));
+  EXPECT_THAT(std::span(p).subspan(24, 4), ElementsAreArray(kMessage));
+
+  const absl::StatusOr<Received> got = Decode(std::span(p).first(*size));
+  ASSERT_TRUE(got.ok()) << got.status();
+  EXPECT_EQ(std::get<RdmPacket>(*got).port_address, 0x1234);
+  EXPECT_THAT(std::get<RdmPacket>(*got).message, ElementsAreArray(kMessage));
+  EXPECT_FALSE(Decode(std::span(p).first(kRdmHeaderSize - 1)).ok());
+}
+
 TEST(ArtNetTest, OurOwnArtPollReplySubscribesToNothing) {
   std::array<uint8_t, kPollReplySize> p{};
   ASSERT_TRUE(EncodePollReply({.ip = {10, 0, 0, 1},

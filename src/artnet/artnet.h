@@ -11,8 +11,8 @@
 
 #include "absl/status/statusor.h"
 
-// Art-Net 4 packets: ArtDmx, ArtSync, ArtPoll and ArtPollReply to send,
-// ArtPoll and ArtPollReply to receive.
+// Art-Net 4 packets: ArtDmx, ArtSync, ArtPoll, ArtPollReply, ArtTodRequest and
+// ArtRdm to send; ArtPoll, ArtPollReply, ArtTodData and ArtRdm to receive.
 namespace wsc_server::artnet {
 
 inline constexpr uint16_t kPort = 6454;
@@ -25,6 +25,11 @@ inline constexpr size_t kPollSize = 22;
 inline constexpr size_t kPollReplySize = 239;
 // Receivers accept shorter ArtPollReplies from older nodes.
 inline constexpr size_t kMinPollReplySize = 207;
+inline constexpr size_t kTodRequestSize = 56;
+inline constexpr size_t kRdmHeaderSize = 24;
+// An RDM message without its start code.
+inline constexpr size_t kMaxRdmSize = 256;
+inline constexpr size_t kMaxRdmPacketSize = kRdmHeaderSize + kMaxRdmSize;
 // ArtPoll flag: reply only if a port is in the Port-Address range.
 inline constexpr uint8_t kPollFlagTargeted = 0x20;
 
@@ -55,9 +60,29 @@ struct Node {
   std::array<uint8_t, 4> ip{};
   uint8_t bind_index = 0;  // tells apart the nodes of a device sharing one IP
   std::vector<uint16_t> port_addresses;
+  // Its output ports, when it says that it can do RDM.
+  std::vector<uint16_t> rdm_port_addresses = {};
 };
 
-using Received = std::variant<Poll, Node>;
+// What the server reads from an ArtTodData: a part of the table of devices
+// (TOD) that a gateway found on one of its ports.
+struct TodData {
+  uint8_t port = 0;        // the physical port, 1-4,
+  uint8_t bind_index = 0;  // of this part of the gateway
+  uint16_t port_address = 0;
+  bool available = false;   // false: no table (yet); the rest is empty
+  uint16_t uid_total = 0;   // in all parts
+  uint8_t block_count = 0;  // which part, from 0
+  std::vector<std::array<uint8_t, 6>> uids;
+};
+
+// An ArtRdm: one RDM message from or to a port.
+struct RdmPacket {
+  uint16_t port_address = 0;
+  std::span<const uint8_t> message;  // without the start code; a view
+};
+
+using Received = std::variant<Poll, Node, TodData, RdmPacket>;
 
 // Writes an ArtDmx packet to `out`; returns its size. An odd number of slots
 // is padded with one zero slot, since the length must be even.
@@ -76,9 +101,19 @@ absl::StatusOr<size_t> EncodePoll(std::span<uint8_t> out);
 absl::StatusOr<size_t> EncodePollReply(const PollReply& reply,
                                        std::span<uint8_t> out);
 
+// Writes an ArtTodRequest for the devices of one port to `out`; returns
+// kTodRequestSize.
+absl::StatusOr<size_t> EncodeTodRequest(uint16_t port_address,
+                                        std::span<uint8_t> out);
+
+// Writes an ArtRdm packet to `out`; returns its size.
+absl::StatusOr<size_t> EncodeRdm(const RdmPacket& packet,
+                                 std::span<uint8_t> out);
+
 // Parses a received datagram. Fails with InvalidArgument when it is not a
 // well-formed Art-Net packet (an ArtPoll of protocol version 14 or later),
-// and with Unimplemented for packets other than ArtPoll and ArtPollReply.
+// and with Unimplemented for packets that are not in Received. The result
+// may view `datagram`.
 absl::StatusOr<Received> Decode(std::span<const uint8_t> datagram);
 
 }  // namespace wsc_server::artnet

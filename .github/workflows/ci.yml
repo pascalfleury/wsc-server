@@ -142,6 +142,7 @@ jobs:
           signalling_fuzzer fuzz/signalling_seeds
           osc_decode_fuzzer fuzz/osc_seeds
           midi_decode_fuzzer fuzz/midi_seeds
+          rdm_decode_fuzzer fuzz/rdm_seeds
           EOF
 
   tsan:

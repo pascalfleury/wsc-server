@@ -9,6 +9,7 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "absl/log/log.h"
 #include "absl/random/distributions.h"
@@ -64,12 +65,21 @@ ArtNetListener::ArtNetListener(asio::strand<asio::any_io_executor> strand,
       port_(socket_.local_endpoint().port()) {}
 
 void ArtNetListener::Start() {
-  asio::post(strand_, [this] { Receive(); });
+  asio::post(strand_, [this] {
+    Receive();
+    if (options_.always_poll && !options_.poll_to.empty()) {
+      polling_ = true;
+      Poll();
+    }
+  });
 }
 
 void ArtNetListener::SetActive(bool active) {
   asio::post(strand_, [this, active] {
-    if (active == polling_ || options_.poll_to.empty()) return;
+    if (active == polling_ || options_.poll_to.empty() ||
+        options_.always_poll) {
+      return;
+    }
     polling_ = active;
     if (polling_) {
       Poll();
@@ -77,6 +87,27 @@ void ArtNetListener::SetActive(bool active) {
       poll_timer_.cancel();
     }
   });
+}
+
+absl::Status ArtNetListener::Send(const Ipv4Endpoint& to,
+                                  std::span<const uint8_t> datagram) {
+  asio::post(strand_,
+             [this, to,
+              bytes = std::vector<uint8_t>(datagram.begin(), datagram.end())] {
+               SendNow(to, bytes);
+             });
+  return absl::OkStatus();
+}
+
+void ArtNetListener::SendNow(const Ipv4Endpoint& to,
+                             std::span<const uint8_t> datagram) {
+  asio::error_code ec;
+  socket_.send_to(asio::buffer(datagram.data(), datagram.size()),
+                  {asio::ip::address_v4(to.address), to.port}, 0, ec);
+  if (ec) {
+    LOG_EVERY_N_SEC(WARNING, 5)
+        << "Art-Net to " << ToString(to) << ": " << ec.message();
+  }
 }
 
 void ArtNetListener::Receive() {
@@ -91,12 +122,23 @@ void ArtNetListener::Receive() {
             // Not for us: other Art-Net traffic, or not Art-Net at all.
           } else if (const auto* poll = std::get_if<artnet::Poll>(&*received)) {
             OnPoll(*poll, from_.address().to_v4());
-          } else if (options_.on_node) {
-            options_.on_node(std::get<artnet::Node>(*received));
+          } else {
+            Report(*received, from_.address().to_v4().to_bytes());
           }
         }
         Receive();
       });
+}
+
+void ArtNetListener::Report(const artnet::Received& received,
+                            const std::array<uint8_t, 4>& from) {
+  if (const auto* node = std::get_if<artnet::Node>(&received)) {
+    if (options_.on_node) options_.on_node(*node);
+  } else if (const auto* tod = std::get_if<artnet::TodData>(&received)) {
+    if (options_.on_tod) options_.on_tod(from, *tod);
+  } else if (const auto* rdm = std::get_if<artnet::RdmPacket>(&received)) {
+    if (options_.on_rdm) options_.on_rdm(from, *rdm);
+  }
 }
 
 void ArtNetListener::OnPoll(const artnet::Poll& poll,
@@ -142,16 +184,7 @@ void ArtNetListener::Reply(const asio::ip::address_v4& poller) {
 void ArtNetListener::Poll() {
   std::array<uint8_t, artnet::kPollSize> poll{};
   if (artnet::EncodePoll(poll).ok()) {
-    for (const Ipv4Endpoint& to : options_.poll_to) {
-      asio::error_code ec;
-      socket_.send_to(asio::buffer(poll),
-                      {asio::ip::address_v4(to.address), to.port}, 0, ec);
-      if (ec) {
-        LOG_EVERY_N_SEC(WARNING, 5)
-            << "ArtPoll to " << asio::ip::address_v4(to.address).to_string()
-            << ": " << ec.message();
-      }
-    }
+    for (const Ipv4Endpoint& to : options_.poll_to) SendNow(to, poll);
   }
   poll_timer_.expires_after(kPollInterval);
   poll_timer_.async_wait([this](const asio::error_code& ec) {

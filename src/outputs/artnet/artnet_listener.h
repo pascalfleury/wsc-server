@@ -5,11 +5,13 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "absl/functional/any_invocable.h"
 #include "absl/random/random.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "libwsc_server/asio.h"
 #include "src/artnet/artnet.h"
@@ -30,18 +32,28 @@ struct ArtNetListenerOptions {
   bool strict = false;
   std::string short_name = "wsc-server";
   std::string long_name = "wsc-server";
-  // Called on the listener's strand with each ArtPollReply received.
+  // Polls all the time, not only while active.
+  bool always_poll = false;
+  // Called on the listener's strand with each ArtPollReply, ArtTodData and
+  // ArtRdm received; `from` is the sender's address.
   absl::AnyInvocable<void(const artnet::Node&)> on_node;
+  absl::AnyInvocable<void(const std::array<uint8_t, 4>& from,
+                          const artnet::TodData&)>
+      on_tod = nullptr;
+  absl::AnyInvocable<void(const std::array<uint8_t, 4>& from,
+                          const artnet::RdmPacket&)>
+      on_rdm = nullptr;
 };
 
 // The server's Art-Net socket on UDP port 6454, on its own strand: while
-// the Art-Net output has streams, polls the network as Art-Net 4 requires of
-// every controller (QLC+ too polls only while an output is open); answers
-// ArtPoll with an ArtPollReply sent to the poller (the server shows up as a
-// controller without DMX ports), and reports the nodes that answer. Must
-// outlive the io_context's run; destroy it only after the io_context has
-// stopped.
-class ArtNetListener {
+// the Art-Net output has streams, or always when asked to, polls the network as
+// Art-Net 4 requires of every controller (QLC+ too polls only while an output
+// is open); answers ArtPoll with an ArtPollReply sent to the poller (the server
+// shows up as a controller without DMX ports), and reports the nodes that
+// answer and what their RDM ports send. As a DatagramSender, sends from that
+// port: gateways send their RDM answers there. Must outlive the io_context's
+// run; destroy it only after the io_context has stopped.
+class ArtNetListener final : public DatagramSender {
  public:
   static constexpr std::chrono::milliseconds kPollInterval{2500};
 
@@ -53,6 +65,10 @@ class ArtNetListener {
   // Starts polling (at once, then every kPollInterval) or stops it. Thread-
   // safe.
   void SetActive(bool active);
+  // Sends from the listener's strand, so a failure is only logged. Thread-
+  // safe.
+  absl::Status Send(const Ipv4Endpoint& to,
+                    std::span<const uint8_t> datagram) override;
   [[nodiscard]] uint16_t port() const { return port_; }
 
  private:
@@ -60,6 +76,10 @@ class ArtNetListener {
                  asio::ip::udp::socket socket, ArtNetListenerOptions options);
 
   void Receive();
+  // All but ArtPoll.
+  void Report(const artnet::Received& received,
+              const std::array<uint8_t, 4>& from);
+  void SendNow(const Ipv4Endpoint& to, std::span<const uint8_t> datagram);
   void OnPoll(const artnet::Poll& poll, const asio::ip::address_v4& poller);
   void Reply(const asio::ip::address_v4& poller);
   void Poll();
