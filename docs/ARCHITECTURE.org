@@ -179,6 +179,7 @@ src/
 ├── feedback/           feedback_router (routes and a return shaper per session), feedback_session
 ├── artnet/             Art-Net codec: ArtDmx, ArtSync, ArtPollReply, ArtTodRequest, ArtRdm out; ArtPoll, ArtPollReply, ArtTodData, ArtRdm in
 ├── rdm/                RDM (E1.20) messages, through ETC's library
+├── rdmnet/             RDMnet (E1.33) controller, through ETC's library; broker_finder, link
 ├── e131/               E1.31 codec, shared by the sACN output and input
 ├── osc/                OSC 1.0 message codec
 ├── midi/               MIDI, MSC and MTC codec; MidiSender interface
@@ -194,4 +195,4 @@ tests/ (integration, interop, golden; unit tests sit next to the code)  fuzz/  t
 #+end_example
 
 * Dependencies (summary, see PLATFORM.org)
-Abseil, standalone Asio, cppitertools, OpenSSL (SHA-1 for name-based UUIDs; also needed by libdatachannel), libdatachannel (C API), libremidi (one file with exceptions on, D-43), ETCLabs/RDM (C, D-44), ETCLabs/RDMnet (C), nlohmann/json (=JSON_NOEXCEPTION=), cpp-httplib (=CPPHTTPLIB_NO_EXCEPTIONS=), GoogleTest, libFuzzer; dns_sd.h (Avahi's compatibility library on Linux, the system on macOS) / Windows DNS-SD. Managed with CMake + vcpkg.
+Abseil, standalone Asio, cppitertools, OpenSSL (SHA-1 for name-based UUIDs; also needed by libdatachannel), libdatachannel (C API), libremidi (one file with exceptions on, D-43), ETCLabs/RDM and RDMnet (C, D-44, D-45), nlohmann/json (=JSON_NOEXCEPTION=), cpp-httplib (=CPPHTTPLIB_NO_EXCEPTIONS=), GoogleTest, libFuzzer; dns_sd.h (Avahi's compatibility library on Linux, the system on macOS) / Windows DNS-SD. Managed with CMake + vcpkg.
