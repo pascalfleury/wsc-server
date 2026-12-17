@@ -10,6 +10,11 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
+if(FUZZ_COVERAGE)
+  # Coverage feedback for our fuzzer (libFuzzer, Clang only).
+  add_compile_options(-fsanitize=fuzzer-no-link)
+endif()
+
 # EtcPal: what ETC's libraries need of the platform.
 file(GLOB etcpal_sources CONFIGURE_DEPENDS
   ${ETCPAL_PATH}/src/etcpal/*.c ${ETCPAL_PATH}/src/etcpal/thirdparty/*.c
@@ -59,7 +64,17 @@ target_link_libraries(rdmnet_broker PUBLIC rdmnet)
 set_target_properties(etcpal rdm rdmnet rdmnet_broker PROPERTIES
   C_STANDARD 99 CXX_STANDARD 17)
 
-install(TARGETS etcpal rdm rdmnet rdmnet_broker EXPORT etc-rdm-targets)
+# The internal headers of RDMnet, for our fuzzer.
+add_library(rdmnet_internal INTERFACE)
+target_include_directories(rdmnet_internal INTERFACE
+  $<INSTALL_INTERFACE:include/etc-rdm-internal>)
+target_link_libraries(rdmnet_internal INTERFACE rdmnet)
+install(DIRECTORY ${RDMNET_PATH}/src/rdmnet no_discovery/
+  DESTINATION include/etc-rdm-internal FILES_MATCHING PATTERN "*.h"
+  PATTERN "broker" EXCLUDE PATTERN "avahi" EXCLUDE PATTERN "bonjour" EXCLUDE
+  PATTERN "lightweight" EXCLUDE)
+
+install(TARGETS etcpal rdm rdmnet rdmnet_broker rdmnet_internal EXPORT etc-rdm-targets)
 install(EXPORT etc-rdm-targets NAMESPACE etc-rdm:: DESTINATION share/etc-rdm)
 install(FILES etc-rdm-config.cmake DESTINATION share/etc-rdm)
 install(DIRECTORY include/rdm ${RDMNET_PATH}/include/rdmnet

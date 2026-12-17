@@ -29,3 +29,5 @@ wsc_add_fuzzer(osc_decode_fuzzer ${CMAKE_CURRENT_SOURCE_DIR}/osc_seeds wsc_osc)
 wsc_add_fuzzer(midi_decode_fuzzer ${CMAKE_CURRENT_SOURCE_DIR}/midi_seeds
   wsc_midi)
 wsc_add_fuzzer(rdm_decode_fuzzer ${CMAKE_CURRENT_SOURCE_DIR}/rdm_seeds wsc_rdm)
+wsc_add_fuzzer(rdmnet_message_fuzzer ${CMAKE_CURRENT_SOURCE_DIR}/rdmnet_seeds
+  etc-rdm::rdmnet_internal)

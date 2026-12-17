@@ -28,6 +28,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - Fix the CI's format check for the files of the RDMnet build.
 - Fix clang-tidy findings in the RDMnet and Windows code, which failed the CI.
 - The =asan= build always runs clang-tidy and builds the fuzzers, as the CI does.
+- A faulty or hostile RDMnet Broker can no longer crash the server or use up its memory with broken messages.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

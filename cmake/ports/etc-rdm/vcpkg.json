@@ -1,7 +1,7 @@
 {
   "name": "etc-rdm",
   "version": "0.3.0.4",
-  "port-version": 1,
+  "port-version": 2,
   "description": "ETC's libraries for RDM (ANSI E1.20) messages and for RDMnet (ANSI E1.33), with their EtcPal",
   "homepage": "https://github.com/ETCLabs/RDM",
   "license": "Apache-2.0",

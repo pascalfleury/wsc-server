@@ -113,7 +113,7 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
   | =src/= except OS backends in =platform/= and =discovery/= | 80 %                                                             |
   | OS backends                                               | no threshold; exercised by the three-OS CI and integration tests |
 - Beyond line coverage:
-  - a fuzz target for every parser of untrusted bytes (WSC, sACN, Art-Net, OSC, RDM, config JSON);
+  - a fuzz target for every parser of untrusted bytes (WSC, sACN, Art-Net, OSC, RDM, RDMnet, config JSON);
   - golden-packet round trips for the codec;
   - an allocation-counting test proving N-01 on the forward path;
   - ASan + UBSan on Linux for every test run, TSan for the concurrency tests.
