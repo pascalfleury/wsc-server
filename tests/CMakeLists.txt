@@ -16,3 +16,5 @@ target_compile_definitions(webrtc_test PRIVATE JSON_NOEXCEPTION)
 wsc_add_test(sacn_input_test wsc_translators wsc_outputs)
 wsc_add_test(app_restart_test wsc_app wsc_asio wsc_codec_testing
   LibDataChannel::LibDataChannel absl::strings absl::synchronization)
+
+add_subdirectory(interop)

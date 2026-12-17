@@ -1,0 +1,107 @@
+"""Real processes and sockets for the interop tests."""
+
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+WAIT = 30.0  # upper bound only: the sanitizer builds are slow
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Process:
+    """A program that listens on a TCP port; stops and checks it at the end."""
+
+    def __init__(self, test, name, args, port, stop_status=0, **popen):
+        self.port = port
+        self.log = tempfile.TemporaryFile()
+        self.process = subprocess.Popen(
+            args, stdout=self.log, stderr=subprocess.STDOUT, **popen)
+        self.name = name
+        self.stop_status = stop_status
+        test.addCleanup(self._stop, test)
+        deadline = time.monotonic() + WAIT
+        while time.monotonic() < deadline and self.process.poll() is None:
+            try:
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                return
+            except OSError:
+                time.sleep(0.05)
+        test.fail(f"{name} does not listen on port {port}")
+
+    def _stop(self, test):
+        status = self.process.poll()
+        if status is None:
+            # shortcut: no clean stop on Windows, where Ctrl-C would reach
+            # the test as well.
+            if sys.platform == "win32":
+                self.process.kill()
+                self.process.wait()
+                status = self.stop_status
+            else:
+                self.process.send_signal(signal.SIGINT)
+                try:
+                    status = self.process.wait(WAIT)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait()
+                    status = "killed after a timeout"
+        self.log.seek(0)
+        log = self.log.read().decode(errors="replace")
+        self.log.close()
+        # ctest shows this only when the test fails.
+        print(f"--- {self.name}, exit status {status}\n{log}", file=sys.stderr)
+        test.assertEqual(status, self.stop_status, f"{self.name} failed")
+
+
+class InteropTest(unittest.TestCase):
+    wsc_server = None  # the program, from the command line
+
+    def start_server(self, name, *flags):
+        state = tempfile.TemporaryDirectory()
+        self.addCleanup(state.cleanup)
+        port = free_port()
+        return Process(self, name, [
+            self.wsc_server, f"--state_dir={state.name}", f"--port={port}",
+            f"--api_port={free_port()}", "--bind_address=127.0.0.1", *flags
+        ], port)
+
+    def artnet_node(self):
+        node = ArtNetNode()
+        self.addCleanup(node.socket.close)
+        return node
+
+
+class ArtNetNode:
+    """A receiver of ArtDmx on a loopback port of its own."""
+
+    def __init__(self):
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(("127.0.0.1", 0))
+        self.port = self.socket.getsockname()[1]
+
+    def wait_for(self, universe, values):
+        """Receives until `universe` has `values`; returns the last levels."""
+        levels = None
+        deadline = time.monotonic() + WAIT
+        while levels != values and time.monotonic() < deadline:
+            self.socket.settimeout(max(0.01, deadline - time.monotonic()))
+            try:
+                packet = self.socket.recv(2048)
+            except TimeoutError:
+                break
+            if packet[:10] != b"Art-Net\0\x00\x50":  # OpDmx
+                continue
+            if int.from_bytes(packet[14:16], "little") != universe:
+                continue
+            size = int.from_bytes(packet[16:18], "big")
+            levels = packet[18:18 + size]
+        return levels
