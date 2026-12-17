@@ -133,6 +133,9 @@ Each step ends green before the next one starts.
 
 * TODO Phase 11 — Interop
 - [ ] Interop test suite against the upstream JS client and gateway
+- [ ] Chain of two servers, as a test with real processes: WSC client -> A -> sACN -> B -> Art-Net; the ArtDmx that comes out has the DMX values that the client sent
+- [ ] WSC output: the server as a WSC client of another server (WebSocket). It needs a design first: the address setting and reconnecting, which messages go over it, the priority (the TD one, 100 by default, against the sACN source's), and no loops between servers
+- [ ] Chain of three servers, with a WSC link between the last two: WSC client -> A -> sACN -> B -> WSC -> C -> Art-Net; the same check on the values
 
 * TODO Phase 12 — Remaining protocols (F-51)
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)
