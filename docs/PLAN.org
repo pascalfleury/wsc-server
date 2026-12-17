@@ -117,7 +117,8 @@ Each step ends green before the next one starts.
 - [ ] RDM: poll =QUEUED_MESSAGE= in the background, so that changes at a device become feedback
 - [X] USB DMX RDM: Enttec Pro, Pro Mk2 and one-port DMXKing, on the phase 5 port drivers (USB_DMX.org)
 - [ ] USB DMX RDM with real widgets (USB_DMX.org, open points)
-- [ ] RDMnet Controller via ETCLabs/RDMnet (Broker discovery, unsolicited responses as feedback)
+- [X] RDMnet Controller via ETCLabs/RDMnet (Broker discovery, unsolicited responses as feedback)
+- [ ] RDMnet with real devices and a Broker other than ETC's
 - [X] RDM UID in the prototype range
 - [ ] RDM UID with an ESTA manufacturer ID, before release
 

@@ -25,7 +25,7 @@ The paths each component owns:
 | =cfg=   | =/outputs/dmx512=        | =ranges=                                                                             | DMX512 output   |
 | =cfg=   | =/outputs/osc=           | =map=                                                                                | OSC output      |
 | =cfg=   | =/outputs/midi=          | =ports=, =map=                                                                       | MIDI output     |
-| =cfg=   | =/outputs/rdm=           | =enabled=, =exclude=                                                                 | RDM module      |
+| =cfg=   | =/outputs/rdm=           | =enabled=, =exclude=, =rdmnet_scope=, =rdmnet_broker=                                | RDM module      |
 | =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                                                | E1.31 input     |
 | =cfg=   | =/inputs/midi=           | =ports=                                                                              | MIDI input      |
 | =cfg=   | =/inputs/osc=            | =port=                                                                               | OSC input       |
@@ -38,7 +38,7 @@ The paths each component owns:
 | =info=  | =/usb_dmx=               | =devices= (the device table), =warnings= (=IdentityWarning=s)                        | USB DMX service |
 | =info=  | =/midi=                  | =outputs=, =inputs=: each the computer's =devices= and the configured =ports=        | MIDI            |
 | =info=  | =/artnet=                | =devices= (nodes heard in the last 5.5 s), =broadcast=                               | Art-Net output  |
-| =info=  | =/rdm=                   | =uid= (the server's), =devices=: =uid=, =ip= and =port_address= or =usb_id= and =port_id=, =last_seen= | RDM module      |
+| =info=  | =/rdm=                   | =uid= (the server's), =rdmnet_broker= (connected to; null: none), =devices=: =uid=, =last_seen=, and =ip= and =port_address=, =usb_id= and =port_id=, or =gateway= and =endpoint= | RDM module      |
 | =info=  | =/metrics=               | =since_start=, =since_restart=: the counters (below)                                 | =App=           |
 | =state= | =/outputs/{output}/locks= | the locked exclusive ranges of =sacn=, =artnet=, =dmx512=; =null= releases one       | each output     |
 
@@ -79,7 +79,7 @@ The paths each component owns:
 
 =routes= of =/feedback= is an array of ={"source", "address", "sessions"}=, of which the first that matches a message is used: =source= (optional) is =midi=, =osc= or =rdm=, =address= (optional) a WSC address in dot notation as in the target maps, and =sessions= the IP addresses of the clients that get it (empty: none). A message without an entry goes to every client.
 
-=enabled= of =/outputs/rdm= (default false) turns on RDM through Art-Net gateways and USB DMX devices (those in =/usb_dmx/devices= whose =rdm= is not false). =exclude= is an array of Port-Addresses (0-32767) that get no RDM, for lines whose devices misbehave when they do.
+=enabled= of =/outputs/rdm= (default false) turns on RDM through Art-Net gateways and USB DMX devices (those in =/usb_dmx/devices= whose =rdm= is not false), and the connection to an RDMnet Broker. =rdmnet_scope= (default "default") is the RDMnet scope, and =rdmnet_broker= its Broker as "host:port"; empty (the default) for the one that the network announces. =exclude= is an array of Port-Addresses (0-32767) that get no RDM, for lines whose devices misbehave when they do.
 
 ={"address": "lighting.cue.INDEX", "message": "cue", "action": "start", "path": "/eos/cue/{index}/fire"}=
 

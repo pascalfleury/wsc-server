@@ -6,7 +6,10 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stop_token>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -16,6 +19,7 @@
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
@@ -52,6 +56,9 @@
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/outputs/udp_sender.h"
 #include "src/platform/net_interfaces.h"
+#include "src/rdm/rdm.h"
+#include "src/rdmnet/controller.h"
+#include "src/rdmnet/link.h"
 #include "src/routing/routed_session.h"
 #include "src/routing/router.h"
 #include "src/translators/midi/midi_to_wsc.h"
@@ -98,6 +105,21 @@ Feedback RdmFeedback(const RdmDevice& device, bool present) {
   config::Json message = {{"source", "rdm"}, {"id", entry["id"]}};
   message["value"] = present ? std::move(entry) : config::Json();
   return {.message = std::move(message), .address = "", .event = false};
+}
+
+// And when a device reports a changed parameter by itself (RDMnet).
+Feedback RdmParameterFeedback(const rdmnet::Answer& answer) {
+  return {.message = {{"source", "rdm"},
+                      {"id", rdm::ToString(answer.uid)},
+                      {"sub_device", answer.sub_device},
+                      {"parameter",
+                       absl::StrCat(absl::Hex(answer.pid, absl::kZeroPad4))},
+                      {"value",
+                       absl::BytesToHexString(std::string_view(
+                           reinterpret_cast<const char*>(answer.data.data()),
+                           answer.data.size()))}},
+          .address = "",
+          .event = false};
 }
 
 // Frees idle frames once a second (DATAPATH.org, idle eviction).
@@ -365,6 +387,35 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   usb_dmx::UsbDmxService usb_dmx(io.get_executor(), *scanner, *opener,
                                  settings_.usb_dmx, absl::Seconds(1),
                                  std::move(usb_rdm));
+  absl::StatusOr<std::unique_ptr<rdmnet::Link>> rdmnet =
+      absl::UnavailableError("RDM is off");
+  if (settings_.rdm_enabled) {
+    rdmnet = rdmnet::Link::Create(
+        io.get_executor(),
+        {.cid = server_id_,
+         .uid = ServerRdmUid(server_id_),
+         .scope = settings_.rdmnet_scope,
+         .label = store_->Get("/server/name").value().get<std::string>(),
+         .version = std::string(Version())},
+        settings_.rdmnet_broker,
+        {.on_broker =
+             [&rdm](const std::optional<rdmnet::BrokerAddress>& broker) {
+               if (rdm) rdm->OnRdmnetBroker(broker);
+             },
+         .on_devices =
+             [&rdm](std::set<rdm::Uid> devices) {
+               if (rdm) rdm->OnRdmnetDevices(std::move(devices));
+             },
+         .on_answer =
+             [&rdm](rdmnet::Answer answer) {
+               if (rdm) rdm->OnRdmnetAnswer(std::move(answer));
+             },
+         .on_no_answer =
+             [&rdm](uint32_t id) {
+               if (rdm) rdm->OnRdmnetNoAnswer(id);
+             }});
+    if (!rdmnet.ok()) LOG(WARNING) << "no RDMnet: " << rdmnet.status();
+  }
   const bool listening = artnet_listener.ok();
   DatagramSender& rdm_sender =
       listening ? static_cast<DatagramSender&>(**artnet_listener) : **udp;
@@ -377,8 +428,12 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                 .on_change =
                     [&feedback](const RdmDevice& device, bool present) {
                       feedback.Publish(RdmFeedback(device, present));
+                    },
+                .on_parameter =
+                    [&feedback](const rdmnet::Answer& answer) {
+                      feedback.Publish(RdmParameterFeedback(answer));
                     }},
-      rdm_sender, usb_dmx, metrics_);
+      rdm_sender, usb_dmx, rdmnet.ok() ? rdmnet->get() : nullptr, metrics_);
   RETURN_IF_ERROR(router.Register(rdm_output));
   if (settings_.rdm_enabled && !listening) {
     LOG(WARNING) << "no RDM through Art-Net: it needs the Art-Net port";

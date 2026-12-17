@@ -168,7 +168,8 @@ Json ArtNetJson(const std::vector<ArtNetStreams::SeenNode>& nodes,
   return {{"devices", std::move(devices)}, {"broadcast", std::move(addresses)}};
 }
 
-Json RdmJson(const rdm::Uid& server, const std::vector<RdmDevice>& devices) {
+Json RdmJson(const rdm::Uid& server, const std::vector<RdmDevice>& devices,
+             const std::optional<rdmnet::BrokerAddress>& broker) {
   Json list = Json::array();
   for (const RdmDevice& device : devices) {
     Json entry = RdmAddressJson(device.port);
@@ -176,7 +177,9 @@ Json RdmJson(const rdm::Uid& server, const std::vector<RdmDevice>& devices) {
     entry["last_seen"] = Timestamp(device.last_seen);
     list.push_back(std::move(entry));
   }
-  return {{"uid", rdm::ToString(server)}, {"devices", std::move(list)}};
+  return {{"uid", rdm::ToString(server)},
+          {"rdmnet_broker", broker ? Json(rdmnet::ToString(*broker)) : Json()},
+          {"devices", std::move(list)}};
 }
 
 void ServerStatus::Started(uint64_t generation, uint16_t ws_port,
@@ -302,16 +305,20 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
                      }}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/rdm",
-       .schema = Object({{"uid", kString}, {"devices", kArray}}),
+       .schema = Object({{"uid", kString},
+                         {"rdmnet_broker", {{"type", {"string", "null"}}}},
+                         {"devices", kArray}}),
        .get = [&rdm = sources.rdm, to_wall] {
          // As for /artnet.
          auto promise = std::make_shared<std::promise<Json>>();
          std::future<Json> result = promise->get_future();
-         rdm.WithDevices([promise, to_wall,
-                          uid = rdm.uid()](std::vector<RdmDevice> devices) {
-           for (RdmDevice& device : devices) device.last_seen += to_wall;
-           promise->set_value(RdmJson(uid, devices));
-         });
+         rdm.WithDevices(
+             [promise, to_wall, uid = rdm.uid()](
+                 std::vector<RdmDevice> devices,
+                 const std::optional<rdmnet::BrokerAddress>& broker) {
+               for (RdmDevice& device : devices) device.last_seen += to_wall;
+               promise->set_value(RdmJson(uid, devices, broker));
+             });
          if (result.wait_for(kStrandWait) != std::future_status::ready) {
            return Json();
          }

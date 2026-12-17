@@ -25,6 +25,7 @@
 #include "src/outputs/rdm/rdm_adapter.h"
 #include "src/outputs/rdm/rdm_port.h"
 #include "src/rdm/rdm.h"
+#include "src/rdmnet/controller.h"
 #include "src/shaping/universe_stream.h"
 #include "src/usb_dmx/api/device_table.h"
 #include "src/usb_dmx/api/dmx_ports.h"
@@ -94,7 +95,8 @@ config::Json UsbDmxJson(const usb_dmx::DeviceTable& table);
 config::Json ArtNetJson(const std::vector<ArtNetStreams::SeenNode>& nodes,
                         const std::vector<Ipv4Endpoint>& broadcast);
 config::Json RdmJson(const rdm::Uid& server,
-                     const std::vector<RdmDevice>& devices);
+                     const std::vector<RdmDevice>& devices,
+                     const std::optional<rdmnet::BrokerAddress>& broker);
 
 // Runs its argument on an output's strand with the output's streams.
 using WithStreams =

@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "gmock/gmock.h"
@@ -21,6 +22,8 @@
 #include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/metrics/metrics.h"
 #include "src/rdm/rdm.h"
+#include "src/rdmnet/controller.h"
+#include "src/rdmnet/link.h"
 #include "src/routing/message.h"
 #include "testing/fake_datagram_sender.h"
 #include "testing/fake_dmx_ports.h"
@@ -48,6 +51,14 @@ usb_dmx::DeviceEntry Entry(const usb_dmx::UsbId& id,
   }
   return entry;
 }
+
+class FakeCommandSender final : public rdmnet::CommandSender {
+ public:
+  void Send(uint32_t id, rdmnet::Command command) override {
+    sent.emplace_back(id, std::move(command));
+  }
+  std::vector<std::pair<uint32_t, rdmnet::Command>> sent;
+};
 
 // Three USB DMX outputs, each with the RDM device of its number.
 class RdmAdapterTest : public ::testing::Test {
@@ -102,13 +113,20 @@ class RdmAdapterTest : public ::testing::Test {
   Metrics metrics_;
   FakeDatagramSender sender_;
   usb_dmx::FakeDmxPortDirectory ports_;
+  FakeCommandSender rdmnet_;
+  std::vector<rdmnet::Answer> parameters_;
   RdmAdapter adapter_{io_.get_executor(),
                       clock_,
                       RdmConfig{.enabled = true,
                                 .server = {.manufacturer = 0x7FF0, .device = 1},
-                                .artnet = false},
+                                .artnet = false,
+                                .on_parameter =
+                                    [this](const rdmnet::Answer& answer) {
+                                      parameters_.push_back(answer);
+                                    }},
                       sender_,
                       ports_,
+                      &rdmnet_,
                       metrics_};
 };
 
@@ -136,12 +154,68 @@ TEST_F(RdmAdapterTest, SendsAGetToThePortOfTheDevice) {
   EXPECT_THAT(sink->answers, SizeIs(0));  // the device has not answered yet
 }
 
-TEST_F(RdmAdapterTest, WithoutTheArtNetPortOnlyUsbWorks) {
+TEST_F(RdmAdapterTest, WithoutTheArtNetPortUdpIsRefused) {
   const auto sink = Submit(wsc::QueryType::kDiscover, "", wsc::Iface::kUdp,
                            wsc::AddrType::kNone, {});
   ASSERT_THAT(sink->results, SizeIs(1));
   EXPECT_THAT(wsc::GetErrorCode(sink->results[0].status),
               Optional(wsc::ErrorCode::kConfigError));
+}
+
+TEST_F(RdmAdapterTest, CarriesAGetThroughTheRdmnetBroker) {
+  constexpr std::array<uint8_t, 6> kBroker = {10, 0, 0, 9, 0x22, 0xB8};
+  const auto get = [&] {
+    return Submit(wsc::QueryType::kRdmGet, "6574:00000009/0060",
+                  wsc::Iface::kTcp, wsc::AddrType::kIpv4, kBroker);
+  };
+  const auto no_broker = get();
+  ASSERT_THAT(no_broker->results, SizeIs(1));
+  EXPECT_THAT(wsc::GetErrorCode(no_broker->results[0].status),
+              Optional(wsc::ErrorCode::kNoRoute));
+
+  adapter_.OnRdmnetBroker(
+      rdmnet::BrokerAddress{.ip = {10, 0, 0, 9}, .port = 8888});
+  adapter_.OnRdmnetDevices({Device(9)});
+  Run();
+  rdmnet_.sent.clear();  // the question for its endpoints
+  const auto sink = get();
+  ASSERT_THAT(rdmnet_.sent, SizeIs(1));
+  EXPECT_EQ(rdmnet_.sent[0].second.uid, Device(9));
+  EXPECT_EQ(rdmnet_.sent[0].second.pid, 0x0060);
+  adapter_.OnRdmnetAnswer({.sequence = rdmnet_.sent[0].first,
+                           .gateway = Device(9),
+                           .uid = Device(9),
+                           .pid = 0x0060,
+                           .data = {1, 2}});
+  Run();
+  ASSERT_THAT(sink->answers, SizeIs(1));
+  EXPECT_THAT(sink->answers[0].answer.data, testing::ElementsAre(1, 2));
+  EXPECT_THAT(parameters_, SizeIs(0));
+
+  // The Broker goes while a GET waits.
+  const auto late = get();
+  adapter_.OnRdmnetBroker(std::nullopt);
+  Run();
+  ASSERT_THAT(late->answers, SizeIs(1));
+  EXPECT_EQ(late->answers[0].answer.status, wsc::AnswerStatus::kNotFound);
+  EXPECT_EQ(Discover(wsc::Iface::kTcp), "[]");
+}
+
+TEST_F(RdmAdapterTest, PassesOnWhatRdmnetDevicesReport) {
+  adapter_.OnRdmnetAnswer({.sequence = std::nullopt,
+                           .gateway = Device(9),
+                           .uid = Device(9),
+                           .pid = 0x00F0,
+                           .data = {0, 7}});
+  // About the tables, which the adapter keeps itself.
+  adapter_.OnRdmnetAnswer({.sequence = std::nullopt,
+                           .gateway = Device(9),
+                           .uid = Device(9),
+                           .pid = 0x0901,
+                           .data = {0, 0, 0, 1}});
+  Run();
+  ASSERT_THAT(parameters_, SizeIs(1));
+  EXPECT_EQ(parameters_[0].pid, 0x00F0);
 }
 
 }  // namespace

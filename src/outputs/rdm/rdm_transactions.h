@@ -42,7 +42,6 @@ class RdmTransactions {
   // How long a device with nothing to say about a SET is left alone.
   static constexpr absl::Duration kPollInterval = absl::Seconds(1);
   static constexpr size_t kMaxQueued = 64;  // per port
-  static constexpr size_t kMaxAnswer = 60000;
 
   // Sends as `server`; counts into `metrics` under /outputs/rdm.
   RdmTransactions(const rdm::Uid& server, Sender send, Metrics& metrics);

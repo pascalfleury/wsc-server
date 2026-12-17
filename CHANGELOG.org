@@ -23,6 +23,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - RDM through USB: Enttec DMX USB Pro (firmware 2.4 or later), Pro Mk2 and DMXKing ultraDMX RDM Pro. =rdm= in =/usb_dmx/devices= turns it off for a device.
 - The build has ETC's RDMnet library, for RDM over the network.
 - The server can find an RDMnet Broker (E1.33) and keep a connection to it.
+- RDM through RDMnet (E1.33): the server connects to the Broker that the network announces, or to =/outputs/rdm/rdmnet_broker=, and reaches the devices there and behind gateways. Consoles also hear of parameters that change at a device.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

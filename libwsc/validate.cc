@@ -38,7 +38,7 @@ constexpr std::array<uint8_t, 256> kIfacesByProtocol = [] {
   allow(kArtNet, {kUdp});
   allow(kSacn, {kUdp});
   allow(kKinet, {kUdp});
-  allow(kRdm, {kSerial, kUsb, kUdp});
+  allow(kRdm, {kSerial, kUsb, kUdp, kTcp});  // TCP is EXT: RDMnet
   allow(kMidi, {kSerial, kUsb, kUdp});
   allow(kMidi2, {kUsb, kUdp});
   allow(kMsc, {kSerial, kUsb, kUdp});

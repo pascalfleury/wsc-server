@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <utility>
 #include <variant>
@@ -34,7 +35,8 @@ rdm::Uid ServerRdmUid(const Uuid& server_id) {
 RdmAdapter::RdmAdapter(const asio::any_io_executor& executor,
                        const Clock& clock, RdmConfig config,
                        DatagramSender& sender,
-                       usb_dmx::DmxPortDirectory& usb_ports, Metrics& metrics)
+                       usb_dmx::DmxPortDirectory& usb_ports,
+                       rdmnet::CommandSender* rdmnet, Metrics& metrics)
     : strand_(asio::make_strand(executor)),
       timer_(strand_, [this] { Tick(); }),
       clock_(clock),
@@ -48,6 +50,10 @@ RdmAdapter::RdmAdapter(const asio::any_io_executor& executor,
             return Send(port, message);
           },
           metrics),
+      rdmnet_(rdmnet),
+      rdmnet_devices_([this](rdmnet::Command command) {
+        rdmnet_->Send(++last_command_, std::move(command));
+      }),
       applied_(metrics.At({"outputs", "rdm", "applied"})),
       rejected_(metrics.At({"outputs", "rdm", "rejected"})) {}
 
@@ -61,6 +67,7 @@ void RdmAdapter::Submit(Message message) {
 void RdmAdapter::RemoveSource(SourceId source) {
   asio::post(strand_, [this, source] {
     transactions_.Remove(source);
+    rdmnet_requests_.Remove(source);
     Tick();
   });
 }
@@ -129,10 +136,67 @@ void RdmAdapter::OnUsbDevices(uint32_t port_id, std::vector<rdm::Uid> uids) {
   });
 }
 
+void RdmAdapter::OnRdmnetBroker(
+    const std::optional<rdmnet::BrokerAddress>& broker) {
+  asio::post(strand_, [this, broker] {
+    broker_ = broker;
+    // The new one sends its devices.
+    rdmnet_devices_.OnGateways({}, clock_.Now());
+    rdmnet_requests_.FailAll();
+    Tick();
+  });
+}
+
+void RdmAdapter::OnRdmnetDevices(std::set<rdm::Uid> devices) {
+  asio::post(strand_, [this, devices = std::move(devices)] {
+    rdmnet_devices_.OnGateways(devices, clock_.Now());
+    Tick();
+  });
+}
+
+void RdmAdapter::OnRdmnetAnswer(rdmnet::Answer answer) {
+  asio::post(strand_, [this, answer = std::move(answer)] {
+    const bool about_tables = rdmnet_devices_.OnAnswer(answer, clock_.Now());
+    const bool asked = rdmnet_requests_.OnAnswer(answer);
+    if (!answer.sequence && !about_tables && !asked && !answer.nack &&
+        config_.on_parameter) {
+      config_.on_parameter(answer);
+    }
+    Tick();
+  });
+}
+
+void RdmAdapter::OnRdmnetNoAnswer(uint32_t id) {
+  asio::post(strand_, [this, id] {
+    rdmnet_requests_.OnNoAnswer(id);
+    Tick();
+  });
+}
+
 void RdmAdapter::WithDevices(
-    absl::AnyInvocable<void(std::vector<RdmDevice>)> use) {
-  asio::post(strand_,
-             [this, use = std::move(use)]() mutable { use(AllDevices()); });
+    absl::AnyInvocable<void(std::vector<RdmDevice>,
+                            std::optional<rdmnet::BrokerAddress>)>
+        use) {
+  asio::post(strand_, [this, use = std::move(use)]() mutable {
+    use(AllDevices(), broker_);
+  });
+}
+
+absl::Status RdmAdapter::Check(const RdmQuery& query) const {
+  if (query.transport == RdmQuery::Transport::kArtNet && !config_.artnet) {
+    return wsc::Error(wsc::ErrorCode::kConfigError,
+                      "no RDM through Art-Net: another program has its port");
+  }
+  if (query.transport == RdmQuery::Transport::kRdmnet && rdmnet_ == nullptr) {
+    return wsc::Error(wsc::ErrorCode::kConfigError,
+                      "RDMnet did not start; the server's log says why");
+  }
+  if (query.transport == RdmQuery::Transport::kRdmnet && query.gateway &&
+      (!broker_ || broker_->ip != *query.gateway)) {
+    return wsc::Error(wsc::ErrorCode::kNoRoute,
+                      "the server is not connected to this RDMnet Broker");
+  }
+  return absl::OkStatus();
 }
 
 void RdmAdapter::Handle(const Message& message) {
@@ -142,11 +206,9 @@ void RdmAdapter::Handle(const Message& message) {
     Report(message, query.status());
     return;
   }
-  if (!query->usb && !config_.artnet) {
+  if (absl::Status status = Check(*query); !status.ok()) {
     rejected_.Add();
-    Report(message,
-           wsc::Error(wsc::ErrorCode::kConfigError,
-                      "no RDM through Art-Net: another program has its port"));
+    Report(message, std::move(status));
     return;
   }
   applied_.Add();
@@ -167,10 +229,24 @@ void RdmAdapter::Handle(const Message& message) {
     answer(FormatAnswer(*query, RdmResult{}));
     return;
   }
-  transactions_.Add(device->port, *query, message.source,
-                    [answer, query = *query](RdmResult result) {
-                      answer(FormatAnswer(query, std::move(result)));
-                    });
+  auto done = [answer, query = *query](RdmResult result) {
+    answer(FormatAnswer(query, std::move(result)));
+  };
+  const auto* rdmnet = std::get_if<RdmnetPort>(&device->port);
+  if (rdmnet == nullptr) {
+    transactions_.Add(device->port, *query, message.source, std::move(done));
+    return;
+  }
+  if (rdmnet_requests_.Add(++last_command_, message.source, clock_.Now(),
+                           std::move(done))) {
+    rdmnet_->Send(last_command_, {.gateway = rdmnet->gateway,
+                                  .endpoint = rdmnet->endpoint,
+                                  .uid = query->uid,
+                                  .sub_device = query->sub_device,
+                                  .set = query->kind == RdmQuery::Kind::kSet,
+                                  .pid = query->pid,
+                                  .data = query->data});
+  }
 }
 
 absl::Status RdmAdapter::Send(const RdmPort& port,
@@ -189,7 +265,18 @@ absl::Status RdmAdapter::Send(const RdmPort& port,
 }
 
 std::vector<RdmDevice> RdmAdapter::Devices(const RdmQuery& query) const {
-  if (!query.usb) return devices_.List(query.gateway);
+  switch (query.transport) {
+    case RdmQuery::Transport::kArtNet:
+      return devices_.List(query.gateway);
+    case RdmQuery::Transport::kUsb:
+      return UsbDevicesOf(query);
+    case RdmQuery::Transport::kRdmnet:
+      return rdmnet_devices_.List();
+  }
+  return {};
+}
+
+std::vector<RdmDevice> RdmAdapter::UsbDevicesOf(const RdmQuery& query) const {
   // The n-th of all the outputs, as for DMX512 (USB_DMX.org, Addressing).
   std::optional<uint32_t> only;
   if (query.serial_port) {
@@ -215,16 +302,18 @@ std::vector<RdmDevice> RdmAdapter::Devices(const RdmQuery& query) const {
 
 std::vector<RdmDevice> RdmAdapter::AllDevices() const {
   std::vector<RdmDevice> list = devices_.List(std::nullopt);
-  RdmQuery all_usb;
-  all_usb.usb = true;
-  const std::vector<RdmDevice> usb = Devices(all_usb);
-  list.insert(list.end(), usb.begin(), usb.end());
+  for (const std::vector<RdmDevice>& more :
+       {UsbDevicesOf(RdmQuery{}), rdmnet_devices_.List()}) {
+    list.insert(list.end(), more.begin(), more.end());
+  }
   return list;
 }
 
 void RdmAdapter::Tick() {
   const absl::Time now = clock_.Now();
-  const absl::Time next = std::min(devices_.Tick(now), transactions_.Tick(now));
+  const absl::Time next =
+      std::min({devices_.Tick(now), transactions_.Tick(now),
+                rdmnet_devices_.Tick(now), rdmnet_requests_.Tick(now)});
   ReportChanges();
   timer_.ArmFor(next, now);
 }

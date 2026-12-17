@@ -262,6 +262,27 @@ std::vector<ValueError> CheckSacnInput(const Json& subtree) {
   return errors;
 }
 
+std::vector<ValueError> CheckRdm(const Json& subtree) {
+  const std::string scope = subtree["rdmnet_scope"].get<std::string>();
+  const std::string broker = subtree["rdmnet_broker"].get<std::string>();
+  std::vector<ValueError> errors;
+  // The schema counts characters, RDMnet bytes.
+  if (scope.size() > 62) {
+    errors.push_back({.path = "/outputs/rdm/rdmnet_scope",
+                      .code = "maxLength",
+                      .message = "a scope has at most 62 bytes",
+                      .params = {{"value", scope}}});
+  }
+  if (const auto host = rdmnet::ParseBrokerHost(broker);
+      !broker.empty() && !host.ok()) {
+    errors.push_back({.path = "/outputs/rdm/rdmnet_broker",
+                      .code = "bad_address",
+                      .message = std::string(host.status().message()),
+                      .params = {{"value", broker}}});
+  }
+  return errors;
+}
+
 // Rules of /usb_dmx/devices the schema cannot express.
 std::vector<ValueError> CheckUsbDmxDevices(const Json& devices) {
   std::vector<ValueError> errors;
@@ -473,11 +494,12 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
       {.path = "/outputs/rdm",
        .schema = Object(
            {{"enabled",
-             Restart({{"type", "boolean"},
-                      {"description",
-                       "Find RDM devices through Art-Net gateways and USB DMX "
-                       "devices, and let consoles read and set their "
-                       "parameters."}})},
+             Restart(
+                 {{"type", "boolean"},
+                  {"description",
+                   "Find RDM devices through Art-Net gateways, USB DMX devices "
+                   "and the RDMnet Broker, and let consoles read and set "
+                   "their parameters."}})},
             {"exclude",
              Restart({{"type", "array"},
                       {"items",
@@ -486,9 +508,23 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                         {"maximum", kPortAddresses.last}}},
                       {"description",
                        "Art-Net Port-Addresses (0-32767) without RDM, for "
-                       "lines whose devices misbehave when they get it."}})}}),
-       .defaults = {{"enabled", false}, {"exclude", Json::array()}},
-       .check = nullptr,
+                       "lines whose devices misbehave when they get it."}})},
+            {"rdmnet_scope",
+             Restart({{"type", "string"},
+                      {"minLength", 1},
+                      {"maxLength", 62},
+                      {"description",
+                       "The scope whose RDMnet Broker the server uses."}})},
+            {"rdmnet_broker",
+             Restart({{"type", "string"},
+                      {"description",
+                       "The RDMnet Broker as <host>:<port>; empty: the one "
+                       "that the network announces for the scope."}})}}),
+       .defaults = {{"enabled", false},
+                    {"exclude", Json::array()},
+                    {"rdmnet_scope", "default"},
+                    {"rdmnet_broker", ""}},
+       .check = CheckRdm,
        .apply = nullptr},
       {.path = "/inputs/midi",
        .schema = Object(
@@ -560,10 +596,18 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .rdm_enabled = cfg["outputs"]["rdm"]["enabled"].get<bool>(),
       .rdm_excluded =
           cfg["outputs"]["rdm"]["exclude"].get<std::set<uint16_t>>(),
+      .rdmnet_scope = cfg["outputs"]["rdm"]["rdmnet_scope"].get<std::string>(),
       .sacn_input = {},
       .sacn_input_interface = {},
       .usb_dmx = {},
   };
+  if (const std::string broker =
+          cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>();
+      !broker.empty()) {
+    const auto host = rdmnet::ParseBrokerHost(broker);
+    if (!host.ok()) return host.status();
+    settings.rdmnet_broker = *host;
+  }
   for (const auto& [key, device] : cfg["usb_dmx"]["devices"].items()) {
     const std::string kind = device.value("kind", "auto");
     settings.usb_dmx.devices.push_back(

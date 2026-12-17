@@ -167,8 +167,8 @@ void RdmTransactions::OnAnswer(Queue& queue, Queue::iterator it,
     case rdm::ResponseType::kAck:
     case rdm::ResponseType::kAckOverflow:
       t.data.insert(t.data.end(), response.data.begin(), response.data.end());
-      if (t.data.size() > kMaxAnswer) {
-        t.data.resize(kMaxAnswer);
+      if (t.data.size() > kMaxRdmAnswer) {
+        t.data.resize(kMaxRdmAnswer);
         Finish(queue, it, RdmResult::Outcome::kTruncated, std::move(t.data));
       } else if (response.type == rdm::ResponseType::kAck) {
         Finish(queue, it, RdmResult::Outcome::kAck, std::move(t.data));

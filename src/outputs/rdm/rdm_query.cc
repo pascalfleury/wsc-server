@@ -79,21 +79,26 @@ absl::StatusOr<RdmQuery> ParseRdmQuery(const wsc::Packet& packet) {
   // The options of the Transport Descriptor: where the devices are, for now.
   const wsc::TransportDescriptor& td = *packet.transport;
   const std::span<const uint8_t> a = td.addr_data;
-  query.usb = td.iface != wsc::Iface::kUdp;
-  if (td.addr_type == wsc::AddrType::kIpv4 && !query.usb && a.size() >= 4) {
-    // The port is not used: gateways listen on the Art-Net port.
+  using Transport = RdmQuery::Transport;
+  query.transport = td.iface == wsc::Iface::kUdp   ? Transport::kArtNet
+                    : td.iface == wsc::Iface::kTcp ? Transport::kRdmnet
+                                                   : Transport::kUsb;
+  const bool usb = query.transport == Transport::kUsb;
+  if (td.addr_type == wsc::AddrType::kIpv4 && !usb && a.size() >= 4) {
+    // The port is not used: gateways listen on the Art-Net port, and the
+    // server is connected to one Broker.
     std::ranges::copy(a.first(4), query.gateway.emplace().begin());
-  } else if (td.addr_type == wsc::AddrType::kUsb && query.usb &&
+  } else if (td.addr_type == wsc::AddrType::kUsb && usb &&
              a.size() >= 4) {  // [u16 vendor][u16 product]
     query.usb_id = {.vendor = static_cast<uint16_t>((a[0] << 8) | a[1]),
                     .product = static_cast<uint16_t>((a[2] << 8) | a[3])};
-  } else if (td.addr_type == wsc::AddrType::kSerial && query.usb &&
+  } else if (td.addr_type == wsc::AddrType::kSerial && usb &&
              !a.empty()) {  // [u8 port index]
     query.serial_port = a[0];
   } else if (td.addr_type != wsc::AddrType::kNone) {
     return Invalid(
-        "RDM takes an IPv4 address over UDP, a USB or SERIAL address over USB "
-        "and SERIAL, or none");
+        "RDM takes an IPv4 address over UDP and TCP, a USB or SERIAL address "
+        "over USB and SERIAL, or none");
   }
 
   switch (state_query->type) {
@@ -166,6 +171,10 @@ QueryAnswer FormatAnswer(const RdmQuery& /*query*/,
 Json RdmAddressJson(const RdmPort& port) {
   if (const auto* usb = std::get_if<UsbPort>(&port)) {
     return {{"usb_id", ToString(usb->usb_id)}, {"port_id", usb->port_id}};
+  }
+  if (const auto* rdmnet = std::get_if<RdmnetPort>(&port)) {
+    return {{"gateway", rdm::ToString(rdmnet->gateway)},
+            {"endpoint", rdmnet->endpoint}};
   }
   const auto& gateway = std::get<GatewayPort>(port);
   const std::array<uint8_t, 4>& ip = gateway.ip;

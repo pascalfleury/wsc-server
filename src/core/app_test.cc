@@ -207,6 +207,10 @@ TEST_F(AppTest, RdmIsOffUntilConfigured) {
   config::ConfigStore& store = (*app)->store();
   EXPECT_THAT(Codes(store.Patch("/outputs/rdm/exclude", {32768}).status()),
               testing::ElementsAre("maximum"));
+  EXPECT_THAT(Codes(store.Patch("/outputs/rdm/rdmnet_broker", "desk").status()),
+              testing::ElementsAre("bad_address"));
+  EXPECT_THAT(Codes(store.Patch("/outputs/rdm/rdmnet_scope", "").status()),
+              testing::ElementsAre("minLength"));
   ASSERT_TRUE(store.Patch("/outputs/rdm/enabled", true).ok());
   EXPECT_EQ(store.PendingRestart().size(), 1u);
 }

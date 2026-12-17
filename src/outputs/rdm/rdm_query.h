@@ -2,6 +2,7 @@
 #define WSC_SERVER_SRC_OUTPUTS_RDM_RDM_QUERY_H_
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -21,12 +22,15 @@
 // and what it changes in the answer is done in FormatAnswer().
 namespace wsc_server {
 
+// Longer answers of a device are cut.
+inline constexpr size_t kMaxRdmAnswer = 60000;
+
 struct RdmQuery {
   enum class Kind : uint8_t { kDiscover, kGet, kSet };
   Kind kind = Kind::kDiscover;
-  // Through USB DMX devices, else through Art-Net gateways.
-  bool usb = false;
-  // Only this gateway, when given.
+  enum class Transport : uint8_t { kArtNet, kUsb, kRdmnet };
+  Transport transport = Transport::kArtNet;
+  // Only this Art-Net gateway or RDMnet Broker, when given.
   std::optional<std::array<uint8_t, 4>> gateway = std::nullopt;
   // Only these USB DMX outputs, when given: those of devices with this ID, or
   // the n-th of all.
@@ -60,7 +64,8 @@ QueryAnswer FormatAnswer(const RdmQuery& query, RdmResult result);
 QueryAnswer FormatAnswer(const RdmQuery& query,
                          std::span<const RdmDevice> devices);
 
-// Where a device is: {"ip", "port_address"} or {"usb_id", "port_id"}.
+// Where a device is: {"ip", "port_address"}, {"usb_id", "port_id"} or
+// {"gateway", "endpoint"}.
 config::Json RdmAddressJson(const RdmPort& port);
 
 // A device as DISCOVER lists it.

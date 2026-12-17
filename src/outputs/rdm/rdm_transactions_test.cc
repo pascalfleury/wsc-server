@@ -297,7 +297,7 @@ TEST_F(RdmTransactionsTest, PutsAnAnswerInPartsTogether) {
   }
   ASSERT_EQ(results_.size(), 2u);
   EXPECT_EQ(results_[1].outcome, Outcome::kTruncated);
-  EXPECT_EQ(results_[1].data.size(), RdmTransactions::kMaxAnswer);
+  EXPECT_EQ(results_[1].data.size(), kMaxRdmAnswer);
 
   // Parts without data never end by their size.
   Add(Get());

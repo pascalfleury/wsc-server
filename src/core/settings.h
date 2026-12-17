@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "src/feedback/feedback_router.h"
 #include "src/outputs/midi/midi_map.h"
 #include "src/outputs/osc/osc_map.h"
+#include "src/rdmnet/broker_finder.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
 #include "src/translators/sacn/sacn_to_wsc.h"
@@ -52,9 +54,12 @@ struct Settings {
   LossAction artnet_loss_action = LossAction::kHold;
   bool artnet_sync = false;
   bool artnet_strict = false;
-  // RDM through Art-Net gateways, and the Port-Addresses it leaves alone.
+  // RDM, and the Art-Net Port-Addresses it leaves alone.
   bool rdm_enabled = false;
   std::set<uint16_t> rdm_excluded;
+  // The RDMnet scope, and its Broker; none: found through DNS-SD.
+  std::string rdmnet_scope = "default";
+  std::optional<rdmnet::BrokerHost> rdmnet_broker = std::nullopt;
   // E1.31 input (F-30..F-33); none: no sACN input socket.
   std::vector<SacnInputRoute> sacn_input;
   std::array<uint8_t, 4> sacn_input_interface{};  // 0.0.0.0: OS default

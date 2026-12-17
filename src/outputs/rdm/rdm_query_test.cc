@@ -118,7 +118,7 @@ TEST(RdmQueryTest, ReadsWhichUsbOutputs) {
   td.iface = wsc::Iface::kUsb;
   absl::StatusOr<RdmQuery> query = ParseRdmQuery(packet);
   ASSERT_TRUE(query.ok()) << query.status();
-  EXPECT_TRUE(query->usb);
+  EXPECT_EQ(query->transport, RdmQuery::Transport::kUsb);
   EXPECT_FALSE(query->usb_id.has_value());
 
   td.addr_type = wsc::AddrType::kUsb;
@@ -168,6 +168,15 @@ TEST(RdmQueryTest, ListsDevicesAsJson) {
   EXPECT_EQ(text(FormatAnswer(RdmQuery{}, std::vector<RdmDevice>{usb})),
             R"([{"address":{"port_id":4,"usb_id":"0403:6001"},)"
             R"("id":"6574:00000002","protocol":"rdm"}])");
+
+  const RdmDevice behind_rdmnet = {
+      .uid = {.manufacturer = 0x6574, .device = 3},
+      .port = RdmnetPort{.gateway = {.manufacturer = 0x1111, .device = 9},
+                         .endpoint = 2},
+      .last_seen = {}};
+  EXPECT_EQ(text(FormatAnswer(RdmQuery{}, std::vector{behind_rdmnet})),
+            R"([{"address":{"endpoint":2,"gateway":"1111:00000009"},)"
+            R"("id":"6574:00000003","protocol":"rdm"}])");
 
   // More than one answer holds: cut at an entry, and said so.
   const QueryAnswer many =

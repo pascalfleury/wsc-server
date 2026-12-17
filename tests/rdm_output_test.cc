@@ -216,7 +216,7 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAnArtNetGateway) {
                               EXPECT_TRUE(present);
                               found.set_value(device);
                             }},
-              sender, usb_ports, metrics);
+              sender, usb_ports, nullptr, metrics);
   (*listener)->Start();
   std::jthread runner([&io] { io.run(); });
 
@@ -296,7 +296,7 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAUsbWidget) {
                                 lost.set_value();
                               }
                             }},
-              no_artnet, service, metrics);
+              no_artnet, service, nullptr, metrics);
   service.Start();
   std::jthread runner([&io] { io.run(); });
 

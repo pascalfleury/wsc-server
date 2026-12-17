@@ -23,3 +23,15 @@ race:rtc::impl::Channel::resetCallbacks
 # when a connection opens and when it closes (lock-order inversion inside
 # libdbus, no project locks involved). Reported against dbus 1.14.10.
 deadlock:libdbus-1.so
+
+# ETC's RDMnet library stops its thread through a plain bool, and joins the
+# thread right after setting it. Reported against 1.0.0.11.
+race:^tick_thread_running$
+
+# ETC's RDMnet Broker, which only the tests link: the same kind of flags when
+# it stops, and a client's queue that is read and written under two different
+# locks. Reported against 1.0.0.11.
+race:ClientServiceThread::~ClientServiceThread
+race:ListenThread::~ListenThread
+race:LinuxBrokerSocketManager::Shutdown
+race:RPTController::Send

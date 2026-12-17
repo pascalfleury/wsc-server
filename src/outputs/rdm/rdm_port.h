@@ -28,8 +28,16 @@ struct UsbPort {
   friend auto operator<=>(const UsbPort&, const UsbPort&) = default;
 };
 
+// A port (endpoint) of a gateway at the RDMnet Broker, or the gateway itself.
+struct RdmnetPort {
+  rdm::Uid gateway;
+  uint16_t endpoint = 0;
+
+  friend auto operator<=>(const RdmnetPort&, const RdmnetPort&) = default;
+};
+
 // A line of RDM devices.
-using RdmPort = std::variant<GatewayPort, UsbPort>;
+using RdmPort = std::variant<GatewayPort, UsbPort, RdmnetPort>;
 
 struct RdmDevice {
   rdm::Uid uid;
