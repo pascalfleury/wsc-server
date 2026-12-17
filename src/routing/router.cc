@@ -3,10 +3,12 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 #include "libwsc/error.h"
+#include "libwsc/packet.h"
 #include "libwsc/status_macros.h"
 #include "libwsc/types.h"
 #include "libwsc/validate.h"
@@ -70,6 +72,13 @@ absl::Status Router::Route(Message message) const {
         wsc::ErrorCode::kConfigError,
         absl::StrCat("output adapter for ", Describe(td.protocol, td.iface),
                      " is disabled"));
+  }
+  if (std::holds_alternative<wsc::StateQuery>(packet.body) &&
+      !adapter.TakesQueries()) {
+    Answer(message, {.status = wsc::AnswerStatus::kNotSupported,
+                     .format = wsc::AnswerFormat::kRaw,
+                     .data = {}});
+    return absl::OkStatus();
   }
   adapter.Submit(std::move(message));
   return absl::OkStatus();

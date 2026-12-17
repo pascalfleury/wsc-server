@@ -196,6 +196,51 @@ TEST_F(SessionTest, ResetTimeoutCountsTheFiveSecondsFromNow) {
   EXPECT_TRUE(session_.CloseIfTimedOut());
 }
 
+// An RDM_GET; with GW = 0 it is for nobody.
+std::vector<uint8_t> RdmGet(uint32_t id, uint16_t flags) {
+  return EncodeOrDie(
+      {.header = {.flags =
+                      static_cast<uint16_t>(wsc::flags::kTransport | flags),
+                  .id = id},
+       .transport = wsc::TransportDescriptor{.protocol = wsc::Protocol::kRdm,
+                                             .iface = wsc::Iface::kUdp,
+                                             .addr_type = wsc::AddrType::kNone,
+                                             .addr_data = {},
+                                             .params = {}},
+       .body = wsc::StateQuery{.type = wsc::QueryType::kRdmGet,
+                               .target_id = "6574:00000001/0060",
+                               .extra = {}}});
+}
+
+TEST_F(SessionTest, QueriesForDevicesGoToTheHandlerWhichAnswersThem) {
+  Receive(RdmGet(5, wsc::flags::kGateway));
+  ASSERT_EQ(handled_.packets.size(), 1u);
+  EXPECT_TRUE(transport_.sent.empty());
+
+  // Larger than the session's buffer for short replies.
+  const std::vector<uint8_t> data(60000, 0xAB);
+  session_.OnAnswer(handled_.packets[0].packet.header,
+                    {.status = wsc::AnswerStatus::kPartial,
+                     .format = wsc::AnswerFormat::kRaw,
+                     .data = data});
+  const wsc::Packet packet = Sent(0);
+  const auto& answer = std::get<wsc::StateAnswer>(packet.body);
+  EXPECT_EQ(answer.query_id, 5u);
+  EXPECT_EQ(answer.status, wsc::AnswerStatus::kPartial);
+  EXPECT_EQ(answer.format, wsc::AnswerFormat::kRaw);
+  EXPECT_EQ(std::vector<uint8_t>(answer.data.begin(), answer.data.end()), data);
+
+  Receive(RdmGet(6, 0));
+  EXPECT_EQ(handled_.packets.size(), 1u);
+  const wsc::Packet refused = Sent(1);
+  EXPECT_EQ(std::get<wsc::StateAnswer>(refused.body).status,
+            wsc::AnswerStatus::kNotSupported);
+
+  session_.End();
+  session_.OnAnswer({.flags = 0, .id = 5}, {});
+  EXPECT_EQ(transport_.sent.size(), 2u);
+}
+
 TEST_F(SessionTest, SendsFeedbackOfAnySizeAsAnAnswerToNoQuery) {
   const std::string json = R"({"value":")" + std::string(5000, 'x') + R"("})";
   session_.SendFeedback(json);

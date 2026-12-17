@@ -30,6 +30,7 @@ class FakeOutputAdapter final : public OutputAdapter {
     return DeliveryModel::kCyclic;
   }
   [[nodiscard]] bool enabled() const override { return enabled_; }
+  [[nodiscard]] bool TakesQueries() const override { return takes_queries; }
   void Submit(Message message) override {
     Report(message, result);
     submitted.push_back(std::move(message));
@@ -37,6 +38,7 @@ class FakeOutputAdapter final : public OutputAdapter {
   void RemoveSource(SourceId source) override { removed.push_back(source); }
 
   bool enabled_ = true;
+  bool takes_queries = false;
   absl::Status result;
   std::vector<Message> submitted;
   std::vector<SourceId> removed;

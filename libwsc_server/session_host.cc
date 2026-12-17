@@ -47,6 +47,13 @@ void SessionHost::OnResult(const wsc::Header& header,
   });
 }
 
+void SessionHost::OnAnswer(const wsc::Header& header, QueryAnswer answer) {
+  asio::post(strand_,
+             [self = shared_from_this(), header, answer = std::move(answer)] {
+               self->session_.OnAnswer(header, answer);
+             });
+}
+
 bool SessionHost::ReadyForFeedback() const {
   return feedback_waiting_ < kMaxFeedbackWaiting && transport_->Ready();
 }

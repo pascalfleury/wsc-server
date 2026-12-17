@@ -24,9 +24,13 @@ class OutputAdapter {
   // False when disabled by config; the router answers CONFIG_ERROR.
   [[nodiscard]] virtual bool enabled() const = 0;
 
+  // Whether Submit() takes STATE_QUERY; otherwise the router answers them
+  // with NOT_SUPPORTED.
+  [[nodiscard]] virtual bool TakesQueries() const { return false; }
+
   // Takes a validated message for one of its protocols. Called on any thread;
   // the adapter posts it to its own strand, and reports the result exactly once
-  // with Report() (message.h).
+  // with Report() or Answer() (message.h).
   virtual void Submit(Message message) = 0;
 
   // The source is gone (session closed or timed out, sACN source lost): it

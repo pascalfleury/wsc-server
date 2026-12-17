@@ -16,6 +16,7 @@
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
 #include "libwsc_server/frame.h"
+#include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
 #include "testing/fake_output_adapter.h"
@@ -126,6 +127,25 @@ TEST(RouterTest, AnswersConfigErrorForADisabledAdapter) {
       RouteError(router, Forward(wsc::Protocol::kSacn, wsc::Iface::kUdp)),
       Optional(wsc::ErrorCode::kConfigError));
   EXPECT_TRUE(sacn.submitted.empty());
+}
+
+TEST(RouterTest, AnswersQueriesForAdaptersThatTakeNone) {
+  FakeAdapter sacn(wsc::Protocol::kSacn, {wsc::Iface::kUdp});
+  Router router;
+  ASSERT_TRUE(router.Register(sacn).ok());
+  const auto sink = std::make_shared<FakeReplySink>();
+  Message message = Forward(wsc::Protocol::kSacn, wsc::Iface::kUdp);
+  message.packet.body = wsc::StateQuery{
+      .type = wsc::QueryType::kDiscover, .target_id = "", .extra = {}};
+  message.reply = sink;
+  ASSERT_TRUE(router.Route(message).ok());
+  EXPECT_TRUE(sacn.submitted.empty());
+  ASSERT_EQ(sink->answers.size(), 1u);
+  EXPECT_EQ(sink->answers[0].answer.status, wsc::AnswerStatus::kNotSupported);
+
+  sacn.takes_queries = true;
+  ASSERT_TRUE(router.Route(message).ok());
+  EXPECT_EQ(sacn.submitted.size(), 1u);
 }
 
 TEST(RouterTest, ValidatesBeforeRouting) {

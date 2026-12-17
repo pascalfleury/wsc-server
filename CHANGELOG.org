@@ -16,6 +16,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The server no longer crashes on macOS when it cannot listen on its address; it reports the error and keeps the last settings that worked.
 - The server builds with Visual C++ 14.52.
 - The server can read and write RDM messages, with ETC's open-source library, and the Art-Net packets that carry them.
+- Queries to a device are passed on and answered with =STATE_ANSWER=.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

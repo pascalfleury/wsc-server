@@ -11,7 +11,7 @@
 
 namespace wsc_server {
 
-// Records the results adapters report. Not thread-safe.
+// Records the results and answers adapters report. Not thread-safe.
 class FakeReplySink final : public ReplySink {
  public:
   struct Result {
@@ -19,12 +19,22 @@ class FakeReplySink final : public ReplySink {
     absl::Status status;
   };
 
+  struct Answer {
+    uint32_t id;
+    QueryAnswer answer;
+  };
+
   void OnResult(const wsc::Header& header,
                 const absl::Status& status) override {
     results.push_back({.id = header.id, .status = status});
   }
 
+  void OnAnswer(const wsc::Header& header, QueryAnswer answer) override {
+    answers.push_back({.id = header.id, .answer = std::move(answer)});
+  }
+
   std::vector<Result> results;
+  std::vector<Answer> answers;
 };
 
 }  // namespace wsc_server

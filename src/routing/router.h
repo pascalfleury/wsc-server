@@ -27,7 +27,8 @@ class Router {
   // Validates the packet and submits it to the adapter of its protocol.
   // Failures carry the WSC error code for the STATE_ERROR reply (error.h):
   // the Validate() codes, NO_ROUTE when GW = 0 or no adapter handles the
-  // (protocol, iface), CONFIG_ERROR when that adapter is disabled.
+  // (protocol, iface), CONFIG_ERROR when that adapter is disabled. A query
+  // for an adapter that takes none is answered here.
   absl::Status Route(Message message) const;
 
   // A new source id, unique for the router's lifetime. Thread-safe.

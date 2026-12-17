@@ -52,6 +52,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   session.OnFrame(frames.AcquireCopy({data, size}).value(), {});
   for (const wsc_server::ReceivedPacket& received : handled.packets) {
     session.OnResult(received.packet.header, absl::OkStatus());  // ACK
+    session.OnAnswer(received.packet.header, {.data = {1, 2, 3}});
     session.OnResult(received.packet.header,
                      wsc::Error(wsc::ErrorCode::kValidationFailed, "late"));
   }

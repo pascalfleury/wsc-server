@@ -59,6 +59,9 @@ class Session {
   // failed, else STATE_ANSWER(SUCCESS) when it asked for ACK (F-15, F-16).
   void OnResult(const wsc::Header& header, const absl::Status& status);
 
+  // The handler's answer to a query: STATE_ANSWER with the query's id.
+  void OnAnswer(const wsc::Header& header, const QueryAnswer& answer);
+
   // Restarts the silence clock: the timeout counts from now. For transports
   // that connect after the session is created (WebRTC).
   void ResetTimeout() { last_received_ = clock_.Now(); }
@@ -74,6 +77,8 @@ class Session {
  private:
   void Handle(ReceivedPacket received);
   void SendAnswer(uint32_t query_id, wsc::AnswerStatus status);
+  // A STATE_ANSWER of any size.
+  void SendData(const wsc::StateAnswer& answer);
   // STATE_ERROR for a failed status that carries a WSC error code.
   void SendError(uint32_t offending_id, const absl::Status& status);
   // Encodes into `buffer` and sends.
@@ -86,7 +91,7 @@ class Session {
   const Clock& clock_;
   absl::Time last_received_;
   uint32_t last_id_ = 0;
-  std::array<uint8_t, 512> out_{};  // replies; feedback has its own
+  std::array<uint8_t, 512> out_{};  // replies; those with data have their own
 };
 
 }  // namespace wsc_server

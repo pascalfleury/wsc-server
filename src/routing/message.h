@@ -2,6 +2,7 @@
 #define WSC_SERVER_SRC_ROUTING_MESSAGE_H_
 
 #include <memory>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
@@ -20,11 +21,18 @@ struct Message {
   SourceId source = SourceId::kNone;
 };
 
-// Reports the adapter's result for `message`. Adapters call it exactly once
-// per Submit().
+// Reports the adapter's result for `message`. Adapters call it, or Answer(),
+// exactly once per Submit().
 inline void Report(const Message& message, const absl::Status& status) {
   if (const std::shared_ptr<ReplySink> sink = message.reply.lock()) {
     sink->OnResult(message.packet.header, status);
+  }
+}
+
+// Answers the query in `message`.
+inline void Answer(const Message& message, QueryAnswer answer) {
+  if (const std::shared_ptr<ReplySink> sink = message.reply.lock()) {
+    sink->OnAnswer(message.packet.header, std::move(answer));
   }
 }
 

@@ -32,6 +32,13 @@ uint32_t RawId(std::span<const uint8_t> bytes) {
   return id;
 }
 
+// Whether the query is for a device or its adapter, not for the session.
+bool GoesToHandler(const wsc::Header& header, wsc::QueryType type) {
+  return (header.flags & wsc::flags::kGateway) != 0 &&
+         (type == wsc::QueryType::kDiscover ||
+          type == wsc::QueryType::kRdmGet || type == wsc::QueryType::kRdmSet);
+}
+
 }  // namespace
 
 Session::Session(SessionTransport& transport,
@@ -47,17 +54,11 @@ void Session::Start(const std::weak_ptr<FeedbackSink>& feedback) {
 
 void Session::SendFeedback(std::string_view json) {
   if (!handler_) return;
-  // The header, and the answer's fields before its data.
-  constexpr size_t kOverhead = wsc::kHeaderSize + 16;
-  std::vector<uint8_t> buffer(json.size() + kOverhead);
-  SendPacket({.flags = 0, .id = NextId()},
-             wsc::StateAnswer{.query_id = 0,
-                              .status = wsc::AnswerStatus::kSuccess,
-                              .format = wsc::AnswerFormat::kJson,
-                              .data = std::span(
-                                  reinterpret_cast<const uint8_t*>(json.data()),
-                                  json.size())},
-             buffer);
+  SendData({.query_id = 0,
+            .status = wsc::AnswerStatus::kSuccess,
+            .format = wsc::AnswerFormat::kJson,
+            .data = std::span(reinterpret_cast<const uint8_t*>(json.data()),
+                              json.size())});
 }
 
 void Session::OnFrame(std::shared_ptr<const Frame> frame,
@@ -82,7 +83,8 @@ void Session::OnFrame(std::shared_ptr<const Frame> frame,
 void Session::Handle(ReceivedPacket received) {
   const wsc::Packet& packet = received.packet;
   const uint32_t id = packet.header.id;
-  if (const auto* query = std::get_if<wsc::StateQuery>(&packet.body)) {
+  if (const auto* query = std::get_if<wsc::StateQuery>(&packet.body);
+      query != nullptr && !GoesToHandler(packet.header, query->type)) {
     SendAnswer(id, query->type == wsc::QueryType::kKeepalive
                        ? wsc::AnswerStatus::kSuccess
                        : wsc::AnswerStatus::kNotSupported);
@@ -92,7 +94,7 @@ void Session::Handle(ReceivedPacket received) {
       std::holds_alternative<wsc::StateError>(packet.body)) {
     return;  // nothing of ours is waiting for answers yet
   }
-  // On success the handler reports later, through OnResult().
+  // On success the handler reports later, through OnResult() or OnAnswer().
   if (absl::Status status = handler_->OnPacket(std::move(received));
       !status.ok()) {
     SendError(id, status);
@@ -106,6 +108,14 @@ void Session::OnResult(const wsc::Header& header, const absl::Status& status) {
   } else if ((header.flags & wsc::flags::kAck) != 0) {
     SendAnswer(header.id, wsc::AnswerStatus::kSuccess);
   }
+}
+
+void Session::OnAnswer(const wsc::Header& header, const QueryAnswer& answer) {
+  if (!handler_) return;
+  SendData({.query_id = header.id,
+            .status = answer.status,
+            .format = answer.format,
+            .data = answer.data});
 }
 
 bool Session::CloseIfTimedOut() {
@@ -124,6 +134,13 @@ void Session::SendAnswer(uint32_t query_id, wsc::AnswerStatus status) {
                               .format = wsc::AnswerFormat::kRaw,
                               .data = {}},
              out_);
+}
+
+void Session::SendData(const wsc::StateAnswer& answer) {
+  // The header, and the answer's fields before its data.
+  constexpr size_t kOverhead = wsc::kHeaderSize + 16;
+  std::vector<uint8_t> buffer(answer.data.size() + kOverhead);
+  SendPacket({.flags = 0, .id = NextId()}, answer, buffer);
 }
 
 void Session::SendError(uint32_t offending_id, const absl::Status& status) {

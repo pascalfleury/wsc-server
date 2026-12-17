@@ -32,6 +32,7 @@ class SessionHost final : public ReplySink,
   void Start();
   void Receive(std::shared_ptr<const Frame> frame);
   void OnResult(const wsc::Header& header, const absl::Status& status) override;
+  void OnAnswer(const wsc::Header& header, QueryAnswer answer) override;
   [[nodiscard]] bool ReadyForFeedback() const override;
   void SendFeedback(std::shared_ptr<const std::string> json) override;
   // Ends the session and stops the timer; the last posted work then releases

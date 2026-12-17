@@ -31,8 +31,8 @@ Frame allocations, evictions (idle and cap), bytes in use, bytes free. A steadil
 - =StreamKey= = TD (protocol, iface, address, =IFACE_IDX=) + the per-message key: universe for =STREAM_CHANNELS= (a DMX universe for the DMX family, a register block or address group for Modbus/OSC), address for =CONTROL_PARAM=.
 - The router hands frames to the stream's arbiter (see Arbitration), not straight to the shaper.
 - Fan-out: if a descriptor addresses several outputs, the same =shared_ptr<const Frame>= is posted to each (no copy).
-- =STATE_QUERY(KEEPALIVE)= is answered by the session itself; RDM query types (=EXT=) go to the RDM module, which answers through the FeedbackRouter.
-- Results: each =Message= carries a =weak_ptr<ReplySink>= to its session (=src/routing/message.h=; =ReplySink= is one of the session hooks, =libwsc_server/packet_handler.h=). The adapter reports the result of applying the packet exactly once (=Report()=); the session posts it to its strand and answers =STATE_ERROR= with the packet id on failure, or =STATE_ANSWER(query_id = packet id)= on success when =ACK= is set (F-15, F-16). =ACK= means the adapter accepted the packet, not that the datagram left: UDP send failures are logged.
+- =STATE_QUERY(KEEPALIVE)= is answered by the session itself. =DISCOVER=, =RDM_GET= and =RDM_SET= (=EXT=) with =GW = 1= are routed like other packets; the router answers =NOT_SUPPORTED= for an adapter that takes no queries (=OutputAdapter::TakesQueries()=), and any other query type is answered so by the session.
+- Results: each =Message= carries a =weak_ptr<ReplySink>= to its session (=src/routing/message.h=; =ReplySink= is one of the session hooks, =libwsc_server/packet_handler.h=). The adapter reports the result of applying the packet exactly once (=Report()=, or =Answer()= for a query); the session posts it to its strand and answers =STATE_ERROR= with the packet id on failure, or =STATE_ANSWER(query_id = packet id)= on success when =ACK= is set (F-15, F-16). =ACK= means the adapter accepted the packet, not that the datagram left: UDP send failures are logged.
 
 * Rate shaping (=src/shaping/=)
 ** Policies
