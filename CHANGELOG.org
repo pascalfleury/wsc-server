@@ -25,6 +25,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The server can find an RDMnet Broker (E1.33) and keep a connection to it.
 - RDM through RDMnet (E1.33): the server connects to the Broker that the network announces, or to =/outputs/rdm/rdmnet_broker=, and reaches the devices there and behind gateways. Consoles also hear of parameters that change at a device.
 - The search for an RDMnet Broker uses the system's own mDNS service, so Windows needs no Bonjour.
+- Fix the CI's format check for the files of the RDMnet build.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

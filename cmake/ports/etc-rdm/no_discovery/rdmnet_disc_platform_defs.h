@@ -4,18 +4,15 @@
 
 #define RDMNET_DISC_SERVICE_NAME_MAX_LENGTH 1
 
-typedef struct RdmnetDiscoveredBrokerPlatformData
-{
+typedef struct RdmnetDiscoveredBrokerPlatformData {
   int unused;
 } RdmnetDiscoveredBrokerPlatformData;
 
-typedef struct RdmnetScopeMonitorPlatformData
-{
+typedef struct RdmnetScopeMonitorPlatformData {
   int unused;
 } RdmnetScopeMonitorPlatformData;
 
-typedef struct RdmnetBrokerRegisterPlatformData
-{
+typedef struct RdmnetBrokerRegisterPlatformData {
   int unused;
 } RdmnetBrokerRegisterPlatformData;
 
