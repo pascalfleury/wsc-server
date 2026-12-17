@@ -290,4 +290,11 @@ libremidi covers ALSA, CoreMIDI and WinMM (as vcpkg builds it; also JACK, PipeWi
 :DATE: 2026-12-17
 :STATUS: confirmed
 :END:
-ETCLabs/RDM (Apache-2.0, C) reads and writes RDM messages and has the standard's constants, also for the fake devices of the tests; transactions, discovery and Art-Net are ours. It is not in vcpkg, and its own build downloads its dependency, so our port builds its message and UID code with the one file it needs of EtcPal. It does not check the length that a message claims for its data, so =src/rdm/= does, and is fuzzed. It is also what ETCLabs/RDMnet (D-19) builds on. Parameter data goes through as raw bytes, so every parameter works, also those of a manufacturer. WSC may later get a Transport Descriptor option for another form; the query is read in one place and the answer written in one, so that it can be added there. Confirmed by the user on 2026-12-17.
+ETCLabs/RDM (Apache-2.0, C) reads and writes RDM messages and has the standard's constants, also for the fake devices of the tests; transactions, discovery and Art-Net are ours. It is not in vcpkg, and its own build downloads its dependency, so our port builds it with its own CMake file. It does not check the length that a message claims for its data, so =src/rdm/= does, and is fuzzed. It is also what ETCLabs/RDMnet (D-19) builds on. Parameter data goes through as raw bytes, so every parameter works, also those of a manufacturer. WSC may later get a Transport Descriptor option for another form; the query is read in one place and the answer written in one, so that it can be added there. Confirmed by the user on 2026-12-17.
+
+* D-45 RDMnet with ETC's library, its Broker found by our own browser
+:PROPERTIES:
+:DATE: 2026-12-17
+:STATUS: proposed
+:END:
+ETCLabs/RDMnet does E1.33 for the server: the connection to the Broker, its messages and their reassembly (D-19). =src/rdmnet/= is the only code that sees it. Its own DNS-SD needs Avahi's client library on Linux and Bonjour on Windows, while the server already has an =MdnsBrowser= on every platform; so our port builds it without discovery, and the server gives it the Broker's address. It also builds EtcPal without libuuid, since the server brings its own IDs. The port has ETC's Broker as a library of its own, for the tests only: they run the RDM module against it and one of ETC's gateways.

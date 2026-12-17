@@ -27,8 +27,7 @@ Project targets build with =-fno-exceptions= (MSVC: =/EHs-c- _HAS_EXCEPTIONS=0=)
 | libremidi       | C++ API, in one source file built with exceptions on that lets none escape (D-43)              |
 | nlohmann/json   | =JSON_NOEXCEPTION=, =parse(s, nullptr, false)= + =is_discarded()=, =contains()=/=value()= only       |
 | cpp-httplib     | =CPPHTTPLIB_NO_EXCEPTIONS=                                                                     |
-| ETC RDM         | C library without exceptions, from our port =cmake/ports/etc-rdm= (D-44); RDM messages only   |
-| RDMnet + EtcPal | C library, no exceptions; via CMake FetchContent if no vcpkg port                            |
+| ETC RDM, RDMnet | C libraries without exceptions, with their EtcPal, from our port =cmake/ports/etc-rdm= (D-44, D-45) |
 | GoogleTest      | tests only                                                                                   |
 Third-party libraries that use exceptions internally are built as separate targets with their own flags; we only call their non-throwing APIs.
 
