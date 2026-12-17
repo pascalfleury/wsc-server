@@ -39,9 +39,35 @@ TEST(ParseSacnInputRouteTest, ReadsMulticastAndUnicastRoutes) {
               ElementsAre(10, 0, 0, 7, 0x17, 0x70));
 }
 
+TEST(ParseSacnInputRouteTest, ReadsRoutesToEveryDmxOutput) {
+  EXPECT_EQ(*ParseSacnInputRoute("1:sacn/101"), *ParseSacnInputRoute("1:101"));
+  EXPECT_EQ(*ParseSacnInputRoute("1:artnet/0"),
+            (SacnInputRoute{.input_universe = 1,
+                            .output_universe = 0,
+                            .protocol = wsc::Protocol::kArtNet,
+                            .iface = wsc::Iface::kUdp,
+                            .addr_type = wsc::AddrType::kNone,
+                            .addr_data = {},
+                            .multicast = true}));
+  const SacnInputRoute node = *ParseSacnInputRoute("1:artnet/32767@10.0.0.7");
+  EXPECT_EQ(node.output_universe, 32767);
+  EXPECT_THAT(node.addr_data, ElementsAre(10, 0, 0, 7, 0x19, 0x36));
+  EXPECT_FALSE(node.multicast);
+  EXPECT_EQ(*ParseSacnInputRoute("1:dmx512/3"),
+            (SacnInputRoute{.input_universe = 1,
+                            .output_universe = 3,
+                            .protocol = wsc::Protocol::kDmx512,
+                            .iface = wsc::Iface::kUsb,
+                            .addr_type = wsc::AddrType::kNone,
+                            .addr_data = {},
+                            .multicast = false}));
+}
+
 TEST(ParseSacnInputRouteTest, RejectsMalformedRoutes) {
   for (const char* bad :
-       {"", "1", "0:1", "1:64000", "1:2:3", "a:2", "1:2@", "1:2@10.0.0"}) {
+       {"", "1", "0:1", "1:64000", "1:2:3", "a:2", "1:2@", "1:2@10.0.0",
+        "1:osc/2", "1:/2", "1:artnet/32768", "1:artnet/", "1:dmx512/65536",
+        "1:dmx512/3@10.0.0.7", "artnet/1:2"}) {
     EXPECT_FALSE(ParseSacnInputRoute(bad).ok()) << bad;
   }
 }
@@ -81,6 +107,33 @@ TEST_F(SacnToWscTest, RoutesAStreamChannelsPacketPerUniverse) {
   const std::span<const uint8_t> frame = message.frame->bytes();
   EXPECT_GE(channels.values.data(), frame.data());
   EXPECT_LE(channels.values.data() + 3, frame.data() + frame.size());
+}
+
+TEST_F(SacnToWscTest, RoutesOneUniverseToEveryDmxOutput) {
+  FakeOutputAdapter artnet(wsc::Protocol::kArtNet, {wsc::Iface::kUdp});
+  FakeOutputAdapter dmx512(wsc::Protocol::kDmx512,
+                           {wsc::Iface::kUsb, wsc::Iface::kSerial});
+  ASSERT_TRUE(router_.Register(artnet).ok());
+  ASSERT_TRUE(router_.Register(dmx512).ok());
+  SacnToWsc bridge(
+      {*ParseSacnInputRoute("1:101"), *ParseSacnInputRoute("1:artnet/0"),
+       *ParseSacnInputRoute("1:dmx512/3")},
+      router_, pool_);
+  constexpr std::array<uint8_t, 2> kSlots = {7, 8};
+  bridge.OnUniverse(1, 100, kSlots);
+  const auto carries = [&](uint16_t universe) {
+    return ElementsAre(testing::Field(
+        &Message::packet,
+        testing::Field(
+            &wsc::Packet::body,
+            testing::VariantWith<wsc::StreamChannels>(testing::AllOf(
+                testing::Field(&wsc::StreamChannels::universe, universe),
+                testing::Field(&wsc::StreamChannels::values,
+                               testing::ElementsAreArray(kSlots)))))));
+  };
+  EXPECT_THAT(sacn_.submitted, carries(101));
+  EXPECT_THAT(artnet.submitted, carries(0));
+  EXPECT_THAT(dmx512.submitted, carries(3));
 }
 
 TEST_F(SacnToWscTest, EachRouteIsItsOwnSourceAndLeavesOnLoss) {

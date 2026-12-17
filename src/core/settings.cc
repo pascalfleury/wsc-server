@@ -435,9 +435,12 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                    Restart({{"type", "array"},
                             {"items", {{"type", "string"}}},
                             {"description",
-                             "<in>:<out> sends input universe <in> on as sACN "
-                             "universe <out> (multicast); <in>:<out>@a.b.c.d"
-                             "[:port] sends it unicast."}})},
+                             "<in>:<output>/<out> sends input universe <in> on "
+                             "as universe <out> of an output: sacn (the "
+                             "default: <in>:<out>), artnet or dmx512 (USB DMX "
+                             "ports). sacn is sent multicast and artnet to "
+                             "every node, or both unicast with "
+                             "@a.b.c.d[:port] at the end."}})},
                   {"interface",
                    Restart({{"type", "string"},
                             {"description",

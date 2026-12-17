@@ -99,7 +99,7 @@ Introduced with their first user, extracted when a second adapter needs them:
 ** SacnToWsc (forward)
 A transition bridge: lets existing sACN consoles drive the gateway until they speak WSC (F-30..F-33).
 - Joins the routed universes on one interface (=--sacn_input_interface=, default: chosen by the OS), plus the group of each synchronisation address it meets; unicast arrives on the same socket (UDP 5568, shared with other receivers on the host).
-- Routes (=--sacn_input=, the ConfigStore from phase 7): =<in>:<out>= sends input universe =<in>= on as sACN universe =<out>= (multicast); =<in>:<out>@a.b.c.d[:port]= sends it unicast. An input universe may have several routes.
+- Routes (=--sacn_input=, the ConfigStore from phase 7): =<in>:<output>/<out>= sends input universe =<in>= on as universe =<out>= of a DMX output: =sacn= (the default, so =<in>:<out>= is enough), =artnet= (=<out>= is the Port-Address) or =dmx512= (every USB DMX port with that universe). sACN is sent multicast and Art-Net to every node; =@a.b.c.d[:port]= at the end sends either unicast. An input universe may have several routes.
 - Resolves sACN semantics before conversion (=SacnReceiver=):
   - highest priority source wins per universe; equal priorities merge HTP;
   - out-of-order packets (up to 19 behind, E1.31 6.7.2) and preview packets are dropped;

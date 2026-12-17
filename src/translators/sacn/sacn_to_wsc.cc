@@ -19,6 +19,7 @@
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "libwsc_server/frame.h"
+#include "src/artnet/artnet.h"
 #include "src/e131/e131.h"
 #include "src/routing/message.h"
 
@@ -28,13 +29,43 @@ namespace {
 // Header, an IPv4 descriptor with PRIORITY, and a full universe fit easily.
 constexpr size_t kMaxPacketSize = 1024;
 
-absl::StatusOr<uint16_t> ParseUniverse(std::string_view text) {
+// A DMX output that a route can send to.
+struct Output {
+  std::string_view name;
+  wsc::Protocol protocol;
+  wsc::Iface iface;
+  uint16_t min_universe;
+  uint16_t max_universe;
+  uint16_t port;  // the default UDP port
+};
+constexpr Output kSacn = {.name = "sacn",
+                          .protocol = wsc::Protocol::kSacn,
+                          .iface = wsc::Iface::kUdp,
+                          .min_universe = e131::kMinUniverse,
+                          .max_universe = e131::kMaxUniverse,
+                          .port = e131::kPort};
+constexpr std::array kOutputs = {kSacn,
+                                 Output{.name = "artnet",
+                                        .protocol = wsc::Protocol::kArtNet,
+                                        .iface = wsc::Iface::kUdp,
+                                        .min_universe = 0,
+                                        .max_universe = artnet::kMaxPortAddress,
+                                        .port = artnet::kPort},
+                                 Output{.name = "dmx512",
+                                        .protocol = wsc::Protocol::kDmx512,
+                                        .iface = wsc::Iface::kUsb,
+                                        .min_universe = 0,
+                                        .max_universe = 0xFFFF,
+                                        .port = 0}};
+
+absl::StatusOr<uint16_t> ParseUniverse(std::string_view text,
+                                       const Output& output) {
   uint32_t universe = 0;
-  if (!absl::SimpleAtoi(text, &universe) || universe < e131::kMinUniverse ||
-      universe > e131::kMaxUniverse) {
+  if (!absl::SimpleAtoi(text, &universe) || universe < output.min_universe ||
+      universe > output.max_universe) {
     return absl::InvalidArgumentError(
-        absl::StrCat("universe \"", text, "\" is not in ", e131::kMinUniverse,
-                     "-", e131::kMaxUniverse));
+        absl::StrCat(output.name, " universe \"", text, "\" is not in ",
+                     output.min_universe, "-", output.max_universe));
   }
   return static_cast<uint16_t>(universe);
 }
@@ -47,23 +78,43 @@ absl::StatusOr<SacnInputRoute> ParseSacnInputRoute(std::string_view text) {
   const std::vector<std::string_view> universes =
       absl::StrSplit(route_dest.first, ':');
   if (universes.size() != 2) {
-    return absl::InvalidArgumentError(absl::StrCat(
-        "sACN input route \"", text, "\" is not <in>:<out>[@a.b.c.d[:port]]"));
+    return absl::InvalidArgumentError(
+        absl::StrCat("sACN input route \"", text,
+                     "\" is not <in>:[<output>/]<out>[@a.b.c.d[:port]]"));
   }
-  const absl::StatusOr<uint16_t> in = ParseUniverse(universes[0]);
+  const absl::StatusOr<uint16_t> in = ParseUniverse(universes[0], kSacn);
   if (!in.ok()) return in.status();
-  const absl::StatusOr<uint16_t> out = ParseUniverse(universes[1]);
+
+  std::string_view out_text = universes[1];
+  const Output* output = &kSacn;
+  if (const size_t slash = out_text.find('/');
+      slash != std::string_view::npos) {
+    const std::string_view name = out_text.substr(0, slash);
+    const auto* const found = std::ranges::find(kOutputs, name, &Output::name);
+    if (found == kOutputs.end()) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("output \"", name, "\" is not sacn, artnet or dmx512"));
+    }
+    output = found;
+    out_text.remove_prefix(slash + 1);
+  }
+  const absl::StatusOr<uint16_t> out = ParseUniverse(out_text, *output);
   if (!out.ok()) return out.status();
+  const bool udp = output->iface == wsc::Iface::kUdp;
   SacnInputRoute route{.input_universe = *in,
                        .output_universe = *out,
-                       .protocol = wsc::Protocol::kSacn,
-                       .iface = wsc::Iface::kUdp,
+                       .protocol = output->protocol,
+                       .iface = output->iface,
                        .addr_type = wsc::AddrType::kNone,
                        .addr_data = {},
-                       .multicast = true};
+                       .multicast = udp};
   if (text.find('@') != std::string_view::npos) {
+    if (!udp) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("a ", output->name, " route takes no address"));
+    }
     const absl::StatusOr<wsc::Ipv4AddrData> addr =
-        wsc::ParseIpv4AddrData(route_dest.second, e131::kPort);
+        wsc::ParseIpv4AddrData(route_dest.second, output->port);
     if (!addr.ok()) return addr.status();
     route.addr_type = wsc::AddrType::kIpv4;
     route.addr_data.assign(addr->begin(), addr->end());

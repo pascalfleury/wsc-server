@@ -12,7 +12,7 @@ target_link_libraries(wsc_translators PUBLIC
   wsc_session_api wsc_shaping
   absl::any_invocable absl::flat_hash_map absl::flat_hash_set absl::status absl::statusor
   absl::time
-  PRIVATE absl::log absl::strings)
+  PRIVATE wsc_artnet absl::log absl::strings)
 
 foreach(path midi/midi_to_wsc_test osc/osc_input_test osc/osc_to_wsc_test
     sacn/sacn_receiver_test sacn/sacn_to_wsc_test)

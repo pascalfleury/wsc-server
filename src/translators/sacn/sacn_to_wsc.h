@@ -32,9 +32,9 @@ struct SacnInputRoute {
                          const SacnInputRoute&) = default;
 };
 
-// Reads "<in>:<out>" (sACN multicast) or "<in>:<out>@a.b.c.d[:port]" (sACN
-// unicast). shortcut: sACN targets only; DMX512 targets come with the USB
-// DMX adapter (phase 5).
+// Reads "<in>:[<output>/]<out>[@a.b.c.d[:port]]". <output> is sacn (the
+// default), artnet or dmx512 (every USB DMX port with that universe, no
+// address). Without an address: sACN multicast, Art-Net to every node.
 absl::StatusOr<SacnInputRoute> ParseSacnInputRoute(std::string_view text);
 
 // Turns each resolved E1.31 universe into a WSC STREAM_CHANNELS packet with

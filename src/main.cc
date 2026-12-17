@@ -60,9 +60,11 @@ ABSL_FLAG(bool, artnet_strict, false,
           "ArtPolls, and delay ArtPollReplies randomly. Otherwise broadcast "
           "them, as QLC+ does.");
 ABSL_FLAG(std::vector<std::string>, sacn_input, {},
-          "E1.31 input routes, comma-separated: <in>:<out> sends input "
-          "universe <in> on as sACN universe <out> (multicast); "
-          "<in>:<out>@a.b.c.d[:port] sends it unicast.");
+          "E1.31 input routes, comma-separated: <in>:<output>/<out> sends "
+          "input universe <in> on as universe <out> of an output: sacn (the "
+          "default: <in>:<out>), artnet or dmx512 (USB DMX ports). sacn is "
+          "sent multicast and artnet to every node, or both unicast with "
+          "@a.b.c.d[:port] at the end.");
 ABSL_FLAG(std::vector<std::string>, usb_dmx, {},
           "USB DMX device and its universes, "
           "<serial|@location|key>=<kind|auto>:<universe>[+<universe>...], "
