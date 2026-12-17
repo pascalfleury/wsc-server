@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 
 #include "gtest/gtest.h"
 #include "libwsc_server/asio.h"
@@ -36,6 +37,21 @@ TEST(SessionHostTest, StartAfterStopLeavesNoTimerRunning) {
   io.run_for(std::chrono::milliseconds(2500));  // past two timeout checks
   EXPECT_TRUE(io.stopped());                    // out of work: no timer left
   EXPECT_TRUE(weak.expired());
+}
+
+// Feedback that waits for the strand counts as not sent yet.
+TEST(SessionHostTest, IsNotReadyWhileFeedbackWaits) {
+  asio::io_context io;
+  FakeClock clock;
+  PacketHandlerLog handled;
+  const auto host = std::make_shared<SessionHost>(
+      std::make_unique<NullTransport>(),
+      std::make_unique<FakePacketHandler>(handled), io.get_executor(), clock);
+  EXPECT_TRUE(host->ReadyForFeedback());
+  host->SendFeedback(std::make_shared<const std::string>(20000, 'x'));
+  EXPECT_FALSE(host->ReadyForFeedback());
+  io.poll();
+  EXPECT_TRUE(host->ReadyForFeedback());
 }
 
 }  // namespace

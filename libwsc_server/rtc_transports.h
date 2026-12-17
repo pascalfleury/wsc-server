@@ -9,6 +9,7 @@
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/synchronization/mutex.h"
+#include "libwsc/types.h"
 #include "libwsc_server/session.h"
 
 // SessionTransports over libdatachannel objects (C API ids).
@@ -24,6 +25,7 @@ class WebSocketTransport final : public SessionTransport {
   explicit WebSocketTransport(int ws) : ws_(ws) {}
   void Send(std::span<const uint8_t> packet) override;
   void Close() override;
+  [[nodiscard]] bool Ready() const override;
 
  private:
   int ws_;
@@ -43,10 +45,14 @@ class PeerTransport final : public SessionTransport {
 
   void Send(std::span<const uint8_t> packet) override;
   void Close() override;
+  [[nodiscard]] bool Ready() const override;
 
  private:
+  // The channel for packets of `type`; -1: none yet.
+  [[nodiscard]] int ChannelFor(wsc::MessageType type) const;
+
   int pc_;
-  absl::Mutex mutex_;
+  mutable absl::Mutex mutex_;
   absl::flat_hash_map<std::string, int> channels_ ABSL_GUARDED_BY(mutex_);
   int last_received_ ABSL_GUARDED_BY(mutex_) = -1;
 };

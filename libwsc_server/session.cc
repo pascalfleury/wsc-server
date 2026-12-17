@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -39,6 +40,25 @@ Session::Session(SessionTransport& transport,
       handler_(std::move(handler)),
       clock_(clock),
       last_received_(clock.Now()) {}
+
+void Session::Start(const std::weak_ptr<FeedbackSink>& feedback) {
+  if (handler_) handler_->OnStart(feedback);
+}
+
+void Session::SendFeedback(std::string_view json) {
+  if (!handler_) return;
+  // The header, and the answer's fields before its data.
+  constexpr size_t kOverhead = wsc::kHeaderSize + 16;
+  std::vector<uint8_t> buffer(json.size() + kOverhead);
+  SendPacket({.flags = 0, .id = NextId()},
+             wsc::StateAnswer{.query_id = 0,
+                              .status = wsc::AnswerStatus::kSuccess,
+                              .format = wsc::AnswerFormat::kJson,
+                              .data = std::span(
+                                  reinterpret_cast<const uint8_t*>(json.data()),
+                                  json.size())},
+             buffer);
+}
 
 void Session::OnFrame(std::shared_ptr<const Frame> frame,
                       std::weak_ptr<ReplySink> reply) {
@@ -102,7 +122,8 @@ void Session::SendAnswer(uint32_t query_id, wsc::AnswerStatus status) {
              wsc::StateAnswer{.query_id = query_id,
                               .status = status,
                               .format = wsc::AnswerFormat::kRaw,
-                              .data = {}});
+                              .data = {}},
+             out_);
 }
 
 void Session::SendError(uint32_t offending_id, const absl::Status& status) {
@@ -110,19 +131,20 @@ void Session::SendError(uint32_t offending_id, const absl::Status& status) {
       wsc::GetErrorCode(status).value_or(wsc::ErrorCode::kValidationFailed);
   const std::string_view message = status.message().substr(0, kMaxErrorMessage);
   // Spec 07: the STATE_ERROR id is the offending packet's id when known.
-  SendPacket(
-      {.flags = 0, .id = offending_id != 0 ? offending_id : NextId()},
-      wsc::StateError{.code = code, .message = message, .context = "{}"});
+  SendPacket({.flags = 0, .id = offending_id != 0 ? offending_id : NextId()},
+             wsc::StateError{.code = code, .message = message, .context = "{}"},
+             out_);
 }
 
-void Session::SendPacket(wsc::Header header, const wsc::Body& body) {
+void Session::SendPacket(wsc::Header header, const wsc::Body& body,
+                         std::span<uint8_t> buffer) {
   const absl::StatusOr<size_t> size = wsc::Encode(
-      {.header = header, .transport = std::nullopt, .body = body}, out_);
+      {.header = header, .transport = std::nullopt, .body = body}, buffer);
   if (!size.ok()) {
-    LOG(ERROR) << "session: cannot encode a reply: " << size.status();
+    LOG(ERROR) << "session: cannot encode a packet: " << size.status();
     return;
   }
-  transport_.Send(std::span(out_).first(*size));
+  transport_.Send(buffer.first(*size));
 }
 
 uint32_t Session::NextId() {

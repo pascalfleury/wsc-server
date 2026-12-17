@@ -1,6 +1,8 @@
 #include "libwsc_server/session_host.h"
 
+#include <cstddef>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include "absl/time/time.h"
@@ -10,6 +12,7 @@ namespace wsc_server {
 namespace {
 
 constexpr absl::Duration kTimeoutCheck = absl::Seconds(1);
+constexpr size_t kMaxFeedbackWaiting = size_t{16} * 1024;
 
 }  // namespace
 
@@ -26,6 +29,7 @@ void SessionHost::Start() {
   if (started_.exchange(true)) return;
   asio::post(strand_, [self = shared_from_this()] {
     self->session_.ResetTimeout();
+    self->session_.Start(self);
     self->Arm();
   });
 }
@@ -40,6 +44,18 @@ void SessionHost::OnResult(const wsc::Header& header,
                            const absl::Status& status) {
   asio::post(strand_, [self = shared_from_this(), header, status] {
     self->session_.OnResult(header, status);
+  });
+}
+
+bool SessionHost::ReadyForFeedback() const {
+  return feedback_waiting_ < kMaxFeedbackWaiting && transport_->Ready();
+}
+
+void SessionHost::SendFeedback(std::shared_ptr<const std::string> json) {
+  feedback_waiting_ += json->size();
+  asio::post(strand_, [self = shared_from_this(), json = std::move(json)] {
+    self->session_.SendFeedback(*json);
+    self->feedback_waiting_ -= json->size();
   });
 }
 

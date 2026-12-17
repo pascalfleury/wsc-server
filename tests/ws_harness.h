@@ -40,8 +40,10 @@ class Harness {
     for (int i = 0; i < 2; ++i) threads_.emplace_back([this] { io_.run(); });
     absl::StatusOr<std::unique_ptr<WsServer>> server = WsServer::Create(
         {.port = 0, .bind_address = "127.0.0.1"}, io_.get_executor(),
-        [this] { return std::make_unique<RoutedSession>(router_); }, pool_,
-        clock_);
+        [this](const std::string& /*peer*/) {
+          return std::make_unique<RoutedSession>(router_);
+        },
+        pool_, clock_);
     EXPECT_TRUE(server.ok()) << server.status();
     if (server.ok()) server_ = *std::move(server);
   }

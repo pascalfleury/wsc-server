@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/time/time.h"
@@ -22,6 +23,9 @@ class SessionTransport {
   virtual ~SessionTransport() = default;
   virtual void Send(std::span<const uint8_t> packet) = 0;
   virtual void Close() = 0;
+  // Whether a packet sent now goes out soon: there is a channel, and little
+  // waits on it. Thread-safe.
+  [[nodiscard]] virtual bool Ready() const { return true; }
 };
 
 // One connected WSC peer (CODEC.org, Sessions; spec 06). Decodes each
@@ -38,6 +42,12 @@ class Session {
 
   Session(SessionTransport& transport, std::unique_ptr<PacketHandler> handler,
           const Clock& clock);
+
+  // Tells the handler that the session can send, through `feedback`.
+  void Start(const std::weak_ptr<FeedbackSink>& feedback);
+
+  // Sends the JSON text as STATE_ANSWER(query_id = 0) (F-41).
+  void SendFeedback(std::string_view json);
 
   // Handles one received message already placed in a Frame (the transport
   // fills it on its own thread; FrameSource is thread-safe). Packets handed to
@@ -66,7 +76,9 @@ class Session {
   void SendAnswer(uint32_t query_id, wsc::AnswerStatus status);
   // STATE_ERROR for a failed status that carries a WSC error code.
   void SendError(uint32_t offending_id, const absl::Status& status);
-  void SendPacket(wsc::Header header, const wsc::Body& body);
+  // Encodes into `buffer` and sends.
+  void SendPacket(wsc::Header header, const wsc::Body& body,
+                  std::span<uint8_t> buffer);
   uint32_t NextId();
 
   SessionTransport& transport_;
@@ -74,7 +86,7 @@ class Session {
   const Clock& clock_;
   absl::Time last_received_;
   uint32_t last_id_ = 0;
-  std::array<uint8_t, 512> out_{};  // replies are small (no data payloads)
+  std::array<uint8_t, 512> out_{};  // replies; feedback has its own
 };
 
 }  // namespace wsc_server

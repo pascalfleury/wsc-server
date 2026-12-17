@@ -263,8 +263,8 @@ void WsServer::HandleBinary(int ws, const char* data, int size) {
     if (it == entries_.end()) return;
     if (!it->second.host) {
       it->second.host = std::make_shared<SessionHost>(
-          std::make_unique<WebSocketTransport>(ws), handlers_(), executor_,
-          clock_);
+          std::make_unique<WebSocketTransport>(ws),
+          handlers_(it->second.client), executor_, clock_);
       it->second.since = clock_.Now();
       created = true;
     }
@@ -302,6 +302,7 @@ void WsServer::HandleSignalling(int ws, std::string_view text) {
 }
 
 void WsServer::StartPeer(int ws, const std::string& sdp) {
+  std::string client;
   {
     absl::MutexLock lock(mutex_);
     const auto it = entries_.find(ws);
@@ -309,6 +310,7 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
       LOG(WARNING) << "WebSocket " << ws << ": offer ignored";
       return;
     }
+    client = it->second.client;
   }
   rtcConfiguration config{};  // no ICE servers: host candidates only (spec 06)
   const int pc = rtcCreatePeerConnection(&config);
@@ -318,8 +320,8 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
   }
   auto transport = std::make_unique<PeerTransport>(pc);
   PeerTransport* peer = transport.get();
-  auto host = std::make_shared<SessionHost>(std::move(transport), handlers_(),
-                                            executor_, clock_);
+  auto host = std::make_shared<SessionHost>(
+      std::move(transport), handlers_(client), executor_, clock_);
   {
     absl::MutexLock lock(mutex_);
     Entry& entry = entries_[pc];
@@ -327,10 +329,10 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
                   .host = host,
                   .peer = peer,
                   .link = ws,
+                  .client = client,
                   .since = clock_.Now()};
     if (const auto it = entries_.find(ws); it != entries_.end()) {
       it->second.link = pc;
-      entry.client = it->second.client;
     }
   }
   rtcSetUserPointer(pc, this);

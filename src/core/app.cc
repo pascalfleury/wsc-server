@@ -377,8 +377,10 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   absl::StatusOr<std::unique_ptr<WsServer>> ws = WsServer::Create(
       {.port = settings_.port, .bind_address = settings_.bind_address},
       io.get_executor(),
-      [&router] { return std::make_unique<RoutedSession>(router); }, pool,
-      clock);
+      [&router](const std::string& /*peer*/) {
+        return std::make_unique<RoutedSession>(router);
+      },
+      pool, clock);
   if (!ws.ok()) {
     stop_threads();
     return ws.status();

@@ -2,6 +2,7 @@
 #define WSC_SERVER_LIBWSC_SERVER_PACKET_HANDLER_H_
 
 #include <memory>
+#include <string>
 
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
@@ -34,11 +35,24 @@ struct ReceivedPacket {
   std::weak_ptr<ReplySink> reply;  // expired: the session is gone
 };
 
+// Takes the unsolicited feedback (F-41) for one session. Thread-safe.
+class FeedbackSink {
+ public:
+  virtual ~FeedbackSink() = default;
+  // Whether the peer keeps up. When it does not, hold values back and ask
+  // again later; what is sent anyway may be dropped.
+  [[nodiscard]] virtual bool ReadyForFeedback() const = 0;
+  // Sends the JSON text as STATE_ANSWER(query_id = 0).
+  virtual void SendFeedback(std::shared_ptr<const std::string> json) = 0;
+};
+
 // The application side of one session: created when the session starts,
 // destroyed when it ends. Called on the session's strand.
 class PacketHandler {
  public:
   virtual ~PacketHandler() = default;
+  // The session can send now. Called once, before any OnPacket(), or never.
+  virtual void OnStart(const std::weak_ptr<FeedbackSink>& /*session*/) {}
   // A packet the session does not answer itself (all but STATE_QUERY,
   // STATE_ANSWER and STATE_ERROR). OK: accepted, and its result comes later
   // through `packet.reply`. Otherwise the status, with its WSC error code,
@@ -46,10 +60,11 @@ class PacketHandler {
   virtual absl::Status OnPacket(ReceivedPacket packet) = 0;
 };
 
-// Makes the handler of each new session. Called from the transports'
+// Makes the handler of each new session, given the client's address and port
+// (empty when unknown). Called from the transports'
 // threads, so it must be thread-safe.
-using PacketHandlerFactory =
-    absl::AnyInvocable<std::unique_ptr<PacketHandler>() const>;
+using PacketHandlerFactory = absl::AnyInvocable<std::unique_ptr<PacketHandler>(
+    const std::string& peer) const>;
 
 }  // namespace wsc_server
 

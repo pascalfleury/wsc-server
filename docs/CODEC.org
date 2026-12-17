@@ -95,6 +95,7 @@ The sessions speak the protocol; what a packet does is the application's busines
 - =PacketHandler=: the application side of one session. The =WsServer= gets a =PacketHandlerFactory= and makes one handler per session; the handler is destroyed when the session ends. =OnPacket(ReceivedPacket)= returns OK when it accepted the packet, else a status with its WSC error code, which goes back at once as =STATE_ERROR=.
 - =Clock=: the time source for session timeouts. The application passes one, so tests can control time; =SystemClock= is monotonic.
 - =ReceivedPacket=: the decoded packet, the Frame its views point into, and a =weak_ptr<ReplySink>=.
+- =FeedbackSink=: where the application sends unsolicited feedback (=STATE_ANSWER= with =query_id = 0=) to one session, and asks whether its client keeps up. The handler gets it in =OnStart()=.
 - =ReplySink=: where the application reports later what became of an accepted packet; the session answers =STATE_ERROR=, or =STATE_ANSWER= when =ACK= is set.
 In this server, =FramePool= (=src/memory/=) is the frame source, and =RoutedSession= (=src/routing/=) is the handler: it takes a =SourceId= from the Router, routes each packet under it, and removes the source when the session ends (F-28).
 

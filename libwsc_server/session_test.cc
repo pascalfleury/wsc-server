@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -193,6 +194,21 @@ TEST_F(SessionTest, ResetTimeoutCountsTheFiveSecondsFromNow) {
   EXPECT_FALSE(session_.CloseIfTimedOut());
   clock_.Advance(absl::Milliseconds(1));
   EXPECT_TRUE(session_.CloseIfTimedOut());
+}
+
+TEST_F(SessionTest, SendsFeedbackOfAnySizeAsAnAnswerToNoQuery) {
+  const std::string json = R"({"value":")" + std::string(5000, 'x') + R"("})";
+  session_.SendFeedback(json);
+  const wsc::Packet packet = Sent(0);
+  EXPECT_NE(packet.header.id, 0u);
+  const auto& answer = std::get<wsc::StateAnswer>(packet.body);
+  EXPECT_EQ(answer.query_id, 0u);
+  EXPECT_EQ(answer.status, wsc::AnswerStatus::kSuccess);
+  EXPECT_EQ(answer.format, wsc::AnswerFormat::kJson);
+  EXPECT_EQ(std::string(answer.data.begin(), answer.data.end()), json);
+  session_.End();
+  session_.SendFeedback(json);
+  EXPECT_EQ(transport_.sent.size(), 1u);
 }
 
 }  // namespace

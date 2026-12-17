@@ -2,7 +2,9 @@
 #define WSC_SERVER_LIBWSC_SERVER_SESSION_HOST_H_
 
 #include <atomic>
+#include <cstddef>
 #include <memory>
+#include <string>
 
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
@@ -16,18 +18,22 @@ namespace wsc_server {
 
 // Runs one Session on its own strand, with a once-a-second timeout check.
 // Owns the session's transport, and is the ReplySink of the messages it
-// routes. Receive(), OnResult() and Stop() may be called from any thread.
+// routes and the FeedbackSink of its handler. All but the constructor may be
+// called from any thread.
 class SessionHost final : public ReplySink,
+                          public FeedbackSink,
                           public std::enable_shared_from_this<SessionHost> {
  public:
   SessionHost(std::unique_ptr<SessionTransport> transport,
               std::unique_ptr<PacketHandler> handler,
               const asio::any_io_executor& executor, const Clock& clock);
 
-  // Starts the timeout checks; later calls do nothing.
+  // Starts the handler and the timeout checks; later calls do nothing.
   void Start();
   void Receive(std::shared_ptr<const Frame> frame);
   void OnResult(const wsc::Header& header, const absl::Status& status) override;
+  [[nodiscard]] bool ReadyForFeedback() const override;
+  void SendFeedback(std::shared_ptr<const std::string> json) override;
   // Ends the session and stops the timer; the last posted work then releases
   // the host.
   void Stop();
@@ -39,6 +45,8 @@ class SessionHost final : public ReplySink,
 
   std::unique_ptr<SessionTransport> transport_;  // before session_: it uses it
   std::atomic<bool> started_ = false;
+  // Bytes of feedback that wait for the strand.
+  std::atomic<size_t> feedback_waiting_ = 0;
   bool stopped_ = false;  // on the strand; Stop() may come before Start()
   asio::strand<asio::any_io_executor> strand_;
   asio::steady_timer timer_;
