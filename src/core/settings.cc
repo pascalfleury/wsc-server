@@ -596,11 +596,16 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
             {"osc_path_bytes",
              Count(16, 8192,
                    "Bytes of the longest OSC path the OSC input takes; each "
-                   "path is kept per console as feedback.")}}),
+                   "path is kept per console as feedback.")},
+            {"streams", Count(1, 65536,
+                              "Streams (destination and universe) of each of "
+                              "the sACN and Art-Net outputs at once; one more "
+                              "is refused with CONFIG_ERROR.")}}),
        .defaults = {{"connections", defaults.limits.connections},
                     {"idle_s", defaults.limits.idle_s},
                     {"next_hop_silence_s", defaults.limits.next_hop_silence_s},
-                    {"osc_path_bytes", defaults.limits.osc_path_bytes}},
+                    {"osc_path_bytes", defaults.limits.osc_path_bytes},
+                    {"streams", defaults.limits.streams}},
        .check = nullptr,
        .apply = nullptr},
       {.path = "/feedback",
@@ -661,7 +666,8 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
                  .idle_s = cfg["limits"]["idle_s"].get<int>(),
                  .next_hop_silence_s =
                      cfg["limits"]["next_hop_silence_s"].get<int>(),
-                 .osc_path_bytes = cfg["limits"]["osc_path_bytes"].get<int>()},
+                 .osc_path_bytes = cfg["limits"]["osc_path_bytes"].get<int>(),
+                 .streams = cfg["limits"]["streams"].get<int>()},
   };
   if (const std::string broker =
           cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>();

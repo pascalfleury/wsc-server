@@ -46,6 +46,8 @@ struct ArtNetConfig {
   // Called with true when the first stream starts and with false when the
   // last one ends: the Art-Net listener polls only in between, as QLC+ does.
   std::function<void(bool active)> on_active;
+  // Streams at once; a held stream lives until its universe is released.
+  size_t max_streams = 1024;
 };
 
 // The streams of one Art-Net output: per (destination, Port-Address) the

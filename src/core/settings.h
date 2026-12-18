@@ -32,6 +32,7 @@ struct Limits {
   int idle_s = 10;             // a connection without a session is closed after
   int next_hop_silence_s = 5;  // a silent next hop's link is closed after
   int osc_path_bytes = 256;    // longer OSC paths in are dropped
+  int streams = 1024;          // per sACN and Art-Net output
 };
 
 struct Settings {

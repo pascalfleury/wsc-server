@@ -100,6 +100,17 @@ TEST_F(ArtNetStreamsTest, SendsTheFirstUpdateAtOnceAsAFullUniverse) {
   EXPECT_THAT(d.slots().subspan(49, 75), Each(9));
 }
 
+TEST_F(ArtNetStreamsTest, RefusesStreamsOverTheLimit) {
+  ArtNetConfig config = Config();
+  config.max_streams = 1;
+  ArtNetStreams capped(config, sender_, metrics_);
+  const std::vector<uint8_t> values = {1};
+  ASSERT_TRUE(capped.Apply(kSource, Channels(1, 1, values)).ok());
+  EXPECT_EQ(wsc::GetErrorCode(capped.Apply(kSource, Channels(2, 1, values))),
+            wsc::ErrorCode::kConfigError);
+  EXPECT_EQ(capped.stream_count(), 1u);
+}
+
 TEST_F(ArtNetStreamsTest, MulticastFlagBroadcastsOnEveryInterface) {
   const std::vector<uint8_t> values(4, 1);
   ASSERT_TRUE(streams_.Apply(kSource, Channels(0, 1, values, true)).ok());

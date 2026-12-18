@@ -140,6 +140,20 @@ TEST_F(SacnStreamsTest, KeepsUniversesAndDestinationsApart) {
   EXPECT_EQ(sender_.sent.size(), 3u);
 }
 
+// Streams live on while their last frame is held: clients cannot make
+// more of them than the limit.
+TEST_F(SacnStreamsTest, RefusesStreamsOverTheLimit) {
+  SacnStreams capped({.cid = SacnCid(kServerId, "main"), .max_streams = 2},
+                     sender_, metrics_);
+  const std::vector<uint8_t> values = {1};
+  ASSERT_TRUE(capped.Apply(kSource, Channels(1, 1, values)).ok());
+  ASSERT_TRUE(capped.Apply(kSource, Channels(2, 1, values)).ok());
+  EXPECT_EQ(wsc::GetErrorCode(capped.Apply(kSource, Channels(3, 1, values))),
+            wsc::ErrorCode::kConfigError);
+  EXPECT_TRUE(capped.Apply(kSource, Channels(2, 1, values)).ok());
+  EXPECT_EQ(capped.stream_count(), 2u);
+}
+
 TEST_F(SacnStreamsTest, PartialDmxSendsUpToTheHighestChannel) {
   SacnConfig config{.cid = SacnCid(kServerId, "main")};
   config.stream.merge.partial_dmx = true;

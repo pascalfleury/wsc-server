@@ -33,6 +33,8 @@ struct SacnConfig {
       .merge = {},
       .loss_action = LossAction::kHold,
       .ranges = {}};
+  // Streams at once; a held stream lives until its universe is released.
+  size_t max_streams = 1024;
 };
 
 // The CID of an sACN output: name-based UUID of "sacn-output/<output id>" in

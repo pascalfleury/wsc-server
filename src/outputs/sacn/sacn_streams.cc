@@ -70,6 +70,11 @@ absl::Status SacnStreams::Apply(SourceId source, const wsc::Packet& packet) {
 
   auto it = streams_.find(key);
   const bool inserted = it == streams_.end();
+  if (inserted && streams_.size() >= config_.max_streams) {
+    return wsc::Error(wsc::ErrorCode::kConfigError,
+                      absl::StrCat("already ", config_.max_streams,
+                                   " streams (/limits/streams)"));
+  }
   if (inserted) {
     it = streams_
              .try_emplace(key, config_.stream, key.universe, CountersFor(key))

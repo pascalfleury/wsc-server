@@ -348,6 +348,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   sacn_config.stream.merge.arbitration = settings_.sacn_arbitration;
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
   sacn_config.stream.ranges = settings_.sacn_ranges;
+  sacn_config.max_streams = static_cast<size_t>(settings_.limits.streams);
   SacnAdapter sacn(io.get_executor(), clock, std::move(sacn_config), **udp,
                    metrics_, {.enabled = true, .networks = networks_seen});
   RETURN_IF_ERROR(router.Register(sacn));
@@ -367,6 +368,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   artnet_config.stream.merge.arbitration = settings_.artnet_arbitration;
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   artnet_config.stream.ranges = settings_.artnet_ranges;
+  artnet_config.max_streams = static_cast<size_t>(settings_.limits.streams);
   ArtNetAdapter artnet(
       io.get_executor(), clock, std::move(artnet_config), **udp, metrics_,
       {.enabled = settings_.artnet_enabled, .networks = networks_seen});

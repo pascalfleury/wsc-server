@@ -51,6 +51,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The link to the next hop is closed and opened again when the next hop stays silent for =/limits/next_hop_silence_s= (5 s), as after a power cut; before, it waited for TCP to give up, about 15 minutes.
 - A flood of OSC from the network can no longer grow the server's memory: feedback waiting for the router is bounded, and paths longer than =/limits/osc_path_bytes= (256) are dropped.
 - Packets whose WSC address has more than 32 segments are refused as malformed, so a client cannot make the OSC and MIDI outputs parse huge addresses.
+- The sACN and Art-Net outputs keep at most =/limits/streams= streams each (1024); one more gets =CONFIG_ERROR=, so a client cannot make the server send to thousands of destinations for ever.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
