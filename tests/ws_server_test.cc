@@ -65,7 +65,10 @@ TEST_F(WsServerTest, ForgetsTheSessionWhenItsClientGoes) {
     ASSERT_TRUE(client.WaitReceived(1));
     ASSERT_EQ(harness_.server().Sessions().size(), 1u);
   }
-  for (int i = 0; i < 500 && !harness_.server().Sessions().empty(); ++i) {
+  // The session goes first, then the router takes its source out.
+  for (int i = 0; i < 500 && (!harness_.server().Sessions().empty() ||
+                              harness_.sacn().Removed().empty());
+       ++i) {
     absl::SleepFor(absl::Milliseconds(10));
   }
   EXPECT_THAT(harness_.server().Sessions(), testing::IsEmpty());
