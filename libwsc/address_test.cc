@@ -9,6 +9,7 @@
 #include "absl/status/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "libwsc/error.h"
 
 namespace wsc {
 namespace {
@@ -101,6 +102,21 @@ TEST(AddressTest, RejectsMalformedWireForms) {
     EXPECT_FALSE(CheckAddress(bytes).ok()) << bytes.size();
   }
   EXPECT_TRUE(CheckAddress(std::vector<uint8_t>{0x00}).ok());
+}
+
+// Each segment costs the outputs work per packet: an address of 64 KiB of
+// tokens must not become 64 Ki segments.
+TEST(AddressTest, RefusesMoreThanTheMaximumOfSegments) {
+  std::vector<uint8_t> bytes(kMaxSegments, kLighting);
+  bytes.push_back(token::kNone);
+  EXPECT_TRUE(CheckAddress(bytes).ok());
+  bytes.insert(bytes.begin(), kLighting);
+  EXPECT_EQ(GetErrorCode(CheckAddress(bytes)), ErrorCode::kMalformedPacket);
+  const std::vector<Segment> too_deep(kMaxSegments + 1,
+                                      Segment::Token(kLighting));
+  std::array<uint8_t, 64> buffer{};
+  EXPECT_EQ(EncodeAddress(too_deep, buffer).status().code(),
+            absl::StatusCode::kInvalidArgument);
 }
 
 TEST(AddressTest, WritesSegmentsInDotNotation) {

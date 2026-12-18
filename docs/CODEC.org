@@ -42,7 +42,7 @@ absl::Status Validate(const Packet& packet);
 }  // namespace wsc
 #+end_src
 - libwsc does not know about Frames. A session decodes the bytes of a Frame and keeps the =shared_ptr<const Frame>= next to the =Packet= for as long as the views are used.
-- Addresses are kept in wire form (=std::span=); =ParseAddress= splits them into =Segment=s (named token, index, custom string) and =EncodeAddress= builds the wire form.
+- Addresses are kept in wire form (=std::span=); =ParseAddress= splits them into =Segment=s (named token, index, custom string) and =EncodeAddress= builds the wire form. Both refuse more than 32 segments (=kMaxSegments=; spec 03 sets no limit): the outputs parse the address per packet, and a 64 KiB address of one-byte tokens would be 64 Ki segments.
 
 ** Rules
 - Decode never copies payload bytes; bodies are =std::span= views.

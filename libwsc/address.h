@@ -53,6 +53,10 @@ struct Segment {
 
 using Segments = absl::InlinedVector<Segment, 8>;
 
+// Segments in one address at most; spec 03 sets none, and the outputs do
+// work per segment and packet.
+inline constexpr size_t kMaxSegments = 32;
+
 // Checks the wire form: every segment complete and the 0x00 terminator as the
 // last byte. Unknown tokens are accepted (spec 03).
 absl::Status CheckAddress(std::span<const uint8_t> bytes);

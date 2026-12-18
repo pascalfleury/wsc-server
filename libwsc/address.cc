@@ -64,6 +64,7 @@ constexpr auto kNameOfToken = [] {
 // Parses `bytes`, appending segments to `out` when it is not null.
 absl::Status Parse(std::span<const uint8_t> bytes, Segments* out) {
   Reader in(bytes);
+  size_t count = 0;
   while (in.ok() && in.remaining() > 0) {
     const uint8_t t = in.U8();
     Segment segment;
@@ -84,6 +85,11 @@ absl::Status Parse(std::span<const uint8_t> bytes, Segments* out) {
           {reinterpret_cast<const char*>(text.data()), text.size()});
     } else {
       segment = Segment::Token(t);
+    }
+    if (++count > kMaxSegments) {
+      return Error(
+          ErrorCode::kMalformedPacket,
+          absl::StrCat("address has more than ", kMaxSegments, " segments"));
     }
     if (out != nullptr && in.ok()) out->push_back(segment);
   }
@@ -107,6 +113,10 @@ absl::StatusOr<Segments> ParseAddress(std::span<const uint8_t> bytes) {
 
 absl::StatusOr<size_t> EncodeAddress(std::span<const Segment> segments,
                                      std::span<uint8_t> out) {
+  if (segments.size() > kMaxSegments) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("address has more than ", kMaxSegments, " segments"));
+  }
   Writer w(out);
   bool after_index = false;
   for (const Segment& s : segments) {
