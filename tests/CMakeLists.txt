@@ -15,7 +15,7 @@ wsc_add_test(webrtc_test wsc_memory wsc_routing wsc_sessions wsc_testing
   LibDataChannel::LibDataChannel nlohmann_json::nlohmann_json absl::strings
   absl::synchronization)
 target_compile_definitions(webrtc_test PRIVATE JSON_NOEXCEPTION)
-wsc_add_test(sacn_input_test wsc_translators wsc_outputs)
+wsc_add_test(sacn_input_test wsc_translators wsc_outputs wsc_testing)
 wsc_add_test(app_restart_test wsc_app wsc_asio wsc_codec_testing
   LibDataChannel::LibDataChannel absl::strings absl::synchronization)
 

@@ -28,6 +28,7 @@
 #include "src/outputs/udp_sender.h"
 #include "src/routing/router.h"
 #include "src/translators/sacn/sacn_to_wsc.h"
+#include "testing/fake_output_adapter.h"
 
 namespace wsc_server {
 namespace {
@@ -126,6 +127,58 @@ TEST(SacnInputTest, ConsoleUniverseComesOutAsTheRoutedUniverse) {
   EXPECT_EQ(data.priority, 120);  // the console's priority carries over
   ASSERT_EQ(data.slots.size(), 512u);
   EXPECT_THAT(data.slots.first(4), ElementsAre(255, 128, 7, 0));
+}
+
+// A console that goes silent is lost after 2.5 s by the input's own timer,
+// with no packet to notice it: the output hears that the source is gone.
+TEST(SacnInputTest, LosesASilentConsoleByItsTimer) {
+  asio::io_context io;
+  auto work = asio::make_work_guard(io);
+  const SystemClock clock;
+  FramePool pool(clock);
+  Router router;
+  FakeOutputAdapter output(wsc::Protocol::kSacn, {wsc::Iface::kUdp});
+  ASSERT_TRUE(router.Register(output).ok());
+  auto route = ParseSacnInputRoute("1:101");
+  ASSERT_TRUE(route.ok()) << route.status();
+  auto input = SacnInput::Create(
+      io.get_executor(), clock,
+      {.routes = {*route}, .interface_address = {}, .port = 0, .own_cids = {}},
+      router, pool);
+  ASSERT_TRUE(input.ok()) << input.status();
+  (*input)->Start();
+  std::jthread runner([&io] { io.run(); });
+
+  asio::ip::udp::socket console = LoopbackSocket(io);
+  std::array<uint8_t, e131::kMaxPacketSize> packet{};
+  constexpr std::array<uint8_t, 1> kLevel = {255};
+  const size_t size = e131::Encode({.cid = kConsole,
+                                    .source_name = "console",
+                                    .priority = 100,
+                                    .sync_address = 0,
+                                    .sequence = 0,
+                                    .options = 0,
+                                    .universe = 1,
+                                    .slots = kLevel},
+                                   packet)
+                          .value();
+  asio::error_code ec;
+  console.send_to(asio::buffer(packet.data(), size),
+                  {asio::ip::make_address_v4("127.0.0.1"), (*input)->port()}, 0,
+                  ec);
+  ASSERT_FALSE(ec) << ec.message();
+
+  const auto deadline = absl::Now() + absl::Seconds(5);
+  while (absl::Now() < deadline && output.Removed().empty()) {
+    absl::SleepFor(absl::Milliseconds(20));
+  }
+  const size_t submitted = output.SubmittedCount();
+  const size_t removed = output.Removed().size();
+  work.reset();
+  io.stop();
+  runner.join();
+  EXPECT_EQ(submitted, 1u);
+  EXPECT_EQ(removed, 1u);
 }
 
 // Linux allows 20 groups per socket by default; more universes than that
