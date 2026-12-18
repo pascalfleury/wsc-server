@@ -77,7 +77,10 @@ class Gateway {
   void OnPacket(std::span<const uint8_t> p) {
     std::vector<uint8_t> out = {'A', 'r', 't', '-', 'N', 'e', 't', 0, 0};
     if (p[9] == 0x20) {  // ArtPoll: one output port with RDM
-      out.resize(artnet::kPollReplySize);
+      // Built at its size: growing `out` trips GCC 13's -Warray-bounds.
+      std::vector<uint8_t> reply(artnet::kPollReplySize);
+      std::ranges::copy(out, reply.begin());
+      out = std::move(reply);
       out[9] = 0x21;
       std::ranges::copy(std::array<uint8_t, 4>{127, 0, 0, 1}, &out[10]);
       out[23] = 0x02;
