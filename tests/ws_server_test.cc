@@ -57,6 +57,45 @@ TEST_F(WsServerTest, AnswersAKeepaliveOverWebSocket) {
   EXPECT_NE(sessions[0].since, absl::Time());
 }
 
+TEST_F(WsServerTest, ForgetsTheSessionWhenItsClientGoes) {
+  {
+    Client client(harness_.Url());
+    ASSERT_TRUE(client.WaitOpen());
+    client.Send(Keepalive(1));
+    ASSERT_TRUE(client.WaitReceived(1));
+    ASSERT_EQ(harness_.server().Sessions().size(), 1u);
+  }
+  for (int i = 0; i < 500 && !harness_.server().Sessions().empty(); ++i) {
+    absl::SleepFor(absl::Milliseconds(10));
+  }
+  EXPECT_THAT(harness_.server().Sessions(), testing::IsEmpty());
+  // Its handler went with it: the router took the source out.
+  EXPECT_THAT(harness_.sacn().Removed(), testing::SizeIs(1));
+}
+
+TEST(WsServerLimitsTest, ClosesAWebSocketThatStartsNoSession) {
+  Harness harness({.port = 0,
+                   .bind_address = "",
+                   .max_connections = 256,
+                   .idle_timeout = absl::Milliseconds(200)});
+  Client client(harness.Url());
+  ASSERT_TRUE(client.WaitOpen());
+  EXPECT_TRUE(client.WaitClosed());
+}
+
+TEST(WsServerLimitsTest, ClosesConnectionsOverTheLimit) {
+  Harness harness({.port = 0,
+                   .bind_address = "",
+                   .max_connections = 1,
+                   .idle_timeout = absl::Seconds(10)});
+  Client first(harness.Url());
+  ASSERT_TRUE(first.WaitOpen());
+  Client second(harness.Url());
+  EXPECT_TRUE(second.WaitClosed());
+  first.Send(Keepalive(1));
+  EXPECT_TRUE(first.WaitReceived(1));
+}
+
 TEST_F(WsServerTest, RoutesForwardedPacketsAndAcknowledges) {
   Client client(harness_.Url());
   ASSERT_TRUE(client.WaitOpen());

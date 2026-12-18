@@ -42,6 +42,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - A =null= in =config.json= means "not set" and keeps the default, as in a patch; it no longer stops the server from starting.
 - A saved setting that cannot start no longer locks the server out after a reboot: it starts with the defaults and the command line, and reports the error.
 - Undefined behaviour now fails the sanitizer tests and the fuzzers; the CI keeps the inputs that crash a fuzzer, caches each job's dependencies apart, and runs the JS interop test once.
+- Limits in =/limits=: at most =connections= WebSockets and WebRTC peers at once (256), and a connection that starts no WSC session is closed after =idle_s= (10 s), also a WebRTC peer without a WSC data channel.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

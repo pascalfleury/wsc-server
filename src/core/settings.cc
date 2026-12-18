@@ -65,6 +65,14 @@ Json Port(std::string_view description) {
                   {"description", description}});
 }
 
+// An integer limit from `minimum` to `maximum`.
+Json Count(int minimum, int maximum, std::string_view description) {
+  return Restart({{"type", "integer"},
+                  {"minimum", minimum},
+                  {"maximum", maximum},
+                  {"description", description}});
+}
+
 Json Merge() {
   return Restart({{"type", "string"},
                   {"enum", {"htp", "ltp"}},
@@ -363,7 +371,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
     return subtree != nullptr ? *subtree : Json::object();
   };
   const Settings defaults;
-  const std::array<config::ConfigNode, 13> nodes = {{
+  const std::array<config::ConfigNode, 14> nodes = {{
       {.path = "/server",
        .schema = Object(
            {{"name",
@@ -570,6 +578,20 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
        .defaults = {{"port", 0}},
        .check = nullptr,
        .apply = nullptr},
+      {.path = "/limits",
+       .schema = Object(
+           {{"connections",
+             Count(1, 4096,
+                   "WebSockets and WebRTC peer connections at once; one more "
+                   "is closed.")},
+            {"idle_s",
+             Count(1, 3600,
+                   "Seconds after which a connection that has started no "
+                   "WSC session is closed.")}}),
+       .defaults = {{"connections", defaults.limits.connections},
+                    {"idle_s", defaults.limits.idle_s}},
+       .check = nullptr,
+       .apply = nullptr},
       {.path = "/feedback",
        .schema = Object({{"routes", Restart(FeedbackRoutesSchema())}}),
        .defaults = {{"routes", Json::array()}},
@@ -624,6 +646,8 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .sacn_input_interface = {},
       .usb_dmx = {},
       .wsc_next = cfg["outputs"]["wsc"]["next"].get<std::string>(),
+      .limits = {.connections = cfg["limits"]["connections"].get<int>(),
+                 .idle_s = cfg["limits"]["idle_s"].get<int>()},
   };
   if (const std::string broker =
           cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>();

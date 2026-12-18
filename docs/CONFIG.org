@@ -31,6 +31,7 @@ The paths each component owns:
 | =cfg=   | =/inputs/midi=           | =ports=                                                                              | MIDI input      |
 | =cfg=   | =/inputs/osc=            | =port=                                                                               | OSC input       |
 | =cfg=   | =/feedback=              | =routes=                                                                             | FeedbackRouter  |
+| =cfg=   | =/limits=                | =connections=, =idle_s=                                                              | WsServer        |
 | =cfg=   | =/usb_dmx/devices/{key}= | =kind=, =universes=, =rdm=                                                           | USB DMX service |
 | =info=  | =/server=                | =id=, =name=, =version=, =port=, =api_port=, =generation=, =started=, =last_restart= | =App=           |
 | =info=  | =/config=                | =pending_restart=, =api_restart=                                                     | =ConfigStore=   |
@@ -110,6 +111,13 @@ A node provides, per tree it appears in:
 Getters and handlers run on the API's threads: they read thread-safe data, or post to the component's strand and wait.
 
 The =cfg= tree is one JSON document held by the =ConfigStore=, under its lock; components never hold a second copy as truth. =state= and =info= are read from their owners when asked.
+
+* Limits
+=/limits= caps what clients and devices on the network can make the server hold. Each applies at the next restart.
+| Key           | Default | What it caps                                                                                         |
+|---------------+---------+------------------------------------------------------------------------------------------------------|
+| =connections= |     256 | WebSockets and WebRTC peer connections at once; one more is closed, an offer over it is ignored       |
+| =idle_s=      |      10 | seconds a WebSocket without a session or peer, or a peer without a WSC data channel, stays open       |
 
 * Values from defaults, flags and the store
 Each =cfg= value comes from the first of these layers that sets it:

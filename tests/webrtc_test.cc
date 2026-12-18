@@ -109,5 +109,25 @@ TEST_F(WebRtcTest, SingleSpecStyleChannelGetsTheAnswersToo) {
   EXPECT_EQ(client.Received(0).first, "WSC!DC!1732600000000");
 }
 
+// A peer that opens no WSC channel starts no session timeout: the idle
+// check closes it.
+TEST(WebRtcLimitsTest, ClosesAPeerWithoutAWscChannel) {
+  Harness harness({.port = 0,
+                   .bind_address = "",
+                   .max_connections = 256,
+                   .idle_timeout = absl::Milliseconds(300)});
+  RtcClient client(harness.Url(), {"chat"});
+  bool seen = false;
+  for (int i = 0; i < 3000 && !seen; ++i) {
+    seen = !harness.server().Sessions().empty();
+    if (!seen) absl::SleepFor(absl::Milliseconds(10));
+  }
+  ASSERT_TRUE(seen) << "no peer connection";
+  for (int i = 0; i < 300 && !harness.server().Sessions().empty(); ++i) {
+    absl::SleepFor(absl::Milliseconds(10));
+  }
+  EXPECT_THAT(harness.server().Sessions(), testing::IsEmpty());
+}
+
 }  // namespace
 }  // namespace wsc_server

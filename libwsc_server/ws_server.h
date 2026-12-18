@@ -43,6 +43,12 @@ class WsServer {
   struct Options {
     uint16_t port = 4515;      // the upstream gateway's port; 0 = any free one
     std::string bind_address;  // empty = all interfaces
+    // WebSockets and peer connections at once; one more is closed.
+    int max_connections = 256;
+    // A WebSocket without a session or a peer, or a peer connection without
+    // a WSC data channel, is closed after this long; a session has its own
+    // 5 s timeout.
+    absl::Duration idle_timeout = absl::Seconds(10);
   };
 
   static absl::StatusOr<std::unique_ptr<WsServer>> Create(
@@ -83,11 +89,16 @@ class WsServer {
     std::string client{};  // address; peer connection: its WebSocket's
     std::vector<std::string> via{};  // WebSocket and peer: the URL's via=
     absl::Time since{};              // when its session started
+    bool started = false;     // its session runs (a peer: it has a WSC channel)
+    absl::Time idle_since{};  // without a session or a peer since
   };
 
-  WsServer(asio::any_io_executor executor, PacketHandlerFactory handlers,
-           FrameSource& frames, const Clock& clock)
-      : executor_(std::move(executor)),
+  WsServer(const Options& options, asio::any_io_executor executor,
+           PacketHandlerFactory handlers, FrameSource& frames,
+           const Clock& clock)
+      : options_(options),
+        executor_(std::move(executor)),
+        idle_timer_(executor_),
         handlers_(std::move(handlers)),
         frames_(frames),
         clock_(clock) {}
@@ -139,11 +150,19 @@ class WsServer {
   void ScheduleReap(int id, Entry& entry) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
   // On the executor: removes the entry and deletes its object.
   void Reap(int id);
+  // Every second on the executor: reaps the connections idle for longer
+  // than options_.idle_timeout, then arms itself again.
+  void ArmIdleCheck() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+  void CheckIdle();
+  [[nodiscard]] int Connections() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
   // Deletes an object whose entry was removed, and stops its session. Never
   // from one of the object's own callbacks.
   void DeleteObject(int id, const Entry& entry);
 
+  const Options options_;
   asio::any_io_executor executor_;
+  asio::steady_timer idle_timer_ ABSL_GUARDED_BY(mutex_);
+  bool stopping_ ABSL_GUARDED_BY(mutex_) = false;
   const PacketHandlerFactory handlers_;
   FrameSource& frames_;
   const Clock& clock_;
@@ -154,7 +173,7 @@ class WsServer {
   // object: Reap() or the destructor, both outside libdatachannel callbacks.
   // A callback that runs after its object's delete finds no entry.
   absl::flat_hash_map<int, Entry> entries_ ABSL_GUARDED_BY(mutex_);
-  int pending_reaps_ ABSL_GUARDED_BY(mutex_) = 0;
+  int pending_reaps_ ABSL_GUARDED_BY(mutex_) = 0;  // and the armed idle check
   int active_callbacks_ ABSL_GUARDED_BY(mutex_) = 0;  // inside a CallbackScope
 };
 

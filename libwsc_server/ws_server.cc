@@ -1,5 +1,6 @@
 #include "libwsc_server/ws_server.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -88,7 +89,7 @@ absl::StatusOr<std::unique_ptr<WsServer>> WsServer::Create(
   });
 
   std::unique_ptr<WsServer> server(
-      new WsServer(executor, std::move(handlers), frames, clock));
+      new WsServer(options, executor, std::move(handlers), frames, clock));
   {
     absl::MutexLock live(live_mutex);
     LiveServers().insert(server.get());
@@ -105,6 +106,10 @@ absl::StatusOr<std::unique_ptr<WsServer>> WsServer::Create(
                      ":", options.port));
   }
   rtcSetUserPointer(server->server_, server.get());
+  {
+    absl::MutexLock lock(server->mutex_);
+    server->ArmIdleCheck();
+  }
   return server;
 }
 
@@ -131,6 +136,8 @@ WsServer::~WsServer() {
     absl::MutexLock lock(mutex_);
     mutex_.Await(absl::Condition(
         +[](int* active) { return *active == 0; }, &active_callbacks_));
+    stopping_ = true;
+    idle_timer_.cancel();  // its handler counts as a pending reap
   }
   rtcDeleteWebSocketServer(server_);  // no new clients
   absl::flat_hash_map<int, Entry> entries;
@@ -187,8 +194,19 @@ void WsServer::OnClient(int /*server*/, int ws, void* ptr) {
                                    static_cast<int>(address.size())) > 0;
   {
     absl::MutexLock lock(self->mutex_);
-    self->entries_.emplace(ws, Entry{.kind = Entry::Kind::kWebSocket,
-                                     .client = known ? address.data() : ""});
+    const bool full = self->Connections() >= self->options_.max_connections;
+    const auto [it, added] =
+        self->entries_.emplace(ws, Entry{.kind = Entry::Kind::kWebSocket,
+                                         .client = known ? address.data() : "",
+                                         .idle_since = self->clock_.Now()});
+    if (full) {
+      LOG_EVERY_N_SEC(WARNING, 5)
+          << "WebSocket " << ws << " from " << it->second.client
+          << " closed: already " << self->options_.max_connections
+          << " connections";
+      self->ScheduleReap(ws, it->second);
+      return;
+    }
   }
   rtcSetUserPointer(ws, self);
   rtcSetOpenCallback(ws, &WsServer::OnOpen);
@@ -229,6 +247,44 @@ void WsServer::OnClosed(int id, void* ptr) {
   }
 }
 
+int WsServer::Connections() const {
+  return static_cast<int>(absl::c_count_if(entries_, [](const auto& item) {
+    const Entry& entry = item.second;
+    return entry.kind != Entry::Kind::kDataChannel && !entry.closing;
+  }));
+}
+
+void WsServer::ArmIdleCheck() {
+  ++pending_reaps_;
+  idle_timer_.expires_after(absl::ToChronoNanoseconds(
+      std::min(absl::Seconds(1), options_.idle_timeout)));
+  idle_timer_.async_wait([this](const asio::error_code& ec) {
+    if (!ec) CheckIdle();
+    absl::MutexLock lock(mutex_);
+    if (!ec && !stopping_) ArmIdleCheck();
+    --pending_reaps_;
+  });
+}
+
+void WsServer::CheckIdle() {
+  absl::MutexLock lock(mutex_);
+  const absl::Time now = clock_.Now();
+  for (auto& [id, entry] : entries_) {
+    const bool idle =
+        (entry.kind == Entry::Kind::kWebSocket && !entry.host &&
+         entry.link < 0) ||
+        (entry.kind == Entry::Kind::kPeerConnection && !entry.started);
+    if (idle && !entry.closing &&
+        now - entry.idle_since > options_.idle_timeout) {
+      LOG(INFO) << (entry.kind == Entry::Kind::kWebSocket ? "WebSocket "
+                                                          : "peer ")
+                << id << " from " << entry.client << " closed: no session for "
+                << options_.idle_timeout;
+      ScheduleReap(id, entry);
+    }
+  }
+}
+
 void WsServer::ScheduleReap(int id, Entry& entry) {
   if (entry.closing) return;
   entry.closing = true;
@@ -249,6 +305,7 @@ void WsServer::Reap(int id) {
         if (const auto ws = entries_.find(entry.link);
             ws != entries_.end() && ws->second.link == id) {
           ws->second.link = -1;
+          ws->second.idle_since = clock_.Now();
         }
       }
     }
@@ -299,6 +356,7 @@ void WsServer::HandleBinary(int ws, const char* data, int size) {
           handlers_({.peer = it->second.client, .via = it->second.via}),
           executor_, clock_);
       it->second.since = clock_.Now();
+      it->second.started = true;
       created = true;
     }
     host = it->second.host;
@@ -344,6 +402,12 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
       return;
     }
     origin = {.peer = it->second.client, .via = it->second.via};
+    if (Connections() >= options_.max_connections) {
+      LOG_EVERY_N_SEC(WARNING, 5)
+          << "WebSocket " << ws << ": offer ignored: already "
+          << options_.max_connections << " connections";
+      return;
+    }
   }
   rtcConfiguration config{};  // no ICE servers: host candidates only (spec 06)
   const int pc = rtcCreatePeerConnection(&config);
@@ -364,7 +428,8 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
                   .link = ws,
                   .client = origin.peer,
                   .via = origin.via,
-                  .since = clock_.Now()};
+                  .since = clock_.Now(),
+                  .idle_since = clock_.Now()};
     if (const auto it = entries_.find(ws); it != entries_.end()) {
       it->second.link = pc;
     }
@@ -375,7 +440,7 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
   rtcSetStateChangeCallback(pc, &WsServer::OnStateChange);
   rtcSetDataChannelCallback(pc, &WsServer::OnDataChannel);
   // The session's timeout starts with its first WSC data channel
-  // (OnDataChannel); a peer that never connects fails or closes by itself.
+  // (OnDataChannel); a peer without one is closed by CheckIdle().
   // libdatachannel answers by itself and reports it to OnLocalDescription.
   if (rtcSetRemoteDescription(pc, sdp.c_str(), "offer") < 0) {
     LOG(WARNING) << "WebSocket " << ws << ": offer rejected";
@@ -433,6 +498,7 @@ void WsServer::OnDataChannel(int pc, int dc, void* ptr) {
         it != self->entries_.end() && wsc) {
       entry.host = it->second.host;
       entry.peer = it->second.peer;
+      it->second.started = true;
     }
     self->entries_.emplace(dc, entry);
   }

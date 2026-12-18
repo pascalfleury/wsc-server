@@ -555,7 +555,10 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   };
 
   absl::StatusOr<std::unique_ptr<WsServer>> ws = WsServer::Create(
-      {.port = settings_.port, .bind_address = settings_.bind_address},
+      {.port = settings_.port,
+       .bind_address = settings_.bind_address,
+       .max_connections = settings_.limits.connections,
+       .idle_timeout = absl::Seconds(settings_.limits.idle_s)},
       io.get_executor(),
       [&router, &feedback,
        self = server_id_.ToString()](const SessionOrigin& origin) {

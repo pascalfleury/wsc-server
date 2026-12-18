@@ -25,6 +25,13 @@ namespace wsc_server {
 
 // The cfg values the App runs with (CONFIG.org, "Node map"), read once at
 // start. /server/name is not here: it applies live, read from the store.
+// Caps on what clients and devices on the network can make the server
+// hold (/limits).
+struct Limits {
+  int connections = 256;  // WebSockets and peer connections at once
+  int idle_s = 10;        // a connection without a session is closed after
+};
+
 struct Settings {
   uint16_t port = 4515;       // ws://host:port/ws; 0 = any free port
   uint16_t api_port = 4516;   // the JSON API; 0 = any free port
@@ -68,6 +75,7 @@ struct Settings {
   // but never written to.
   usb_dmx::UsbDmxConfig usb_dmx;
   std::string wsc_next;  // ws://host:port; empty: no next hop (D-46)
+  Limits limits;
 };
 
 // Registers the nodes of Settings, with `flags` the cfg values the command
