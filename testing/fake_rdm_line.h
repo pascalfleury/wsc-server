@@ -1,9 +1,11 @@
 #ifndef WSC_SERVER_TESTING_FAKE_RDM_LINE_H_
 #define WSC_SERVER_TESTING_FAKE_RDM_LINE_H_
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -13,13 +15,22 @@
 namespace wsc_server::rdm {
 
 // RDM devices on one line. They answer the messages of a search as E1.20
-// says, each GET with its PID and each SET with no data. Not thread-safe.
+// says, each GET with its PID and each SET with no data, unless a Device
+// field makes them misbehave (the faults of OLA's DiscoveryAgentTest). Not
+// thread-safe.
 class FakeRdmLine {
  public:
   struct Device {
     bool muted = false;
     bool ignores_mute = false;  // answers it, but is never silent
     bool deaf = false;          // never answers a DISC_MUTE
+    int ignored_mutes = 0;      // DISC_MUTEs it misses before it answers
+    int extra_bytes = 0;        // added to its DUB answer; < 0: cut short
+    // Silent when both ends of a branch have its manufacturer: compares
+    // UIDs wrongly.
+    bool bipolar = false;
+    // Behind this proxy: answers a branch only while the proxy is muted.
+    std::optional<Uid> proxy = std::nullopt;
   };
   std::map<Uid, Device> devices;
   bool noise = false;  // bytes that no device sent, for each branch
@@ -47,6 +58,10 @@ class FakeRdmLine {
     if (device == devices.end()) return {};
     if (command_class == E120_DISCOVERY_COMMAND) {
       if (device->second.deaf) return {};
+      if (device->second.ignored_mutes > 0) {
+        --device->second.ignored_mutes;
+        return {};
+      }
       device->second.muted = !device->second.ignores_mute;
       return Ack(message, {0, 0});
     }
@@ -63,14 +78,24 @@ class FakeRdmLine {
     std::vector<uint8_t> line;
     for (const auto& [uid, device] : devices) {
       if (device.muted || uid < lower || uid > upper) continue;
+      if (device.bipolar && uid.manufacturer == lower.manufacturer &&
+          uid.manufacturer == upper.manufacturer) {
+        continue;
+      }
+      if (device.proxy) {
+        const auto proxy = devices.find(*device.proxy);
+        if (proxy == devices.end() || !proxy->second.muted) continue;
+      }
       const RdmUid etc = {.manu = uid.manufacturer, .id = uid.device};
       RdmBuffer answer;
       rdm_pack_dub_response(&etc, &answer);
-      if (line.empty()) {
-        line.assign(answer.data, answer.data + answer.data_len);
-      } else {  // a collision
-        for (size_t i = 0; i < line.size(); ++i) line[i] |= answer.data[i];
-      }
+      std::vector<uint8_t> bytes(answer.data, answer.data + answer.data_len);
+      bytes.resize(static_cast<size_t>(static_cast<ptrdiff_t>(bytes.size()) +
+                                       device.extra_bytes),
+                   0x52);
+      // Collisions: the bytes on the line are the OR of all answers.
+      line.resize(std::max(line.size(), bytes.size()));
+      for (size_t i = 0; i < bytes.size(); ++i) line[i] |= bytes[i];
     }
     return line;
   }

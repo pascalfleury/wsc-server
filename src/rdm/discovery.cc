@@ -36,6 +36,7 @@ Discovery::Step Discovery::Next() {
       mute_ = {.uid = *uid};
     } else {
       muted_.clear();
+      garbled_ = 0;
       ranges_.push_back({.lower = 0, .upper = kLastUid});
     }
     check_next_ = !check_next_;
@@ -98,12 +99,9 @@ void Discovery::OnBranchAnswer(std::span<const uint8_t> answer) {
     // It answers although it is muted, and may hide others.
   }
   if (range.lower == range.upper) {
-    // One UID cannot collide: this is noise, and would be so everywhere.
-    if (uid) {
-      ranges_.pop_back();
-    } else {
-      ranges_.clear();
-    }
+    // One UID cannot collide: a device that answers wrongly, or noise.
+    ranges_.pop_back();
+    if (!uid && ++garbled_ >= kMaxGarbled) ranges_.clear();
     return;
   }
   const uint64_t middle = range.lower + (range.upper - range.lower) / 2;

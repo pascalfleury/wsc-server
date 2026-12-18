@@ -23,6 +23,9 @@ class Discovery {
   // Anybody can send anything on a line: how much one search may find.
   static constexpr size_t kMaxDevices = 512;
   static constexpr int kMuteTries = 3;
+  // Single UIDs with an answer that does not decode, in one search: one is a
+  // device that answers wrongly, many are noise on the line.
+  static constexpr int kMaxGarbled = 8;
 
   // Sends as `controller`.
   explicit Discovery(const Uid& controller) : controller_(controller) {}
@@ -73,6 +76,7 @@ class Discovery {
   std::optional<Mute> mute_;   // to be muted, before the search goes on
   std::vector<Range> ranges_;  // still to search, the last one first
   std::set<Uid> muted_;        // in this search: these must be silent
+  int garbled_ = 0;            // in this search
   std::set<Uid> devices_;
   // Were there and are gone. One that kept its power is still muted when it
   // comes back, so only a question to itself finds it.

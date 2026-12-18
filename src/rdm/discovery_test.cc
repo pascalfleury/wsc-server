@@ -1,6 +1,7 @@
 #include "src/rdm/discovery.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -115,6 +116,108 @@ TEST_F(DiscoveryTest, EndlessNewDevicesEndTheSearch) {
     discovery_.OnAnswer(one.Answer(message));
   } while (++steps < 100000 && discovery_.searching());
   EXPECT_LT(steps, 5000);
+}
+
+// The faulty devices of OLA's DiscoveryAgentTest (common/rdm/, LGPL-2.1+),
+// with its UIDs: two manufacturers, so that branches split between them.
+constexpr Uid kNormal = {.manufacturer = 0x7A70, .device = 0x2002};
+constexpr Uid kFaulty = {.manufacturer = 0x7A77, .device = 0x2002};
+constexpr Uid kFaulty2 = {.manufacturer = 0x7A77, .device = 0x3030};
+
+TEST_F(DiscoveryTest, FindsWhatComesAndGoesAcrossManufacturers) {
+  constexpr Uid kGoes = {.manufacturer = 0x7A70, .device = 0x2001};
+  constexpr Uid kComes = {.manufacturer = 0x8080, .device = 0x103456};
+  line_.devices[kGoes] = {};
+  line_.devices[kNormal] = {};
+  line_.devices[kFaulty] = {};
+  Search();
+  EXPECT_THAT(discovery_.devices(), ElementsAre(kGoes, kNormal, kFaulty));
+  line_.devices.erase(kGoes);
+  line_.devices[kComes] = {};
+  for (int i = 0; i < 8; ++i) Search();
+  EXPECT_THAT(discovery_.devices(), ElementsAre(kNormal, kFaulty, kComes));
+}
+
+TEST_F(DiscoveryTest, TwoDevicesThatAreNeverSilentDoNotHideOthers) {
+  line_.devices[kNormal] = {};
+  line_.devices[kFaulty] = {.ignores_mute = true};
+  line_.devices[kFaulty2] = {.ignores_mute = true};
+  EXPECT_LT(Search(), 1000);
+  EXPECT_THAT(discovery_.devices(), ElementsAre(kNormal, kFaulty, kFaulty2));
+}
+
+TEST_F(DiscoveryTest, TwoDevicesThatCannotBeMutedAreNotListed) {
+  line_.devices[kNormal] = {};
+  line_.devices[kFaulty] = {.deaf = true};
+  line_.devices[kFaulty2] = {.deaf = true};
+  EXPECT_LT(Search(), 1000);
+  EXPECT_THAT(discovery_.devices(), ElementsAre(kNormal));
+}
+
+TEST_F(DiscoveryTest, FindsADeviceWhoseAnswerHasAByteTooMany) {
+  line_.devices[kNormal] = {};
+  line_.devices[kFaulty] = {.extra_bytes = 1};
+  EXPECT_LT(Search(), 1000);
+  EXPECT_THAT(discovery_.devices(), ElementsAre(kNormal, kFaulty));
+}
+
+// Its answers never decode, so it cannot be found; the others must be, on
+// either side of it.
+TEST_F(DiscoveryTest, ADeviceWhoseAnswerIsCutShortDoesNotHideOthers) {
+  constexpr Uid kAfter = {.manufacturer = 0x8080, .device = 0x1234};
+  line_.devices[kNormal] = {};
+  line_.devices[kFaulty] = {.extra_bytes = -1};
+  line_.devices[kAfter] = {};
+  EXPECT_LT(Search(), 1000);
+  EXPECT_THAT(discovery_.devices(), ElementsAre(kNormal, kAfter));
+}
+
+TEST_F(DiscoveryTest, DevicesThatCompareUidsWronglyDoNotHideOthers) {
+  constexpr Uid kAfter = {.manufacturer = 0x8080, .device = 0x1234};
+  line_.devices[kNormal] = {};
+  line_.devices[kFaulty] = {.bipolar = true};
+  line_.devices[kFaulty2] = {.bipolar = true};
+  line_.devices[kAfter] = {};
+  EXPECT_LT(Search(), 1000);
+  EXPECT_THAT(discovery_.devices(), testing::IsSupersetOf({kNormal, kAfter}));
+}
+
+TEST_F(DiscoveryTest, FindsDevicesThatMuteOnlyAtTheThirdTry) {
+  line_.devices[kNormal] = {};
+  line_.devices[kFaulty] = {.ignored_mutes = 2};
+  line_.devices[kFaulty2] = {.ignored_mutes = 2};
+  Search();
+  EXPECT_THAT(discovery_.devices(), ElementsAre(kNormal, kFaulty, kFaulty2));
+  line_.devices[kFaulty].ignored_mutes = 2;
+  line_.devices[kFaulty2].ignored_mutes = 2;
+  for (int i = 0; i < 8; ++i) Search();
+  EXPECT_THAT(discovery_.devices(), ElementsAre(kNormal, kFaulty, kFaulty2));
+}
+
+TEST_F(DiscoveryTest, FindsTheDevicesBehindProxies) {
+  constexpr Uid kProxy = {.manufacturer = 0x1010, .device = 0x2002};
+  constexpr Uid kProxy2 = {.manufacturer = 0x1010, .device = 0x1999};
+  line_.devices[kProxy] = {};
+  line_.devices[kProxy2] = {};
+  for (const uint16_t manufacturer :
+       std::array<uint16_t, 4>{0x7A70, 0x8080, 0x9000, 0x1020}) {
+    line_.devices[{.manufacturer = manufacturer, .device = 0x5678}] = {
+        .proxy = kProxy};
+    line_.devices[{.manufacturer = static_cast<uint16_t>(manufacturer + 1),
+                   .device = 0x5678}] = {.proxy = kProxy2};
+  }
+  line_.devices[{.manufacturer = 0x0001, .device = 0x00000001}] = {};
+  line_.devices[{.manufacturer = 0x0001, .device = 0x10000001}] = {};
+  EXPECT_LT(Search(), 2000);
+  EXPECT_THAT(discovery_.devices(), SizeIs(12));
+}
+
+// OLA lists it; E1.20 does not allow it, and the search never asks for it.
+TEST_F(DiscoveryTest, ADeviceWithTheBroadcastUidDoesNotHideOthers) {
+  line_.devices[{.manufacturer = 0xFFFF, .device = 0xFFFFFFFF}] = {};
+  line_.devices[kNormal] = {};
+  EXPECT_LT(Search(), 1000);
+  EXPECT_THAT(discovery_.devices(), ElementsAre(kNormal));
 }
 
 TEST(DiscoveryMessageTest, DecodesOnlyWholeAnswers) {
