@@ -145,6 +145,25 @@ TEST(DeviceMonitorTest, OpenAndWriteFailures) {
   EXPECT_EQ(Device(other, 0).ports[0].error, "write failed");
 }
 
+// A widget re-plugged between two scans, or opened before udev gave it its
+// group, is still there at the next scan: it is opened again.
+TEST(DeviceMonitorTest, AFailedDeviceStillPluggedInIsOpenedAgain) {
+  DeviceMonitor monitor(Config({"A600=auto:1"}));
+  ASSERT_THAT(monitor.OnScan({kOpen}).open, SizeIs(1));
+  monitor.OnOpened("0403:6001:A600:0", absl::PermissionDeniedError("dialout"));
+  EXPECT_THAT(monitor.OnScan({kOpen}).open, SizeIs(1));
+  monitor.OnOpened("0403:6001:A600:0", absl::OkStatus());
+  EXPECT_EQ(Device(monitor, 0).state, DeviceState::kPresent);
+  EXPECT_THAT(monitor.OnScan({kOpen}).open, IsEmpty());  // open: left alone
+
+  monitor.OnFailed("0403:6001:A600:0", absl::UnavailableError("write failed"));
+  EXPECT_THAT(monitor.OnScan({kOpen}).open, SizeIs(1));
+  monitor.OnFailed("0403:6001:A600:0", absl::UnavailableError("write failed"));
+  const DeviceMonitor::Actions gone = monitor.OnScan({});
+  EXPECT_THAT(gone.open, IsEmpty());
+  EXPECT_EQ(Device(monitor, 0).state, DeviceState::kGone);
+}
+
 TEST(DeviceMonitorTest, TheVersionChangesOnlyWithTheTable) {
   DeviceMonitor monitor(Config({}));
   monitor.OnScan({kOpen});

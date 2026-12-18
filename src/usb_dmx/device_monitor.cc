@@ -60,6 +60,18 @@ DeviceMonitor::Actions DeviceMonitor::OnScan(std::vector<UsbDeviceInfo> scan) {
     }
   }
   for (const KeyedDevice& device : diff.added) Add(device, actions);
+  // A device that failed and is still here: a quick re-plug keeps its path,
+  // and udev gives a new one its group a moment after it appears.
+  for (const KeyedDevice& device : last_scan_) {
+    const auto it = devices_.find(device.key);
+    if (it == devices_.end() || it->second.open || it->second.error.empty()) {
+      continue;
+    }
+    if (it->second.state == DeviceState::kNoAccess) {
+      it->second.state = DeviceState::kPresent;
+    }
+    MaybeOpen(it->second, actions);
+  }
   Publish();
   return actions;
 }
@@ -152,12 +164,14 @@ void DeviceMonitor::OnOpened(const DeviceKey& key, const absl::Status& status) {
     tracked.error.clear();
   } else {
     tracked.open = false;
-    tracked.error = std::string(status.message());
     if (absl::IsPermissionDenied(status)) {
       tracked.state = DeviceState::kNoAccess;
     }
-    LOG(WARNING) << "USB DMX: cannot open " << Describe(tracked.device) << ": "
-                 << status.message();
+    if (tracked.error != status.message()) {  // it is retried every scan
+      LOG(WARNING) << "USB DMX: cannot open " << Describe(tracked.device)
+                   << ": " << status.message();
+    }
+    tracked.error = std::string(status.message());
   }
   Publish();
 }
