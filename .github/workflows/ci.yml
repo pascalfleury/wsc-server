@@ -31,8 +31,9 @@ jobs:
       - run: cmake --preset dev
       - run: cmake --build --preset dev --config Debug
       - run: ctest --preset dev -C Debug
+      # The run above had the JS interop test: it must not skip it.
       - if: matrix.os == 'ubuntu-latest'
-        run: ctest --preset dev -C Debug -R js_interop_test --no-tests=error
+        run: ctest --preset dev -C Debug -N -R js_interop_test | grep -q "Total Tests: 1"
 
   packages:
     name: Packages (${{ matrix.platform }})
@@ -123,6 +124,9 @@ jobs:
     needs: format
     # Pinned: newer clang-tidy versions add checks; match the local one (18).
     runs-on: ubuntu-24.04
+    env:
+      # The dependencies are built to report and go on: stop at the first.
+      UBSAN_OPTIONS: halt_on_error=1 print_stacktrace=1
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/vcpkg
@@ -133,8 +137,8 @@ jobs:
       - name: Fuzz for a minute each, as many at once as there are cores
         run: |
           xargs -P "$(nproc)" -L 1 sh -c '
-            mkdir -p "build/corpus/$0"
-            if "build/asan/fuzz/$0" -max_total_time=60 "build/corpus/$0" "$1" > "build/corpus/$0.log" 2>&1
+            mkdir -p "build/corpus/$0" build/crashes
+            if "build/asan/fuzz/$0" -max_total_time=60 -artifact_prefix="build/crashes/$0-" "build/corpus/$0" "$1" > "build/corpus/$0.log" 2>&1
             then echo "$0: ok, $(tail -n 1 "build/corpus/$0.log")"
             else cat "build/corpus/$0.log"; echo "::error::$0 failed"; exit 1
             fi' <<EOF
@@ -150,6 +154,13 @@ jobs:
           rdm_decode_fuzzer fuzz/rdm_seeds
           rdmnet_message_fuzzer fuzz/rdmnet_seeds
           EOF
+      # The inputs that failed, to add to the seeds (D-30).
+      - if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: fuzz-crashes
+          path: build/crashes/
+          if-no-files-found: ignore
 
   tsan:
     name: ThreadSanitizer

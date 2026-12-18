@@ -54,8 +54,10 @@ function(wsc_target_defaults target)
       $<$<AND:$<CXX_COMPILER_ID:GNU>,$<NOT:$<CONFIG:Debug>>>:-Wno-uninitialized -Wno-maybe-uninitialized>)
   endif()
   if(WSC_SANITIZE)
+    # A finding fails the test or the fuzzer; UBSan would print and go on.
     target_compile_options(${target} PRIVATE
-      -fsanitize=${WSC_SANITIZE} -fno-omit-frame-pointer)
+      -fsanitize=${WSC_SANITIZE} -fno-sanitize-recover=all
+      -fno-omit-frame-pointer)
     target_link_options(${target} PRIVATE -fsanitize=${WSC_SANITIZE})
   endif()
   if(WSC_FUZZ)
