@@ -4,6 +4,24 @@
 # OpenSSL calls its functions through pointers of other types throughout
 # (EVP digests calling SHA1_Update, sparse arrays calling their cleanups):
 # the "function" check. OpenSSL does it on purpose; only its source has
-# crypto/ and ssl/ folders.
+# crypto/, ssl/ and providers/ folders.
 function:*/crypto/*
 function:*/ssl/*
+function:*providers/implementations/*
+
+# ETC's RDMnet loops over a client's scopes with a pointer from scopes to
+# scopes + count (BEGIN_FOR_EACH_CLIENT_SCOPE): NULL + 0 while there are
+# none. Harmless; to be reported to ETCLabs/RDMnet.
+pointer-overflow:*/rdmnet/core/client.c
+# ETC's RDMnet calls its per-connection handlers through
+# void (*)(void*, const void*). Harmless on our platforms.
+function:*/rdmnet/core/util.c
+
+# ETC's RDMnet unpacks RPT client entries into a buffer at 4-byte offsets,
+# which those structs (8-byte alignment) need. Harmless on x86 and arm64,
+# a fault on strict-alignment CPUs: to be reported to ETCLabs/RDMnet.
+alignment:*/rdmnet/core/msg_buf.c
+
+# libjuice's picohash calls its SHA-1 and HMAC steps through generic
+# function pointers.
+function:*picohash.h

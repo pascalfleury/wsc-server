@@ -67,6 +67,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - RDM discovery no longer stops at a device whose answer is cut short; before, it missed every device found after it.
 - The release build, which makes the Raspberry Pi and other packages, compiles with GCC 13 again.
 - The server no longer dies when an RDMnet Broker, or another peer, closes its connection while the server sends: SIGPIPE is ignored on Linux and macOS.
+- The sanitizer tests also pass through OpenSSL providers, libjuice and ETC RDMnet code, whose known undefined behaviour is suppressed and noted.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
