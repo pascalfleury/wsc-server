@@ -412,5 +412,25 @@ TEST_F(AppTest, SettingsThatCannotStartFallBackToTheLastThatWorked) {
   EXPECT_TRUE(running.Stop().ok());
 }
 
+// After a reboot nothing has worked yet: the defaults and the command line
+// start instead of the saved settings, so a bad value cannot lock out.
+TEST_F(AppTest, SavedSettingsThatCannotStartFallBackToTheCommandLine) {
+  {
+    const auto app = App::Create(options_);
+    ASSERT_TRUE(app.ok()) << app.status();
+    ASSERT_TRUE(
+        (*app)->store().Patch("/server/bind_address", "192.0.2.1").ok());
+  }
+  const auto app = App::Create(options_);  // the reboot
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  EXPECT_EQ((*app)->settings().bind_address, "127.0.0.1");
+  const config::Json server = (*app)->info().Get("/server").value();
+  ASSERT_TRUE(server["last_restart"].is_object()) << server.dump();
+  EXPECT_FALSE(server["last_restart"]["error"].get<std::string>().empty());
+  EXPECT_TRUE(running.Stop().ok());
+}
+
 }  // namespace
 }  // namespace wsc_server

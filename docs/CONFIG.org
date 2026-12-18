@@ -95,7 +95,7 @@ The JSON API itself restarts only when a value it runs with changed: =/server/ap
 
 ={"generation": 4, "api_restart": false}=
 
-If the new settings cannot start (a port in use, a missing interface), the server starts again with the last settings that worked and reports the error in =/info/server/last_restart= as ={"error": …, "at": …}=, null again after a restart that started what it was asked to; a remote server cannot be locked out by a bad value. =/info/server= gives the =generation= (1 at process start, +1 per restart) and =started= (UTC), so a client that sees either change knows the server restarted; the change stream sends them as an =info= event at =/server=.
+If the new settings cannot start (a port in use, a missing interface), the server starts again with the last settings that worked (when the process starts: the defaults and the command line, without the saved values) and reports the error in =/info/server/last_restart= as ={"error": …, "at": …}=, null again after a restart that started what it was asked to; a remote server cannot be locked out by a bad value. =/info/server= gives the =generation= (1 at process start, +1 per restart) and =started= (UTC), so a client that sees either change knows the server restarted; the change stream sends them as an =info= event at =/server=.
 
 =port= and =api_port= accept 0: the OS picks a free port at each start, =/info/server= reports the port in use, and mDNS announces it (F-60), so clients find the server without a fixed port.
 

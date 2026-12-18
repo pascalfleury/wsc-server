@@ -277,15 +277,20 @@ absl::Status App::Run(std::stop_token stop) {
     settings_ = *std::move(settings);
     return RunGeneration();
   };
-  std::optional<config::Json> last_good;
+  // Nothing has worked yet after a start: then the defaults and the command
+  // line, without the saved values, so a bad saved value cannot lock out.
+  std::optional<config::Json> last_good =
+      store_->Get("", config::ConfigStore::Layer::kDefaults).value();
+  last_good->merge_patch(
+      store_->Get("", config::ConfigStore::Layer::kFlags).value());
   absl::Status result = absl::OkStatus();
   for (bool first = true;; first = false) {
     absl::StatusOr<config::Json> next = first ? cfg_ : store_->Get("");
     absl::StatusOr<Outcome> outcome =
         next.ok() ? run_from(*std::move(next)) : next.status();
     if (!outcome.ok() && last_good) {
-      LOG(ERROR) << "restart failed, starting the last settings that "
-                    "worked again: "
+      LOG(ERROR) << "settings cannot start, starting the last that worked "
+                    "(at first: the defaults and the command line): "
                  << outcome.status();
       status_.Failed(outcome.status());
       fallback_ = true;
