@@ -137,6 +137,7 @@ Each step ends green before the next one starts.
 - [X] Chain of two servers, as a test with real processes: WSC client -> A -> sACN -> B -> Art-Net; the ArtDmx that comes out has the DMX values that the client sent
 - [X] Next hop (D-46): a server passes what it cannot output to another server, over plain WSC sessions, one per source, with the servers passed in =via=; replies go back to the client, and loops are refused
 - [X] Chain of three servers, with a WSC link between the last two: WSC client -> A -> sACN -> B -> WSC -> C -> Art-Net; the same check on the values; and two servers that are each other's next hop
+- [ ] Peers by target name (D-46): servers announce the names of what they can reach, and a server that cannot reach a target sends the packet to the one peer per name (network targets) or to each server with the device (dongles, MIDI ports); here first, one hop between peers
 
 * TODO Phase 12 — Remaining protocols (F-51)
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)
