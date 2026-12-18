@@ -587,9 +587,15 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
             {"idle_s",
              Count(1, 3600,
                    "Seconds after which a connection that has started no "
-                   "WSC session is closed.")}}),
+                   "WSC session is closed.")},
+            {"next_hop_silence_s",
+             Count(1, 600,
+                   "Seconds the next hop may stay silent, not even answering "
+                   "keepalives, before the link to it is closed and opened "
+                   "again.")}}),
        .defaults = {{"connections", defaults.limits.connections},
-                    {"idle_s", defaults.limits.idle_s}},
+                    {"idle_s", defaults.limits.idle_s},
+                    {"next_hop_silence_s", defaults.limits.next_hop_silence_s}},
        .check = nullptr,
        .apply = nullptr},
       {.path = "/feedback",
@@ -647,7 +653,9 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .usb_dmx = {},
       .wsc_next = cfg["outputs"]["wsc"]["next"].get<std::string>(),
       .limits = {.connections = cfg["limits"]["connections"].get<int>(),
-                 .idle_s = cfg["limits"]["idle_s"].get<int>()},
+                 .idle_s = cfg["limits"]["idle_s"].get<int>(),
+                 .next_hop_silence_s =
+                     cfg["limits"]["next_hop_silence_s"].get<int>()},
   };
   if (const std::string broker =
           cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>();

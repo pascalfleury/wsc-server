@@ -506,7 +506,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   if (!settings_.wsc_next.empty()) {
     next_hop.emplace(io.get_executor(), clock,
                      WscLink::Options{.url = settings_.wsc_next,
-                                      .self = server_id_.ToString()},
+                                      .self = server_id_.ToString(),
+                                      .silence = absl::Seconds(
+                                          settings_.limits.next_hop_silence_s)},
                      metrics_);
     router.SetNextHop(*next_hop);
     LOG(INFO) << "next hop: " << settings_.wsc_next;

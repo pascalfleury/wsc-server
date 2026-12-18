@@ -145,6 +145,7 @@ bool WscLink::Connect(SourceId source, Session& session,
   session.socket = *std::move(socket);
   session.generation = generation;
   session.open = false;
+  session.last_heard = clock_.Now();
   return true;
 }
 
@@ -153,6 +154,7 @@ void WscLink::OnOpen(SourceId source, uint64_t generation) {
   if (it == sessions_.end() || it->second.generation != generation) return;
   Session& session = it->second;
   session.open = true;
+  session.last_heard = clock_.Now();
   session.retry = kFirstRetry;
   for (const std::vector<uint8_t>& bytes : session.waiting) {
     Transmit(session, bytes);
@@ -165,6 +167,7 @@ void WscLink::OnMessage(SourceId source, uint64_t generation,
   const auto it = sessions_.find(source);
   if (it == sessions_.end() || it->second.generation != generation) return;
   Session& session = it->second;
+  session.last_heard = clock_.Now();
   const absl::StatusOr<wsc::Packet> reply = wsc::Decode(bytes);
   if (!reply.ok()) return;
   uint32_t id = 0;
@@ -201,7 +204,10 @@ void WscLink::OnClosed(SourceId source, uint64_t generation) {
       it->second.socket == nullptr) {
     return;
   }
-  Session& session = it->second;
+  Close(it->second, "the next hop closed the link");
+}
+
+void WscLink::Close(Session& session, std::string_view why) {
   session.socket.reset();  // on the strand, not in its own callback
   session.open = false;
   session.retry_after = clock_.Now() + session.retry;
@@ -209,7 +215,7 @@ void WscLink::OnClosed(SourceId source, uint64_t generation) {
   dropped_.Add(session.waiting.size());
   session.waiting.clear();
   for (const auto& [id, pending] : session.pending) {
-    GiveUp(pending, "the next hop closed the link");
+    GiveUp(pending, why);
   }
   session.pending.clear();
 }
@@ -218,6 +224,12 @@ void WscLink::Tick() {
   const absl::Time now = clock_.Now();
   bool busy = false;
   for (auto& [source, session] : sessions_) {
+    if (session.socket != nullptr &&
+        now - session.last_heard > options_.silence) {
+      LOG_EVERY_N_SEC(WARNING, 5)
+          << "next hop " << options_.url << ": silent for " << options_.silence;
+      Close(session, "the next hop went silent");
+    }
     if (session.open && now - session.last_sent >= kKeepalive) {
       std::array<uint8_t, 64> buffer{};
       const absl::StatusOr<size_t> size = wsc::Encode(

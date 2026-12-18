@@ -38,6 +38,9 @@ class WscLink final : public OutputAdapter {
   struct Options {
     std::string url;   // ws://host:port of the next hop
     std::string self;  // this server's ID, added to via=
+    // A link that hears nothing for this long, not even the answer to its
+    // keepalive, is closed as if the next hop had closed it.
+    absl::Duration silence = absl::Seconds(5);
   };
 
   // Counts into `metrics` under /outputs/wsc.
@@ -82,6 +85,7 @@ class WscLink final : public OutputAdapter {
     absl::Time retry_after = absl::InfinitePast();
     absl::Duration retry = kFirstRetry;
     absl::Time last_sent = absl::InfinitePast();
+    absl::Time last_heard = absl::InfinitePast();  // or since connecting
   };
 
   void Send(const Message& message);
@@ -93,6 +97,8 @@ class WscLink final : public OutputAdapter {
   void OnMessage(SourceId source, uint64_t generation,
                  const std::vector<uint8_t>& bytes);
   void OnClosed(SourceId source, uint64_t generation);
+  // Ends the session's socket, gives up its packets and waits to retry.
+  void Close(Session& session, std::string_view why);
   // Sends a keepalive on each idle session, gives up on replies that are
   // late, and arms the timer again.
   void Tick();

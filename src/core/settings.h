@@ -28,8 +28,9 @@ namespace wsc_server {
 // Caps on what clients and devices on the network can make the server
 // hold (/limits).
 struct Limits {
-  int connections = 256;  // WebSockets and peer connections at once
-  int idle_s = 10;        // a connection without a session is closed after
+  int connections = 256;       // WebSockets and peer connections at once
+  int idle_s = 10;             // a connection without a session is closed after
+  int next_hop_silence_s = 5;  // a silent next hop's link is closed after
 };
 
 struct Settings {

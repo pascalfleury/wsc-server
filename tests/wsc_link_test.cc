@@ -203,6 +203,114 @@ TEST_F(WscLinkTest, OneSessionPerSourceUntilTheSourceIsGone) {
   EXPECT_THAT(next_.sacn().Removed(), ElementsAre(first));
 }
 
+// A next hop that takes the connection and then says nothing, like a
+// server that lost power: no TCP close ever comes.
+class SilentNextHop {
+ public:
+  SilentNextHop() {
+    acceptor_.open(asio::ip::tcp::v4());
+    acceptor_.bind({asio::ip::make_address_v4("127.0.0.1"), 0});
+    acceptor_.listen();
+    Accept();
+    thread_ = std::thread([this] { io_.run(); });
+  }
+  ~SilentNextHop() {
+    asio::post(io_, [this] { acceptor_.close(); });
+    work_.reset();
+    io_.stop();
+    thread_.join();
+  }
+  SilentNextHop(const SilentNextHop&) = delete;
+  SilentNextHop& operator=(const SilentNextHop&) = delete;
+
+  [[nodiscard]] std::string Url() const {
+    return absl::StrCat("ws://127.0.0.1:", acceptor_.local_endpoint().port());
+  }
+  [[nodiscard]] int accepted() const { return accepted_.load(); }
+  // Closes what it accepted, as a next hop that stops.
+  void CloseAll() {
+    asio::post(io_, [this] { held_.clear(); });
+  }
+
+ private:
+  void Accept() {
+    acceptor_.async_accept(
+        [this](const asio::error_code& ec, asio::ip::tcp::socket socket) {
+          if (ec) return;
+          ++accepted_;
+          held_.push_back(std::move(socket));  // open, and never read
+          Accept();
+        });
+  }
+
+  asio::io_context io_;
+  asio::executor_work_guard<asio::io_context::executor_type> work_ =
+      asio::make_work_guard(io_);
+  asio::ip::tcp::acceptor acceptor_{io_};
+  std::vector<asio::ip::tcp::socket> held_;
+  std::atomic<int> accepted_ = 0;
+  std::thread thread_;
+};
+
+TEST(WscLinkSilenceTest, GivesUpOnASilentNextHopAndConnectsAgain) {
+  SilentNextHop next;
+  SystemClock clock;
+  Metrics metrics;
+  asio::io_context io;
+  auto work = asio::make_work_guard(io);
+  WscLink link(
+      io.get_executor(), clock,
+      {.url = next.Url(), .self = "B", .silence = absl::Milliseconds(300)},
+      metrics);
+  std::thread runner([&io] { io.run(); });
+  const auto sink = std::make_shared<WaitingSink>();
+  link.Submit(Routed(Channels(5, wsc::Protocol::kSacn, wsc::flags::kAck),
+                     SourceId{1}, {}, sink));
+  const WaitingSink::Result result = sink->WaitResult();
+  EXPECT_EQ(result.id, 5u);
+  EXPECT_EQ(wsc::GetErrorCode(result.status), wsc::ErrorCode::kNoRoute);
+  EXPECT_EQ(result.status.message(), "the next hop went silent");
+  // The link tries again once its retry time has passed.
+  absl::SleepFor(WscLink::kFirstRetry);
+  link.Submit(Routed(Channels(6), SourceId{1}, {}, sink));
+  for (absl::Time end = absl::Now() + kWait;
+       next.accepted() < 2 && absl::Now() < end;) {
+    absl::SleepFor(absl::Milliseconds(10));
+  }
+  EXPECT_EQ(next.accepted(), 2);
+  link.RemoveSource(SourceId{1});
+  work.reset();
+  io.stop();
+  runner.join();
+}
+
+TEST(WscLinkSilenceTest, GivesUpWhatWaitsWhenTheNextHopCloses) {
+  SilentNextHop next;
+  SystemClock clock;
+  Metrics metrics;
+  asio::io_context io;
+  auto work = asio::make_work_guard(io);
+  WscLink link(io.get_executor(), clock, {.url = next.Url(), .self = "B"},
+               metrics);
+  std::thread runner([&io] { io.run(); });
+  const auto sink = std::make_shared<WaitingSink>();
+  link.Submit(Routed(Channels(8, wsc::Protocol::kSacn, wsc::flags::kAck),
+                     SourceId{1}, {}, sink));
+  for (absl::Time end = absl::Now() + kWait;
+       next.accepted() < 1 && absl::Now() < end;) {
+    absl::SleepFor(absl::Milliseconds(10));
+  }
+  next.CloseAll();
+  const WaitingSink::Result result = sink->WaitResult();
+  EXPECT_EQ(result.id, 8u);
+  EXPECT_EQ(wsc::GetErrorCode(result.status), wsc::ErrorCode::kNoRoute);
+  EXPECT_EQ(result.status.message(), "the next hop closed the link");
+  link.RemoveSource(SourceId{1});
+  work.reset();
+  io.stop();
+  runner.join();
+}
+
 class WscLinkWithoutNextHopTest : public WscLinkTest {
  protected:
   WscLinkWithoutNextHopTest() : WscLinkTest("ws://127.0.0.1:1") {}

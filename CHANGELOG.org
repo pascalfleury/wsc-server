@@ -48,6 +48,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - A USB DMX interface that stops on an error, or cannot be opened yet, is opened again at the next scan while it stays plugged in; before, it stayed dark until unplugged.
 - A console that writes only to a locked channel range no longer blacks out the rest of the universe with its higher priority.
 - sACN multicast goes out on every network interface, as Art-Net broadcasts do; before, only on the one with the default route, so a wired lighting network next to Wi-Fi got nothing.
+- The link to the next hop is closed and opened again when the next hop stays silent for =/limits/next_hop_silence_s= (5 s), as after a power cut; before, it waited for TCP to give up, about 15 minutes.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
