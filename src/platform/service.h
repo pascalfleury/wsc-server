@@ -15,6 +15,12 @@ namespace wsc_server {
 // with SIGTERM. The packages install the service (PLATFORM.org "Service").
 absl::Status RunService(absl::FunctionRef<absl::Status(std::stop_token)> run);
 
+// Makes a write to a closed socket fail with EPIPE instead of killing the
+// process with SIGPIPE: libraries such as EtcPal send without MSG_NOSIGNAL,
+// so a peer that goes away would end the server. Call it before any thread
+// starts. Nothing to do on Windows.
+void IgnoreBrokenPipes();
+
 }  // namespace wsc_server
 
 #endif  // WSC_SERVER_SRC_PLATFORM_SERVICE_H_

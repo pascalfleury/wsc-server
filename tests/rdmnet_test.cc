@@ -31,6 +31,7 @@
 #include "rdmnet/device.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/rdm/rdm_adapter.h"
+#include "src/platform/service.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/link.h"
 #include "src/routing/message.h"
@@ -103,6 +104,7 @@ class PromiseSink final : public ReplySink {
 class RdmnetTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    IgnoreBrokenPipes();  // as main does: the Broker goes away under the test
     const uint16_t port = FreePort();
     absl::StatusOr<std::unique_ptr<rdmnet::Link>> link = rdmnet::Link::Create(
         io_.get_executor(),

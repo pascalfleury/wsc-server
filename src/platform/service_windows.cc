@@ -88,4 +88,6 @@ absl::Status RunService(absl::FunctionRef<absl::Status(std::stop_token)> run) {
       absl::StrCat("cannot start as a service: Windows error ", error));
 }
 
+void IgnoreBrokenPipes() {}
+
 }  // namespace wsc_server

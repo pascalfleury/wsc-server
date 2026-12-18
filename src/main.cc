@@ -167,6 +167,7 @@ int main(int argc, char** argv) {
   absl::InitializeLog();
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kInfo);
 
+  wsc_server::IgnoreBrokenPipes();
   const absl::Status status = wsc_server::Main();
   if (status.ok()) return EXIT_SUCCESS;
 

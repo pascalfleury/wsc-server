@@ -1,5 +1,12 @@
 #include "src/platform/foreground.h"
 
+#ifndef _WIN32
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+#include <array>
+#include <cerrno>
 #include <csignal>
 #include <stop_token>
 
@@ -7,9 +14,23 @@
 #include "absl/synchronization/notification.h"
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
+#include "src/platform/service.h"
 
 namespace wsc_server {
 namespace {
+
+#ifndef _WIN32
+TEST(IgnoreBrokenPipesTest, AWriteToAClosedSocketFailsInsteadOfKilling) {
+  IgnoreBrokenPipes();
+  std::array<int, 2> sockets{};
+  ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets.data()), 0);
+  close(sockets[1]);
+  const char byte = 1;
+  EXPECT_EQ(send(sockets[0], &byte, 1, 0), -1);
+  EXPECT_EQ(errno, EPIPE);
+  close(sockets[0]);
+}
+#endif
 
 TEST(RunInForegroundTest, ReturnsTheStatusOfRun) {
   const absl::Status status = RunInForeground(
