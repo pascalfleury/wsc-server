@@ -54,6 +54,12 @@ ABSL_FLAG(std::string, artnet_loss_action, "hold",
 ABSL_FLAG(bool, artnet_sync, false,
           "Broadcast an ArtSync after each round of ArtDmx, so that nodes "
           "output all universes together.");
+ABSL_FLAG(bool, artnet_enabled, true,
+          "Send Art-Net. Off, the next hop (--wsc_next) gets it instead.");
+ABSL_FLAG(std::string, wsc_next, "",
+          "The next hop, ws://<host>:<port>: another server that gets the "
+          "packets this one cannot output, a protocol it does not send, a "
+          "device it does not have, or a target outside its networks.");
 ABSL_FLAG(bool, artnet_strict, false,
           "Follow Art-Net 4 to the letter: send multicast universes only "
           "by unicast to the nodes that subscribe to them, skip targeted "
@@ -100,6 +106,9 @@ config::Json CfgFlags() {
       absl::GetFlag(FLAGS_artnet_merge));
   set("artnet_loss_action", "/outputs/artnet/loss_action",
       absl::GetFlag(FLAGS_artnet_loss_action));
+  set("artnet_enabled", "/outputs/artnet/enabled",
+      absl::GetFlag(FLAGS_artnet_enabled));
+  set("wsc_next", "/outputs/wsc/next", absl::GetFlag(FLAGS_wsc_next));
   set("artnet_sync", "/outputs/artnet/sync", absl::GetFlag(FLAGS_artnet_sync));
   set("artnet_strict", "/outputs/artnet/strict",
       absl::GetFlag(FLAGS_artnet_strict));

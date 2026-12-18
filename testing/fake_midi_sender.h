@@ -17,9 +17,11 @@ class FakeMidiSender final : public MidiSender {
  public:
   using Sent = std::pair<uint8_t, std::vector<uint8_t>>;
 
+  [[nodiscard]] bool Has(uint8_t port) const override { return port < 10; }
   [[nodiscard]] absl::Status Check(uint8_t port) const override {
-    if (port < 10) return absl::OkStatus();
-    return wsc::Error(wsc::ErrorCode::kNoRoute, "no such port");
+    if (!Has(port)) return wsc::Error(wsc::ErrorCode::kNoRoute, "no such port");
+    if (unplugged) return wsc::Error(wsc::ErrorCode::kNoRoute, "unplugged");
+    return absl::OkStatus();
   }
   absl::Status Send(uint8_t port, std::span<const uint8_t> message) override {
     sent.emplace_back(port,
@@ -27,6 +29,7 @@ class FakeMidiSender final : public MidiSender {
     return absl::OkStatus();
   }
 
+  bool unplugged = false;  // every port
   std::vector<Sent> sent;
 };
 

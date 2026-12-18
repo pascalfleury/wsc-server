@@ -55,6 +55,7 @@
 #include "src/outputs/sacn/sacn_adapter.h"
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/outputs/udp_sender.h"
+#include "src/outputs/wsc/wsc_link.h"
 #include "src/platform/net_interfaces.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/controller.h"
@@ -71,6 +72,24 @@ namespace wsc_server {
 namespace {
 
 constexpr absl::Duration kSweepInterval = absl::Seconds(1);
+
+// The networks of this computer's interfaces, for the next hop (D-46).
+// shortcut: read once at start; a server whose addresses change sees the new
+// networks after a restart. Read them per packet if that matters.
+std::vector<Ipv4Network> LocalNetworks() {
+  const absl::StatusOr<std::vector<Ipv4Interface>> interfaces =
+      ListBroadcastInterfaces();
+  if (!interfaces.ok()) {
+    LOG(WARNING) << "the next hop gets every unicast packet: "
+                 << interfaces.status();
+    return {};
+  }
+  std::vector<Ipv4Network> networks;
+  for (const Ipv4Interface& iface : *interfaces) {
+    networks.push_back({.address = iface.address, .netmask = iface.netmask});
+  }
+  return networks;
+}
 
 // The directed broadcast address of each interface, on the Art-Net port:
 // Art-Net must not use 255.255.255.255.
@@ -336,6 +355,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   artnet_config.stream.ranges = settings_.artnet_ranges;
   ArtNetAdapter artnet(io.get_executor(), clock, std::move(artnet_config),
                        **udp, metrics_);
+  artnet.set_enabled(settings_.artnet_enabled);
   RETURN_IF_ERROR(router.Register(artnet));
   // Art-Net output works without it, though strict mode then finds no
   // nodes; another program may hold the port.
@@ -467,6 +487,16 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   MidiAdapter midi(io.get_executor(), clock, {.map = settings_.midi_map},
                    midi_ports, metrics_);
   RETURN_IF_ERROR(router.Register(midi));
+
+  std::optional<WscLink> next_hop;
+  if (!settings_.wsc_next.empty()) {
+    next_hop.emplace(io.get_executor(), clock,
+                     WscLink::Options{.url = settings_.wsc_next,
+                                      .self = server_id_.ToString()},
+                     metrics_);
+    router.SetNextHop(*next_hop, LocalNetworks());
+    LOG(INFO) << "next hop: " << settings_.wsc_next;
+  }
 
   std::unique_ptr<SacnInput> sacn_input;
   if (!settings_.sacn_input.empty()) {

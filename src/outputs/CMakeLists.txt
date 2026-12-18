@@ -15,10 +15,11 @@ add_library(wsc_outputs
   rdm/rdmnet_devices.cc rdm/rdmnet_devices.h
   rdm/rdmnet_requests.cc rdm/rdmnet_requests.h
   sacn/sacn_adapter.h
-  sacn/sacn_streams.cc sacn/sacn_streams.h)
+  sacn/sacn_streams.cc sacn/sacn_streams.h
+  wsc/wsc_link.cc wsc/wsc_link.h)
 wsc_target_defaults(wsc_outputs)
 target_link_libraries(wsc_outputs PUBLIC
-  wsc_artnet wsc_asio wsc_codec wsc_config wsc_core wsc_e131 wsc_osc wsc_rdm wsc_rdmnet wsc_routing wsc_session_api wsc_shaping
+  wsc_artnet wsc_asio wsc_codec wsc_config wsc_core wsc_e131 wsc_osc wsc_rdm wsc_rdmnet wsc_routing wsc_session_api wsc_sessions wsc_shaping
   wsc_usb_dmx_api
   wsc_metrics wsc_midi absl::any_invocable absl::btree absl::flat_hash_map absl::inlined_vector absl::random_random
   absl::strings

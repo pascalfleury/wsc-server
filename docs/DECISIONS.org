@@ -300,3 +300,22 @@ ETCLabs/RDM (Apache-2.0, C) reads and writes RDM messages and has the standard's
 ETCLabs/RDMnet does E1.33 for the server: the connection to the Broker, its messages and their reassembly (D-19). =src/rdmnet/= is the only code that sees it. Its own DNS-SD needs Avahi's client library on Linux and Bonjour on Windows, while the server already has an =MdnsBrowser= on every platform; so our port builds it without discovery, and the server gives it the Broker's address. It also builds EtcPal without libuuid, since the server brings its own IDs. The port has ETC's Broker as a library of its own, for the tests only: they run the RDM module against it and one of ETC's gateways. Confirmed by the user on 2026-12-17.
 
 The server connects to any Broker that the network announces, and the library trusts the lengths in its messages. Patches in the port make each layer keep to its own block, skip a message whose lengths do not fit, and free what was read of it; =fuzz/rdmnet_message_fuzzer.cc= checks this.
+
+* D-46 Servers linked over WSC: a next hop for what a server cannot do itself
+:PROPERTIES:
+:DATE: 2026-12-18
+:STATUS: proposed
+:END:
+A server can pass packets on to one other server, its next hop (=/outputs/wsc/next=, a =ws://host:port= URL; empty: none). The WSC spec has no links between servers, so the link is our own extension; a WSC client sees none of it.
+
+*What is passed on.* A packet goes to the next hop when this server cannot do it itself. A device attached to a server is local to it: a USB DMX universe without a port here, or a MIDI port this computer does not have, is passed on. A network target is local to the first server that can see it: an IPv4 address on the network of one of its interfaces (or on loopback), and a multicast or broadcast packet. A protocol without an output here, or with its output switched off (=/outputs/artnet/enabled=), is passed on too. Without a next hop, the packet gets its error here (=NO_ROUTE=, =CONFIG_ERROR=).
+
+*The link.* Plain WSC sessions, as any client opens them, no format of our own: for each source of this server that has packets to pass on, one WebSocket to =/ws= of the next hop. The URL names the servers the packets have passed through, this one last: =ws://host:port/ws?via=<server ID>,<server ID>=. The next hop keeps each session as a source of its own, so priorities and HTP merges work across the chain as on one server; when the source goes, its session closes, and the next hop takes it out of its merges (F-28). The session reconnects after 1 s, then up to every 30 s, while its source sends. A server that ignores the query string can be a next hop too, without the loop check.
+
+*No loops.* A server refuses a session whose =via= has its own ID, or more than 16 IDs, with =STATE_ERROR(NO_ROUTE)= "loop" to each packet. A session that passes packets on adds this server's ID to the =via= of its own.
+
+*Replies.* The next hop's ACKs, answers and errors come back on the session, and go to the client that sent the packet. The server gives each packet it passes on an ID of its own on the session, and keeps for 5 s which client and which original ID it belongs to; a reply that comes later is dropped, and a packet that wants one gets =STATE_ERROR(NO_ROUTE)=. When the next hop cannot be reached, the client gets =STATE_ERROR(NO_ROUTE)= "next hop not connected" for a packet that wants a reply; others are dropped and counted.
+
+*State.* Metrics =outputs/wsc/{sent,replies,dropped}=. A server reads its networks when it starts.
+
+*Not done.* Feedback from the next hop (=STATE_ANSWER= with =query_id= 0) stays there. Packets are passed on as they come, one session per source, without merging them here first. One next hop per server, no choice between several. WebRTC links, which the upstream JS gateway would need. Encryption (=wss://=) and authentication of links, which come with F-72.

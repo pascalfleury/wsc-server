@@ -21,10 +21,11 @@ The paths each component owns:
 |---------+--------------------------+--------------------------------------------------------------------------------------+-----------------|
 | =cfg=   | =/server=                | =name=, =port=, =api_port=, =bind_address=, =max_event_streams=                      | =App=           |
 | =cfg=   | =/outputs/sacn=          | =merge=, =loss_action=, =ranges=                                                     | sACN output     |
-| =cfg=   | =/outputs/artnet=        | =merge=, =loss_action=, =ranges=, =sync=, =strict=                                   | Art-Net output  |
+| =cfg=   | =/outputs/artnet=        | =enabled=, =merge=, =loss_action=, =ranges=, =sync=, =strict=                        | Art-Net output  |
 | =cfg=   | =/outputs/dmx512=        | =ranges=                                                                             | DMX512 output   |
 | =cfg=   | =/outputs/osc=           | =map=                                                                                | OSC output      |
 | =cfg=   | =/outputs/midi=          | =ports=, =map=                                                                       | MIDI output     |
+| =cfg=   | =/outputs/wsc=           | =next=: the next hop, =ws://host:port= (D-46)                                        | next hop        |
 | =cfg=   | =/outputs/rdm=           | =enabled=, =exclude=, =rdmnet_scope=, =rdmnet_broker=                                | RDM module      |
 | =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                                                | E1.31 input     |
 | =cfg=   | =/inputs/midi=           | =ports=                                                                              | MIDI input      |

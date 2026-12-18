@@ -363,7 +363,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
     return subtree != nullptr ? *subtree : Json::object();
   };
   const Settings defaults;
-  const std::array<config::ConfigNode, 12> nodes = {{
+  const std::array<config::ConfigNode, 13> nodes = {{
       {.path = "/server",
        .schema = Object(
            {{"name",
@@ -408,7 +408,12 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
        .apply = nullptr},
       {.path = "/outputs/artnet",
        .schema = Object(
-           {{"merge", Merge()},
+           {{"enabled",
+             Restart({{"type", "boolean"},
+                      {"description",
+                       "Send Art-Net; off, a next hop (/outputs/wsc/next) "
+                       "gets it instead."}})},
+            {"merge", Merge()},
             {"loss_action", LossActionSchema()},
             {"ranges", RangesSchema(kPortAddresses)},
             {"sync", Restart({{"type", "boolean"},
@@ -420,12 +425,26 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                       {"description",
                        "Follow Art-Net 4 to the letter instead of doing as "
                        "QLC+ does (D-38)."}})}}),
-       .defaults = {{"merge", "htp"},
+       .defaults = {{"enabled", true},
+                    {"merge", "htp"},
                     {"loss_action", "hold"},
                     {"ranges", Json::object()},
                     {"sync", false},
                     {"strict", false}},
        .check = CheckOutput("/outputs/artnet", kPortAddresses),
+       .apply = nullptr},
+      {.path = "/outputs/wsc",
+       .schema = Object(
+           {{"next",
+             Restart({{"type", "string"},
+                      {"pattern", "^(ws://[^/?#]+)?$"},
+                      {"maxLength", 270},
+                      {"description",
+                       "The next hop, ws://<host>:<port>: the server that "
+                       "gets what this one cannot output (DECISIONS.org "
+                       "D-46); empty: none."}})}}),
+       .defaults = {{"next", ""}},
+       .check = nullptr,
        .apply = nullptr},
       {.path = "/inputs/sacn",
        .schema =
@@ -594,6 +613,7 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .feedback_routes = {},
       .artnet_arbitration = ToArbitration(artnet["merge"]),
       .artnet_loss_action = ToLossAction(artnet["loss_action"]),
+      .artnet_enabled = artnet["enabled"].get<bool>(),
       .artnet_sync = artnet["sync"].get<bool>(),
       .artnet_strict = artnet["strict"].get<bool>(),
       .rdm_enabled = cfg["outputs"]["rdm"]["enabled"].get<bool>(),
@@ -603,6 +623,7 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .sacn_input = {},
       .sacn_input_interface = {},
       .usb_dmx = {},
+      .wsc_next = cfg["outputs"]["wsc"]["next"].get<std::string>(),
   };
   if (const std::string broker =
           cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>();

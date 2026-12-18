@@ -47,6 +47,7 @@ class Dmx512Adapter final : public OutputAdapter {
   }
   [[nodiscard]] bool enabled() const override { return true; }
 
+  [[nodiscard]] bool Reaches(const wsc::Packet& packet) const override;
   void Submit(Message message) override;
   void RemoveSource(SourceId source) override;
 

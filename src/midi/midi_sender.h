@@ -14,6 +14,8 @@ namespace wsc_server {
 class MidiSender {
  public:
   virtual ~MidiSender() = default;
+  // Whether the number has a port, plugged or not.
+  [[nodiscard]] virtual bool Has(uint8_t port) const = 0;
   // NO_ROUTE (libwsc/error.h) when the number has no port, or its port is
   // unplugged.
   [[nodiscard]] virtual absl::Status Check(uint8_t port) const = 0;

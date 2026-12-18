@@ -23,7 +23,8 @@ target_link_libraries(wsc_session_api INTERFACE wsc_codec
 # WSC sessions and their transports (docs/CODEC.org, Sessions).
 add_library(wsc_sessions
   rtc_transports.cc rtc_transports.h session.cc session.h session_host.cc
-  session_host.h signalling.cc signalling.h ws_server.cc ws_server.h)
+  session_host.h signalling.cc signalling.h ws_client.cc ws_client.h
+  ws_server.cc ws_server.h)
 wsc_target_defaults(wsc_sessions)
 target_compile_definitions(wsc_sessions PRIVATE JSON_NOEXCEPTION)
 target_link_libraries(wsc_sessions PUBLIC

@@ -56,6 +56,12 @@ MidiStreams::MidiStreams(Config config, MidiSender& sender, Metrics& metrics)
       send_errors_(metrics.At({"outputs", std::string(kName), "send_errors"})) {
 }
 
+bool MidiStreams::Reaches(const MidiSender& sender, const wsc::Packet& packet) {
+  const std::optional<wsc::TransportDescriptor>& td = packet.transport;
+  return !td || td->addr_type != wsc::AddrType::kSerial ||
+         td->addr_data.empty() || sender.Has(td->addr_data[0]);
+}
+
 absl::Status MidiStreams::Apply(SourceId source, const wsc::Packet& packet) {
   if (!packet.transport) return Invalid("MIDI needs a transport");
   const wsc::TransportDescriptor& td = *packet.transport;

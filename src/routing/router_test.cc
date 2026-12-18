@@ -1,10 +1,12 @@
 #include "src/routing/router.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -173,6 +175,93 @@ TEST(RouterTest, TellsEveryAdapterOnceWhenASourceIsGone) {
   router.RemoveSource(second);
   EXPECT_THAT(sacn.removed, ::testing::ElementsAre(second));
   EXPECT_THAT(dmx.removed, ::testing::ElementsAre(second));
+}
+
+// A server whose next hop is `next`, on the network 192.168.1.0/24, with an
+// Art-Net output.
+class NextHopTest : public testing::Test {
+ protected:
+  NextHopTest() {
+    EXPECT_TRUE(router_.Register(artnet_).ok());
+    router_.SetNextHop(
+        next_, {{.address = {192, 168, 1, 10}, .netmask = {255, 255, 255, 0}}});
+  }
+
+  // Art-Net to `address`, unicast.
+  static Message ArtNetTo(const std::array<uint8_t, 6>& address) {
+    Message message = Forward(wsc::Protocol::kArtNet, wsc::Iface::kUdp);
+    if (std::optional<wsc::TransportDescriptor>& td =
+            message.packet.transport) {
+      td->addr_data = address;
+    }
+    return message;
+  }
+
+  // Where the router sent the message: "here", "next" or its error.
+  std::string Destination(Message message) {
+    const size_t here = artnet_.submitted.size();
+    const size_t next = next_.submitted.size();
+    const absl::Status status = router_.Route(std::move(message));
+    if (!status.ok()) return std::string(status.message());
+    if (artnet_.submitted.size() > here) return "here";
+    if (next_.submitted.size() > next) return "next";
+    return "nowhere";
+  }
+
+  FakeAdapter artnet_{wsc::Protocol::kArtNet, {wsc::Iface::kUdp}};
+  FakeAdapter next_{wsc::Protocol::kRaw, {}};
+  Router router_;
+};
+
+TEST_F(NextHopTest, OutputsWhatItCanSeeOnItsNetworks) {
+  EXPECT_EQ(Destination(ArtNetTo(kIpv4)), "here");  // multicast address
+  EXPECT_EQ(Destination(ArtNetTo({192, 168, 1, 77, 0x19, 0x36})), "here");
+  EXPECT_EQ(Destination(ArtNetTo({192, 168, 1, 255, 0x19, 0x36})), "here");
+  EXPECT_EQ(Destination(ArtNetTo({255, 255, 255, 255, 0x19, 0x36})), "here");
+  EXPECT_EQ(Destination(ArtNetTo({127, 0, 0, 1, 0x19, 0x36})), "here");
+  Message multicast = ArtNetTo({10, 0, 0, 7, 0x19, 0x36});
+  multicast.packet.header.flags |= wsc::flags::kMulticast;
+  EXPECT_EQ(Destination(std::move(multicast)), "here");
+}
+
+TEST_F(NextHopTest, PassesOnTargetsOutsideItsNetworks) {
+  EXPECT_EQ(Destination(ArtNetTo({10, 0, 0, 7, 0x19, 0x36})), "next");
+  EXPECT_EQ(Destination(ArtNetTo({192, 168, 2, 7, 0x19, 0x36})), "next");
+}
+
+TEST_F(NextHopTest, PassesOnProtocolsWithoutAnOutputHere) {
+  EXPECT_EQ(Destination(Forward(wsc::Protocol::kSacn, wsc::Iface::kUdp)),
+            "next");
+  artnet_.enabled_ = false;
+  EXPECT_EQ(Destination(Forward(wsc::Protocol::kArtNet, wsc::Iface::kUdp)),
+            "next");
+}
+
+TEST_F(NextHopTest, PassesOnWhatTheOutputHasNoDeviceFor) {
+  artnet_.reaches = false;
+  EXPECT_EQ(Destination(Forward(wsc::Protocol::kArtNet, wsc::Iface::kUdp)),
+            "next");
+}
+
+TEST_F(NextHopTest, KeepsPacketsThatAskForNoGateway) {
+  Message message = Forward(wsc::Protocol::kSacn, wsc::Iface::kUdp);
+  message.packet.header.flags &= ~wsc::flags::kGateway;
+  EXPECT_THAT(Destination(std::move(message)), testing::HasSubstr("GW = 0"));
+}
+
+TEST_F(NextHopTest, TellsTheNextHopThatASourceIsGone) {
+  router_.RemoveSource(SourceId{7});
+  EXPECT_THAT(next_.removed, testing::ElementsAre(SourceId{7}));
+}
+
+TEST(RouterTest, KeepsWhatItCannotReachWithoutANextHop) {
+  FakeAdapter artnet(wsc::Protocol::kArtNet, {wsc::Iface::kUdp});
+  artnet.reaches = false;
+  Router router;
+  ASSERT_TRUE(router.Register(artnet).ok());
+  ASSERT_TRUE(
+      router.Route(Forward(wsc::Protocol::kArtNet, wsc::Iface::kUdp)).ok());
+  EXPECT_EQ(artnet.submitted.size(), 1u);
 }
 
 }  // namespace

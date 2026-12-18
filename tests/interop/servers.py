@@ -65,10 +65,10 @@ class Process:
 class InteropTest(unittest.TestCase):
     wsc_server = None  # the program, from the command line
 
-    def start_server(self, name, *flags):
+    def start_server(self, name, *flags, port=None):
         state = tempfile.TemporaryDirectory()
         self.addCleanup(state.cleanup)
-        port = free_port()
+        port = port or free_port()
         return Process(self, name, [
             self.wsc_server, f"--state_dir={state.name}", f"--port={port}",
             f"--api_port={free_port()}", "--bind_address=127.0.0.1", *flags

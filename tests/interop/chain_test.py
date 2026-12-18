@@ -8,7 +8,7 @@ import subprocess
 import sys
 import unittest
 
-from servers import WAIT, InteropTest
+from servers import WAIT, InteropTest, free_port
 
 # Every level, and no two neighbours alike: an offset shows.
 RAMP = bytes(i % 256 for i in range(512))
@@ -36,6 +36,34 @@ class ChainTest(InteropTest):
         # Levels that go down as well as up.
         self.send(first, RAMP[::-1])
         self.assertEqual(node.wait_for(291, RAMP[::-1]), RAMP[::-1])
+
+
+    def test_three_servers_with_a_wsc_link_between_the_last_two(self):
+        """B sends no Art-Net, so its next hop C sends it."""
+        node = self.artnet_node()
+        last = self.start_server("C")
+        self.start_server(
+            "B", f"--sacn_input=7:artnet/291@127.0.0.1:{node.port}",
+            "--artnet_enabled=false", f"--wsc_next=ws://127.0.0.1:{last.port}")
+        first = self.start_server("A")
+
+        self.send(first, RAMP)
+        self.assertEqual(node.wait_for(291, RAMP), RAMP)
+        self.send(first, RAMP[::-1])
+        self.assertEqual(node.wait_for(291, RAMP[::-1]), RAMP[::-1])
+
+    def test_two_servers_that_are_each_others_next_hop(self):
+        """Neither sends Art-Net: the packet comes back to X, which says so."""
+        x, y = free_port(), free_port()
+        for name, port, other in (("X", x, y), ("Y", y, x)):
+            self.start_server(name, "--artnet_enabled=false",
+                              f"--wsc_next=ws://127.0.0.1:{other}", port=port)
+        sent = subprocess.run([
+            self.wsc_send, f"--url=ws://127.0.0.1:{x}/ws", "--protocol=artnet",
+            "--universe=1", "--dest=127.0.0.1", f"--timeout={WAIT}s"
+        ], capture_output=True, text=True, timeout=2 * WAIT)
+        self.assertNotEqual(sent.returncode, 0, sent.stdout)
+        self.assertIn("loop", sent.stderr)
 
 
 if __name__ == "__main__":

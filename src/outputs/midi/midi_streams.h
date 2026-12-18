@@ -51,6 +51,10 @@ class MidiStreams {
   // Counts into `metrics` under /outputs/midi.
   MidiStreams(Config config, MidiSender& sender, Metrics& metrics);
 
+  // Whether the packet's port is one of this server's, plugged or not.
+  // Thread-safe as `sender` is.
+  static bool Reaches(const MidiSender& sender, const wsc::Packet& packet);
+
   // Takes a CONTROL_CUE, CONTROL_PARAM or STREAM_TIMECODE; Tick() sends it.
   absl::Status Apply(SourceId source, const wsc::Packet& packet);
 

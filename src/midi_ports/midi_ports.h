@@ -47,6 +47,8 @@ class MidiPorts final : public MidiSender {
   // Looks for the ports that came and went.
   void Scan(MidiSystem& system) ABSL_LOCKS_EXCLUDED(mutex_);
 
+  [[nodiscard]] bool Has(uint8_t port) const override
+      ABSL_LOCKS_EXCLUDED(mutex_);
   [[nodiscard]] absl::Status Check(uint8_t port) const override
       ABSL_LOCKS_EXCLUDED(mutex_);
   absl::Status Send(uint8_t port, std::span<const uint8_t> message) override

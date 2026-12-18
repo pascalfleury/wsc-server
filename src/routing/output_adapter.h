@@ -28,6 +28,13 @@ class OutputAdapter {
   // with NOT_SUPPORTED.
   [[nodiscard]] virtual bool TakesQueries() const { return false; }
 
+  // Whether this server has the device that the packet names, a USB port or
+  // a MIDI port (D-46); network targets are the Router's. Called on any
+  // thread, and only when there is a next hop.
+  [[nodiscard]] virtual bool Reaches(const wsc::Packet& /*packet*/) const {
+    return true;
+  }
+
   // Takes a validated message for one of its protocols. Called on any thread;
   // the adapter posts it to its own strand, and reports the result exactly once
   // with Report() or Answer() (message.h).

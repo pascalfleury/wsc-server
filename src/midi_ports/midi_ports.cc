@@ -134,6 +134,11 @@ void MidiPorts::ScanSide(Side<Open>& side, std::string_view what,
   }
 }
 
+bool MidiPorts::Has(uint8_t port) const {
+  const absl::MutexLock lock(mutex_);
+  return outputs_.slots.contains(port);
+}
+
 absl::Status MidiPorts::Check(uint8_t port) const {
   const absl::MutexLock lock(mutex_);
   const auto it = outputs_.slots.find(port);

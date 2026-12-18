@@ -39,6 +39,7 @@ class StreamsAdapter final : public OutputAdapter {
       : strand_(asio::make_strand(executor)),
         timer_(strand_, [this] { Tick(); }),
         clock_(clock),
+        sender_(sender),
         streams_(std::move(config), sender, metrics),
         applied_(
             metrics.At({"outputs", std::string(Streams::kName), "applied"})),
@@ -52,7 +53,15 @@ class StreamsAdapter final : public OutputAdapter {
     return Streams::kIfaces;
   }
   [[nodiscard]] DeliveryModel model() const override { return Streams::kModel; }
-  [[nodiscard]] bool enabled() const override { return true; }
+  [[nodiscard]] bool enabled() const override { return enabled_; }
+  // Call before the io threads start.
+  void set_enabled(bool enabled) { enabled_ = enabled; }
+  [[nodiscard]] bool Reaches(const wsc::Packet& packet) const override {
+    if constexpr (requires { Streams::Reaches(sender_, packet); }) {
+      return Streams::Reaches(sender_, packet);
+    }
+    return true;
+  }
 
   void Submit(Message message) override {
     asio::post(strand_, [this, message = std::move(message)] {
@@ -96,6 +105,8 @@ class StreamsAdapter final : public OutputAdapter {
   asio::strand<asio::any_io_executor> strand_;
   DeadlineTimer timer_;
   const Clock& clock_;
+  const typename Streams::Sender& sender_;  // for Reaches(), thread-safe
+  bool enabled_ = true;
   Streams streams_;
   Counter& applied_;   // packets taken
   Counter& rejected_;  // packets answered with an error

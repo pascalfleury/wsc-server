@@ -1,10 +1,14 @@
 #include "src/routing/router.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 #include "libwsc/error.h"
@@ -41,6 +45,33 @@ absl::Status Router::Register(OutputAdapter& adapter) {
   return absl::OkStatus();
 }
 
+void Router::SetNextHop(OutputAdapter& next,
+                        std::vector<Ipv4Network> networks) {
+  next_hop_ = &next;
+  networks_ = std::move(networks);
+  all_.push_back(&next);
+}
+
+bool Router::SeesTarget(uint16_t flags,
+                        const wsc::TransportDescriptor& td) const {
+  if ((flags & wsc::flags::kMulticast) != 0 ||
+      td.addr_type != wsc::AddrType::kIpv4 || td.addr_data.size() < 4) {
+    return true;
+  }
+  const std::span<const uint8_t> to = td.addr_data.first(4);
+  const bool broadcast = absl::c_all_of(to, [](uint8_t b) { return b == 255; });
+  const bool multicast = to[0] >= 224 && to[0] <= 239;
+  if (to[0] == 127 || broadcast || multicast) return true;
+  return absl::c_any_of(networks_, [to](const Ipv4Network& net) {
+    for (size_t i = 0; i < 4; ++i) {
+      if ((to[i] & net.netmask[i]) != (net.address[i] & net.netmask[i])) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
 SourceId Router::AddSource() const {
   return static_cast<SourceId>(
       last_source_.fetch_add(1, std::memory_order_relaxed) + 1);
@@ -61,6 +92,12 @@ absl::Status Router::Route(Message message) const {
   }
   const wsc::TransportDescriptor& td = *packet.transport;
   const auto it = adapters_.find(Key{td.protocol, td.iface});
+  if (next_hop_ != nullptr &&
+      (it == adapters_.end() || !it->second->enabled() ||
+       !SeesTarget(packet.header.flags, td) || !it->second->Reaches(packet))) {
+    next_hop_->Submit(std::move(message));
+    return absl::OkStatus();
+  }
   if (it == adapters_.end()) {
     return wsc::Error(wsc::ErrorCode::kNoRoute,
                       absl::StrCat("no output adapter for ",

@@ -66,6 +66,13 @@ MIDI (=src/outputs/midi/=, codec =src/midi/=, ports =src/midi_ports/=):
 - Cues leave at once and in order. A parameter is a stream of its latest value, at most every 10 ms, and waits while its port is busy at MIDI's 31250 baud; parameters take turns. A waiting value goes out before a cue to the same port. Loss and ownership are as for OSC.
 - Not yet: MMC, MIDI 2.0.
 
+Next hop (=src/outputs/wsc/=, D-46):
+- =WscLink= takes what the router passes on (DATAPATH.org) and sends it to the next hop, =/outputs/wsc/next=, over one plain WSC session per source: =ws://host:port/ws?via=<server IDs>=, the IDs of the servers the packet passed through, this one last. The next hop keeps each session as a source of its own, so priorities and merges work across servers.
+- Each packet gets an id of its own on the session. The next hop's ACK, answer or error goes back to the client with the client's id; a reply later than 5 s is dropped, and a packet that wants one (ACK or a query) then gets =STATE_ERROR(NO_ROUTE)=. So does such a packet while the next hop cannot be reached; others are dropped and counted (=outputs/wsc/dropped=).
+- Packets sent before the session is open wait for it, up to 256. A session that closed opens again on the next packet, after 1 s, then after up to 30 s. A keepalive goes out on each session that sent nothing for 1 s.
+- A server refuses the packets of a session whose =via= has its own ID, or more than 16 IDs, with =STATE_ERROR(NO_ROUTE)= "loop".
+- =/outputs/artnet/enabled= off makes a server pass Art-Net on, for a computer that is not on the Art-Net network.
+
 44 Hz is the DMX512 frame-rate ceiling for a full 512-slot universe. sACN receivers declare a source lost after 2.5 s without data, so keepalive must stay well under that.
 Later: KiNET, MIDI 2.0, NDI, VISCA, Modbus, ... per WSC protocol list. Expected models: KiNET cyclic; MIDI 2.0, MQTT, WebSocket, tally, GPI/GPO event; Modbus, HTTP, VISCA, CANopen SDO transactional; EtherCAT / PROFINET cyclic. The model list is our own reading of these protocols, to check when each adapter is designed.
 

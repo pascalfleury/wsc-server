@@ -349,6 +349,17 @@ TEST_F(MidiStreamsTest, OneSourceSendsTimecodeToAPort) {
   EXPECT_TRUE(Apply(streams, Time(9, 0), kStart, kOther).ok());
 }
 
+TEST_F(MidiStreamsTest, ReachesItsPortsPluggedOrNot) {
+  EXPECT_TRUE(
+      MidiStreams::Reaches(sender_, Cue(Protocol::kMsc, kCue42)->packet));
+  sender_.unplugged = true;
+  EXPECT_TRUE(
+      MidiStreams::Reaches(sender_, Cue(Protocol::kMsc, kCue42)->packet));
+  EXPECT_FALSE(MidiStreams::Reaches(
+      sender_,
+      Cue(Protocol::kMsc, kCue42, wsc::CueAction::kStart, 10)->packet));
+}
+
 TEST_F(MidiStreamsTest, RejectsWhatMidiCannotCarry) {
   MidiStreams streams({.map = {Volume()}}, sender_, metrics_);
   constexpr auto kRejected = wsc::ErrorCode::kValidationFailed;

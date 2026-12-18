@@ -9,6 +9,7 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "libwsc/error.h"
@@ -26,6 +27,41 @@ absl::Status Invalid(std::string_view message) {
   return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
 }
 
+// Where a packet goes: the ports of its universe, narrowed by its address,
+// at its priority.
+struct Target {
+  usb_dmx::PortSelector ports;
+  uint8_t priority = kDefaultPriority;
+};
+
+absl::StatusOr<Target> TargetOf(const wsc::Packet& packet) {
+  const auto* channels = std::get_if<wsc::StreamChannels>(&packet.body);
+  if (channels == nullptr || !packet.transport) {
+    return Invalid("DMX512 carries only STREAM_CHANNELS with a transport");
+  }
+  const wsc::TransportDescriptor& td = *packet.transport;
+  usb_dmx::PortSelector selector{.usb = std::nullopt,
+                                 .serial = std::nullopt,
+                                 .universe = channels->universe};
+  const std::span<const uint8_t> a = td.addr_data;
+  if (td.addr_type == wsc::AddrType::kUsb) {  // [u16 vendor][u16 product]
+    selector.usb =
+        usb_dmx::UsbId{.vendor = static_cast<uint16_t>((a[0] << 8) | a[1]),
+                       .product = static_cast<uint16_t>((a[2] << 8) | a[3])};
+  } else if (td.addr_type == wsc::AddrType::kSerial) {  // [u8 port index]
+    selector.serial = a[0];
+  } else if (td.addr_type != wsc::AddrType::kNone) {
+    return Invalid("DMX512 takes a USB, SERIAL or no address");
+  }
+  Target target{.ports = selector};
+  for (const wsc::Param& param : td.params) {
+    if (param.key == wsc::ParamKey::kPriority && param.value.size() == 1) {
+      target.priority = param.value[0];
+    }
+  }
+  return target;
+}
+
 }  // namespace
 
 Dmx512Adapter::Dmx512Adapter(const asio::any_io_executor& executor,
@@ -40,6 +76,11 @@ Dmx512Adapter::Dmx512Adapter(const asio::any_io_executor& executor,
       metrics_(metrics),
       applied_(metrics.At({"outputs", "dmx512", "applied"})),
       rejected_(metrics.At({"outputs", "dmx512", "rejected"})) {}
+
+bool Dmx512Adapter::Reaches(const wsc::Packet& packet) const {
+  const absl::StatusOr<Target> target = TargetOf(packet);
+  return !target.ok() || !ports_.Find(target->ports).empty();
+}
 
 void Dmx512Adapter::Submit(Message message) {
   asio::post(strand_, [this, message = std::move(message)] {
@@ -82,37 +123,16 @@ void Dmx512Adapter::RemoveSource(SourceId source) {
 
 absl::Status Dmx512Adapter::Apply(const Message& message) {
   const wsc::Packet& packet = message.packet;
-  const auto* channels = std::get_if<wsc::StreamChannels>(&packet.body);
-  if (channels == nullptr || !packet.transport) {
-    return Invalid("DMX512 carries only STREAM_CHANNELS with a transport");
-  }
-  const wsc::TransportDescriptor& td = *packet.transport;
-  usb_dmx::PortSelector selector{.usb = std::nullopt,
-                                 .serial = std::nullopt,
-                                 .universe = channels->universe};
-  const std::span<const uint8_t> a = td.addr_data;
-  if (td.addr_type == wsc::AddrType::kUsb) {  // [u16 vendor][u16 product]
-    selector.usb =
-        usb_dmx::UsbId{.vendor = static_cast<uint16_t>((a[0] << 8) | a[1]),
-                       .product = static_cast<uint16_t>((a[2] << 8) | a[3])};
-  } else if (td.addr_type == wsc::AddrType::kSerial) {  // [u8 port index]
-    selector.serial = a[0];
-  } else if (td.addr_type != wsc::AddrType::kNone) {
-    return Invalid("DMX512 takes a USB, SERIAL or no address");
-  }
-  uint8_t priority = kDefaultPriority;
-  for (const wsc::Param& param : td.params) {
-    if (param.key == wsc::ParamKey::kPriority && param.value.size() == 1) {
-      priority = param.value[0];
-    }
-  }
+  const absl::StatusOr<Target> target = TargetOf(packet);
+  if (!target.ok()) return target.status();
+  const auto& channels = std::get<wsc::StreamChannels>(packet.body);
 
   const std::vector<std::shared_ptr<usb_dmx::DmxPort>> ports =
-      ports_.Find(selector);
+      ports_.Find(target->ports);
   if (ports.empty()) {
     return wsc::Error(
         wsc::ErrorCode::kNoRoute,
-        absl::StrCat("no USB DMX port plays universe ", channels->universe));
+        absl::StrCat("no USB DMX port plays universe ", channels.universe));
   }
   bool online = false;
   for (const std::shared_ptr<usb_dmx::DmxPort>& port : ports) {
@@ -122,18 +142,18 @@ absl::Status Dmx512Adapter::Apply(const Message& message) {
     if (inserted) {
       const StreamCounters counters = metrics_.Stream(
           {"outputs", "dmx512", "streams", absl::StrCat(port->id()),
-           absl::StrCat(channels->universe)});
+           absl::StrCat(channels.universe)});
       it = streams_
                .try_emplace(port->id(),
                             Stream{.port = port,
-                                   .universe_id = channels->universe,
+                                   .universe_id = channels.universe,
                                    .universe = UniverseStream(
-                                       config_, channels->universe, counters)})
+                                       config_, channels.universe, counters)})
                .first;
     }
-    if (absl::Status status = it->second.universe.Apply(
-            message.source, priority, channels->start_channel,
-            channels->values);
+    if (absl::Status status =
+            it->second.universe.Apply(message.source, target->priority,
+                                      channels.start_channel, channels.values);
         !status.ok()) {
       if (inserted) streams_.erase(it);
       return status;
@@ -142,7 +162,7 @@ absl::Status Dmx512Adapter::Apply(const Message& message) {
   if (!online) {  // applied anyway: the latest levels go out on replug
     return wsc::Error(wsc::ErrorCode::kNoRoute,
                       absl::StrCat("the USB DMX port(s) of universe ",
-                                   channels->universe, " are unplugged"));
+                                   channels.universe, " are unplugged"));
   }
   return absl::OkStatus();
 }

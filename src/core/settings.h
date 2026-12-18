@@ -52,6 +52,7 @@ struct Settings {
   // it follows Art-Net 4 to the letter (D-38).
   Arbitration artnet_arbitration = Arbitration::kPriorityHtp;
   LossAction artnet_loss_action = LossAction::kHold;
+  bool artnet_enabled = true;
   bool artnet_sync = false;
   bool artnet_strict = false;
   // RDM, and the Art-Net Port-Addresses it leaves alone.
@@ -66,6 +67,7 @@ struct Settings {
   // USB DMX devices and their universes (D-36); none: devices are listed
   // but never written to.
   usb_dmx::UsbDmxConfig usb_dmx;
+  std::string wsc_next;  // ws://host:port; empty: no next hop (D-46)
 };
 
 // Registers the nodes of Settings, with `flags` the cfg values the command
