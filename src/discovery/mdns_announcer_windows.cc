@@ -33,15 +33,6 @@ namespace {
 // How long deregistration may take before the request is left to the OS.
 constexpr absl::Duration kDeregisterWait = absl::Seconds(2);
 
-std::wstring LocalHostName() {
-  std::array<wchar_t, 256> host{};
-  auto size = static_cast<DWORD>(host.size());
-  if (GetComputerNameExW(ComputerNameDnsHostname, host.data(), &size) == 0) {
-    return L"wsc-server.local";
-  }
-  return std::wstring(host.data(), size) + L".local";
-}
-
 // One service type's registration. The OS calls back on its own threads,
 // once when the registration completes and once when the deregistration
 // does.
@@ -130,7 +121,7 @@ absl::StatusOr<MdnsRegistrationPtr> RegisterMdns(
     key_pointers.push_back(keys[i].c_str());
     value_pointers.push_back(values[i].c_str());
   }
-  const std::wstring host = LocalHostName();
+  const std::wstring host = Wide(HostName() + ".local");
   MdnsRegistrationPtr registration(new MdnsRegistration);
   const std::array<std::pair<std::string_view, uint16_t>, 2> types = {
       {{kWscServiceType, announcement.port},

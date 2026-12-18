@@ -205,9 +205,20 @@ absl::StatusOr<std::vector<Ipv4Interface>> ListBroadcastInterfaces() {
 std::string HostName() {
   std::string name;
 #if defined(_WIN32)
-  char buffer[MAX_COMPUTERNAME_LENGTH + 1] = {};
-  DWORD size = sizeof(buffer);
-  if (GetComputerNameA(buffer, &size)) name.assign(buffer, size);
+  // The DNS host name, in full and in UTF-8; GetComputerNameA gives the
+  // NetBIOS name: upper case, 15 characters at most, in the ANSI code page.
+  std::array<wchar_t, 256> wide{};
+  auto size = static_cast<DWORD>(wide.size());
+  if (GetComputerNameExW(ComputerNameDnsHostname, wide.data(), &size) != 0) {
+    const int length = static_cast<int>(size);
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, wide.data(), length,
+                                          nullptr, 0, nullptr, nullptr);
+    if (bytes > 0) {
+      name.resize(static_cast<size_t>(bytes));
+      WideCharToMultiByte(CP_UTF8, 0, wide.data(), length, name.data(), bytes,
+                          nullptr, nullptr);
+    }
+  }
 #else
   std::array<char, 256> buffer{};
   if (gethostname(buffer.data(), buffer.size() - 1) == 0) {

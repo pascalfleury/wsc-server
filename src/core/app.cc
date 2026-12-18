@@ -195,7 +195,11 @@ void App::Announce(uint16_t port) {
   announcement_.port = port;
   announcement_.api_port = api_->port();
   announcement_.address = settings_.bind_address;
-  announcement_.outputs = {"artnet", "dmx512", "midi", "osc"};
+  announcement_.outputs.clear();  // sorted, as the TXT record lists them
+  if (settings_.artnet_enabled) announcement_.outputs.emplace_back("artnet");
+  for (const char* output : {"dmx512", "midi", "osc"}) {
+    announcement_.outputs.emplace_back(output);
+  }
   if (settings_.rdm_enabled) announcement_.outputs.emplace_back("rdm");
   announcement_.outputs.emplace_back("sacn");
   if (announcer_ != nullptr) {

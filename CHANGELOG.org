@@ -56,6 +56,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The server never writes its files through a temporary file it finds in the state folder, which could be a link to another file.
 - The Windows installer gives the state folder an access list of its own, so local users cannot change the settings of the service.
 - On macOS the service logs to =/Library/Logs/wsc-server.log=.
+- mDNS lists =artnet= in =outputs= only when Art-Net is on; on Windows the server announces its full DNS host name.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
