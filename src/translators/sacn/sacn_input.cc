@@ -73,14 +73,29 @@ void SacnInput::Tick() {
 }
 
 void SacnInput::Join(uint16_t universe) {
+  // Sync addresses come from the network: no more than the routes need.
+  if (joined_ >= 2 * bridge_.universes().size() + 16) {
+    LOG_EVERY_N_SEC(WARNING, 5) << "sACN input: no more multicast groups";
+    return;
+  }
   const asio::ip::address_v4 group(e131::MulticastAddress(universe));
+  const asio::ip::multicast::join_group join(group, interface_);
   asio::error_code ec;
-  if (socket_.set_option(asio::ip::multicast::join_group(group, interface_),
-                         ec)) {
+  socket_.set_option(join, ec);
+  if (ec == asio::error::no_buffer_space && !members_.empty()) {
+    members_.back().set_option(join, ec);
+  }
+  if (ec == asio::error::no_buffer_space) {
+    asio::ip::udp::socket& member = members_.emplace_back(strand_);
+    if (!member.open(asio::ip::udp::v4(), ec)) member.set_option(join, ec);
+  }
+  if (ec) {
     // Unicast still arrives; the operator sees why multicast does not.
     LOG(WARNING) << "sACN input: cannot join " << group.to_string()
                  << " (universe " << universe << "): " << ec.message();
+    return;
   }
+  ++joined_;
 }
 
 }  // namespace wsc_server

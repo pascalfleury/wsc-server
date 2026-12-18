@@ -128,5 +128,28 @@ TEST(SacnInputTest, ConsoleUniverseComesOutAsTheRoutedUniverse) {
   EXPECT_THAT(data.slots.first(4), ElementsAre(255, 128, 7, 0));
 }
 
+// Linux allows 20 groups per socket by default; more universes than that
+// are joined all the same.
+TEST(SacnInputTest, JoinsTheGroupsOfManyUniverses) {
+  asio::io_context io;
+  const SystemClock clock;
+  FramePool pool(clock);
+  Router router;
+  std::vector<SacnInputRoute> routes;
+  for (int universe = 1; universe <= 30; ++universe) {
+    auto route = ParseSacnInputRoute(absl::StrCat(universe, ":", universe));
+    ASSERT_TRUE(route.ok()) << route.status();
+    routes.push_back(*route);
+  }
+  auto input = SacnInput::Create(io.get_executor(), clock,
+                                 {.routes = routes,
+                                  .interface_address = {127, 0, 0, 1},
+                                  .port = 0,
+                                  .own_cids = {}},
+                                 router, pool);
+  ASSERT_TRUE(input.ok()) << input.status();
+  EXPECT_EQ((*input)->joined(), 30u);
+}
+
 }  // namespace
 }  // namespace wsc_server

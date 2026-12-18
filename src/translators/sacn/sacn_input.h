@@ -43,6 +43,8 @@ class SacnInput final : private SacnUniverseSink {
   // Starts receiving; call once.
   void Start();
   [[nodiscard]] uint16_t port() const { return port_; }
+  // Multicast groups joined; call before Start().
+  [[nodiscard]] size_t joined() const { return joined_; }
 
  private:
   SacnInput(asio::strand<asio::any_io_executor> strand,
@@ -65,6 +67,11 @@ class SacnInput final : private SacnUniverseSink {
 
   asio::strand<asio::any_io_executor> strand_;
   asio::ip::udp::socket socket_;
+  // Sockets that only hold group joins: Linux allows 20 per socket
+  // (igmp_max_memberships), and delivers every group joined on the host
+  // to socket_.
+  std::vector<asio::ip::udp::socket> members_;
+  size_t joined_ = 0;
   DeadlineTimer timer_;
   const Clock& clock_;
   asio::ip::address_v4 interface_;
