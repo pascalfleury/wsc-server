@@ -39,6 +39,10 @@ absl::Status Error(ErrorCode code, std::string_view message) {
                   static_cast<uint16_t>(code));
 }
 
+absl::Status Invalid(std::string_view message) {
+  return Error(ErrorCode::kValidationFailed, message);
+}
+
 absl::Status Drop(std::string_view message) {
   return WithCode(absl::InvalidArgumentError(message), kDropCode);
 }

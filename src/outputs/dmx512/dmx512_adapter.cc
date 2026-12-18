@@ -19,13 +19,12 @@
 #include "src/usb_dmx/api/usb_id.h"
 
 namespace wsc_server {
+
+using wsc::Invalid;
+
 namespace {
 
 constexpr uint8_t kDefaultPriority = 100;  // as sACN's default
-
-absl::Status Invalid(std::string_view message) {
-  return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
-}
 
 // Where a packet goes: the ports of its universe, narrowed by its address,
 // at its priority.
@@ -53,13 +52,8 @@ absl::StatusOr<Target> TargetOf(const wsc::Packet& packet) {
   } else if (td.addr_type != wsc::AddrType::kNone) {
     return Invalid("DMX512 takes a USB, SERIAL or no address");
   }
-  Target target{.ports = selector};
-  for (const wsc::Param& param : td.params) {
-    if (param.key == wsc::ParamKey::kPriority && param.value.size() == 1) {
-      target.priority = param.value[0];
-    }
-  }
-  return target;
+  return Target{.ports = selector,
+                .priority = wsc::PriorityOf(td).value_or(kDefaultPriority)};
 }
 
 }  // namespace

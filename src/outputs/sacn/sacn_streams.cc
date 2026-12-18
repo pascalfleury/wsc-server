@@ -20,13 +20,8 @@
 #include "src/e131/e131.h"
 
 namespace wsc_server {
-namespace {
 
-absl::Status Invalid(std::string_view message) {
-  return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
-}
-
-}  // namespace
+using wsc::Invalid;
 
 Uuid SacnCid(const Uuid& server_id, std::string_view output_id) {
   return Uuid::FromName(server_id, absl::StrCat("sacn-output/", output_id));
@@ -50,20 +45,12 @@ absl::Status SacnStreams::Apply(SourceId source, const wsc::Packet& packet) {
     key.destination = {.address = e131::MulticastAddress(channels->universe),
                        .port = e131::kPort};
   } else if (td.addr_type == wsc::AddrType::kIpv4) {
-    const std::span<const uint8_t> a = td.addr_data;  // [ip x4][port]
-    key.destination = {.address = {a[0], a[1], a[2], a[3]},
-                       .port = static_cast<uint16_t>((a[4] << 8) | a[5])};
-    if (key.destination.port == 0) key.destination.port = e131::kPort;
+    key.destination = EndpointOf(td.addr_data, e131::kPort);
   } else {
     return Invalid("sACN needs an IPv4 address or the MC flag");
   }
 
-  uint8_t priority = e131::kDefaultPriority;
-  for (const wsc::Param& param : td.params) {
-    if (param.key == wsc::ParamKey::kPriority && param.value.size() == 1) {
-      priority = param.value[0];
-    }
-  }
+  const uint8_t priority = wsc::PriorityOf(td).value_or(e131::kDefaultPriority);
   if (priority > e131::kMaxPriority) {
     return Invalid(absl::StrCat("sACN priority ", priority, " is not in 0-",
                                 e131::kMaxPriority));

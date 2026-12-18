@@ -20,13 +20,12 @@
 #include "src/outputs/target_map.h"
 
 namespace wsc_server {
+
+using wsc::Invalid;
+
 namespace {
 
 constexpr int kMaxData = 127;
-
-absl::Status Invalid(std::string_view message) {
-  return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
-}
 
 absl::Status NoIndex() { return Invalid("the address has too few numbers"); }
 

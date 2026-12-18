@@ -24,6 +24,15 @@ struct Ipv4Endpoint {
   }
 };
 
+// IPv4 addr_data (wsc::Ipv4AddrData) as an endpoint; port 0 means
+// `default_port`. `a` holds six bytes: the decoder checks that.
+inline Ipv4Endpoint EndpointOf(std::span<const uint8_t> a,
+                               uint16_t default_port) {
+  const auto port = static_cast<uint16_t>((a[4] << 8) | a[5]);
+  return {.address = {a[0], a[1], a[2], a[3]},
+          .port = port == 0 ? default_port : port};
+}
+
 // "a.b.c.d:port".
 inline std::string ToString(const Ipv4Endpoint& e) {
   return absl::StrCat(e.address[0], ".", e.address[1], ".", e.address[2], ".",

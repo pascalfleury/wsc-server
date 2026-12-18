@@ -145,4 +145,14 @@ absl::StatusOr<Ipv4AddrData> ParseIpv4AddrData(std::string_view text,
   return addr;
 }
 
+std::optional<uint8_t> PriorityOf(const TransportDescriptor& td) {
+  std::optional<uint8_t> priority;
+  for (const Param& param : td.params) {
+    if (param.key == ParamKey::kPriority && param.value.size() == 1) {
+      priority = param.value[0];
+    }
+  }
+  return priority;
+}
+
 }  // namespace wsc

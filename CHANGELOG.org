@@ -58,6 +58,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - On macOS the service logs to =/Library/Logs/wsc-server.log=.
 - mDNS lists =artnet= in =outputs= only when Art-Net is on; on Windows the server announces its full DNS host name.
 - sACN and Art-Net to a TD address with port 0 go to their own port (5568, 6454), as OSC goes to 8000.
+- Outputs share their address and priority checks; no change in behaviour.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

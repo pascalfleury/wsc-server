@@ -82,9 +82,7 @@ std::optional<OscMapping> ReadEntry(const Json& entry, const std::string& at,
     const absl::StatusOr<wsc::Ipv4AddrData> to = wsc::ParseIpv4AddrData(
         entry["destination"].get<std::string>(), osc::kPort);
     if (to.ok()) {
-      const wsc::Ipv4AddrData& a = *to;
-      mapping.destination = {.address = {a[0], a[1], a[2], a[3]},
-                             .port = static_cast<uint16_t>((a[4] << 8) | a[5])};
+      mapping.destination = EndpointOf(*to, osc::kPort);
     } else {
       fail("destination", "bad_destination", to.status().message());
     }

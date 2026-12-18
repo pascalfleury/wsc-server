@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -35,6 +36,9 @@ absl::StatusOr<TransportDescriptor> DecodeTransport(
 // Appends the descriptor to `out`. Fails when addr_data does not match
 // addr_type or a field does not fit its length byte.
 absl::Status EncodeTransport(const TransportDescriptor& td, Writer& out);
+
+// The one-byte PRIORITY param, the last when there are several.
+std::optional<uint8_t> PriorityOf(const TransportDescriptor& td);
 
 // IPv4 addr_data: four address bytes, then the port, big-endian.
 using Ipv4AddrData = std::array<uint8_t, 6>;

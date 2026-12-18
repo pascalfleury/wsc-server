@@ -23,14 +23,13 @@
 #include "src/outputs/target_map.h"
 
 namespace wsc_server {
+
+using wsc::Invalid;
+
 namespace {
 
 constexpr std::string_view kIndexField = "{index}";
 constexpr std::string_view kActionField = "{action}";
-
-absl::Status Invalid(std::string_view message) {
-  return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
-}
 
 absl::Status DoesNotFit() {
   return Invalid("the value does not fit the OSC argument type");

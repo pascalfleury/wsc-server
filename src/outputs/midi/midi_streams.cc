@@ -23,6 +23,9 @@
 #include "src/outputs/target_map.h"
 
 namespace wsc_server {
+
+using wsc::Invalid;
+
 namespace {
 
 constexpr int kPieces = 8;
@@ -33,10 +36,6 @@ constexpr absl::Duration kByteTime = absl::Microseconds(320);
 // How much a parameter may find waiting on its port: it keeps the port busy
 // between two timer ticks, and a cue waits no longer than this.
 constexpr absl::Duration kMaxBacklog = absl::Milliseconds(5);
-
-absl::Status Invalid(std::string_view message) {
-  return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
-}
 
 absl::Status NoEntry() {
   return wsc::Error(wsc::ErrorCode::kNoRoute,

@@ -23,13 +23,12 @@
 #include "src/artnet/artnet.h"
 
 namespace wsc_server {
+
+using wsc::Invalid;
+
 namespace {
 
 constexpr uint8_t kDefaultPriority = 100;  // as sACN's, for the merge
-
-absl::Status Invalid(std::string_view message) {
-  return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
-}
 
 }  // namespace
 
@@ -48,20 +47,12 @@ absl::Status ArtNetStreams::Apply(SourceId source, const wsc::Packet& packet) {
   if ((packet.header.flags & wsc::flags::kMulticast) != 0) {
     key.destination = std::nullopt;
   } else if (td.addr_type == wsc::AddrType::kIpv4) {
-    const std::span<const uint8_t> a = td.addr_data;  // [ip x4][port]
-    key.destination = {.address = {a[0], a[1], a[2], a[3]},
-                       .port = static_cast<uint16_t>((a[4] << 8) | a[5])};
-    if (key.destination->port == 0) key.destination->port = artnet::kPort;
+    key.destination = EndpointOf(td.addr_data, artnet::kPort);
   } else {
     return Invalid("Art-Net needs an IPv4 address or the MC flag");
   }
 
-  uint8_t priority = kDefaultPriority;
-  for (const wsc::Param& param : td.params) {
-    if (param.key == wsc::ParamKey::kPriority && param.value.size() == 1) {
-      priority = param.value[0];
-    }
-  }
+  const uint8_t priority = wsc::PriorityOf(td).value_or(kDefaultPriority);
 
   auto it = streams_.find(key);
   const bool inserted = it == streams_.end();

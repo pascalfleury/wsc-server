@@ -22,16 +22,15 @@
 #include "libwsc/types.h"
 
 namespace wsc_server {
+
+using wsc::Invalid;
+
 namespace {
 
 using config::Json;
 
 // What fits in the data of a STATE_ANSWER (CODEC.org).
 constexpr size_t kMaxAnswer = 65527;
-
-absl::Status Invalid(std::string_view message) {
-  return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
-}
 
 std::optional<uint16_t> ParseHex16(std::string_view text) {
   uint32_t value = 0;

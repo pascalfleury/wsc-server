@@ -12,6 +12,9 @@ namespace wsc {
 // A failed status carrying the WSC error code to send back in STATE_ERROR.
 absl::Status Error(ErrorCode code, std::string_view message);
 
+// Error(kValidationFailed, message): a packet whose content cannot be used.
+absl::Status Invalid(std::string_view message);
+
 // A failed status for input that must be dropped silently (spec 07: buffer
 // shorter than 19 bytes, bad magic).
 absl::Status Drop(std::string_view message);

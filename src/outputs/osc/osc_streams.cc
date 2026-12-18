@@ -25,11 +25,10 @@
 #include "src/outputs/target_map.h"
 
 namespace wsc_server {
-namespace {
 
-absl::Status Invalid(std::string_view message) {
-  return wsc::Error(wsc::ErrorCode::kValidationFailed, message);
-}
+using wsc::Invalid;
+
+namespace {
 
 // The address in dot notation as an OSC path.
 absl::Status AppendFallbackPath(const wsc::Segments& address,
@@ -66,10 +65,7 @@ absl::Status OscStreams::Apply(SourceId source, const wsc::Packet& packet) {
   if (td.addr_type != wsc::AddrType::kIpv4) {
     return Invalid("OSC needs an IPv4 address");
   }
-  const std::span<const uint8_t> a = td.addr_data;  // [ip x4][port]
-  Ipv4Endpoint to = {.address = {a[0], a[1], a[2], a[3]},
-                     .port = static_cast<uint16_t>((a[4] << 8) | a[5])};
-  if (to.port == 0) to.port = osc::kPort;
+  const Ipv4Endpoint to = EndpointOf(td.addr_data, osc::kPort);
   if ((packet.header.flags & wsc::flags::kMulticast) != 0) {  // F-17
     LOG_EVERY_N_SEC(WARNING, 5)
         << "OSC has no multicast, sent to " << ToString(to) << " instead";
