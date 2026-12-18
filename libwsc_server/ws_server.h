@@ -93,10 +93,10 @@ class WsServer {
     absl::Time idle_since{};  // without a session or a peer since
   };
 
-  WsServer(const Options& options, asio::any_io_executor executor,
+  WsServer(Options options, asio::any_io_executor executor,
            PacketHandlerFactory handlers, FrameSource& frames,
            const Clock& clock)
-      : options_(options),
+      : options_(std::move(options)),
         executor_(std::move(executor)),
         idle_timer_(executor_),
         handlers_(std::move(handlers)),

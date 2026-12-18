@@ -52,7 +52,8 @@ constexpr SourceId kSource{1};
 // A STREAM_CHANNELS packet; the views point into `values`.
 wsc::Packet Channels(uint16_t universe, uint16_t start,
                      std::span<const uint8_t> values, bool multicast = false,
-                     bool priority = false) {
+                     bool priority = false,
+                     std::span<const uint8_t> address = kUnicast) {
   wsc::Packet packet;
   packet.header.id = 1;
   packet.header.flags = wsc::flags::kTransport | wsc::flags::kGateway |
@@ -62,7 +63,7 @@ wsc::Packet Channels(uint16_t universe, uint16_t start,
   wsc::TransportDescriptor td{.protocol = wsc::Protocol::kSacn,
                               .iface = wsc::Iface::kUdp,
                               .addr_type = wsc::AddrType::kIpv4,
-                              .addr_data = kUnicast,
+                              .addr_data = address,
                               .params = {}};
   if (priority) td.params.push_back({wsc::ParamKey::kPriority, kPriority120});
   packet.transport = td;
@@ -92,10 +93,10 @@ TEST_F(SacnStreamsTest, SendsTheFirstUpdateAtOnceAsAFullUniverse) {
 
 TEST_F(SacnStreamsTest, PortZeroMeansTheSacnPort) {
   const std::vector<uint8_t> values = {1};
-  wsc::Packet packet = Channels(1, 1, values);
   const std::array<uint8_t, 6> no_port = {10, 0, 0, 7, 0, 0};
-  packet.transport->addr_data = no_port;
-  ASSERT_TRUE(streams_.Apply(kSource, packet).ok());
+  ASSERT_TRUE(
+      streams_.Apply(kSource, Channels(1, 1, values, false, false, no_port))
+          .ok());
   streams_.Tick(kStart);
   ASSERT_EQ(sender_.sent.size(), 1u);
   EXPECT_EQ(sender_.sent[0].to, (Ipv4Endpoint{{10, 0, 0, 7}, 5568}));

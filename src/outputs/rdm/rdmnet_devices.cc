@@ -80,8 +80,9 @@ bool RdmnetDevices::OnAnswer(const rdmnet::Answer& answer, absl::Time now) {
     table.uids.clear();
     size_t others = 0;
     for (const auto& [uid, each] : gateways_) {
-      for (const auto& [id, other] : each.endpoints)
+      for (const auto& [id, other] : each.endpoints) {
         others += other.uids.size();
+      }
     }
     const size_t room = std::min(
         kMaxDevices, max_devices_ > others ? max_devices_ - others : 0);

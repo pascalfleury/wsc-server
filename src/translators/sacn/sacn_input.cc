@@ -80,14 +80,20 @@ void SacnInput::Join(uint16_t universe) {
   }
   const asio::ip::address_v4 group(e131::MulticastAddress(universe));
   const asio::ip::multicast::join_group join(group, interface_);
-  asio::error_code ec;
-  socket_.set_option(join, ec);
+  const auto join_on = [&join](asio::ip::udp::socket& socket) {
+    asio::error_code ec;
+    return socket.set_option(join, ec);
+  };
+  asio::error_code ec = join_on(socket_);
   if (ec == asio::error::no_buffer_space && !members_.empty()) {
-    members_.back().set_option(join, ec);
+    ec = join_on(members_.back());
   }
   if (ec == asio::error::no_buffer_space) {
     asio::ip::udp::socket& member = members_.emplace_back(strand_);
-    if (!member.open(asio::ip::udp::v4(), ec)) member.set_option(join, ec);
+    asio::error_code opened;
+    ec = member.open(asio::ip::udp::v4(), opened);
+    if (!ec) ec = join_on(member);
+    if (ec) members_.pop_back();  // holds no group
   }
   if (ec) {
     // Unicast still arrives; the operator sees why multicast does not.
