@@ -42,9 +42,10 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 else()
   install(TARGETS wsc-server RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(FILES ${licenses} DESTINATION .)
-  # The service, and the dialog with the "Start the server" checkbox.
+  # The service, its state folder, and the dialog with the "Start the
+  # server" checkbox.
   set(CPACK_WIX_PATCH_FILE ${pkg}/windows/service.xml)
-  set(CPACK_WIX_EXTRA_SOURCES ${pkg}/windows/ui.wxs)
+  set(CPACK_WIX_EXTRA_SOURCES ${pkg}/windows/ui.wxs ${pkg}/windows/state.wxs)
   set(CPACK_WIX_UI_REF WscServerUI)
 endif()
 

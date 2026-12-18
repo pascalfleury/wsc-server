@@ -54,6 +54,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The sACN and Art-Net outputs keep at most =/limits/streams= streams each (1024); one more gets =CONFIG_ERROR=, so a client cannot make the server send to thousands of destinations for ever.
 - The RDM module holds at most =/limits/rdm_devices= devices (4096) from Art-Net, and as many from RDMnet, so made-up device tables from the network cannot fill its memory.
 - The server never writes its files through a temporary file it finds in the state folder, which could be a link to another file.
+- The Windows installer gives the state folder an access list of its own, so local users cannot change the settings of the service.
+- On macOS the service logs to =/Library/Logs/wsc-server.log=.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

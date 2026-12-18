@@ -1,0 +1,18 @@
+<!-- The service's state folder, %ProgramData%\wsc-server, with an access
+     list of its own: ProgramData lets every user create files and folders,
+     and the service runs as LocalSystem. SYSTEM and Administrators may do
+     anything, Users may read; nothing is inherited from ProgramData. The
+     folder stays on uninstall while it holds the settings. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="WscStateFolder" Name="wsc-server">
+        <Component Id="WscStateFolder" Guid="5e4b1d0c-7a43-4f63-9d0e-2f8a6c3b9e71">
+          <CreateFolder>
+            <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"/>
+          </CreateFolder>
+        </Component>
+      </Directory>
+    </StandardDirectory>
+  </Fragment>
+</Wix>
