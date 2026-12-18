@@ -46,6 +46,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The sACN input receives more than 20 multicast universes on Linux; before, the universes past the 20th got no data.
 - A test that the sACN input loses a console that goes silent, by its own timer.
 - A USB DMX interface that stops on an error, or cannot be opened yet, is opened again at the next scan while it stays plugged in; before, it stayed dark until unplugged.
+- A console that writes only to a locked channel range no longer blacks out the rest of the universe with its higher priority.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

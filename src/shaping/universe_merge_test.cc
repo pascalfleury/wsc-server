@@ -159,6 +159,19 @@ TEST(UniverseMergeTest, LostOwnerLocksTheRangeUntilReleased) {
   EXPECT_TRUE(merge.Locks().empty());
 }
 
+// A write that only touches locked channels is ignored as a whole: its
+// higher priority must not take the rest of the universe.
+TEST(UniverseMergeTest, AWriteToLockedChannelsOnlyIsNoSource) {
+  UniverseMerge merge(WithRanges({Range(1, 2, ChannelRange::Merge::kExclusive,
+                                        RangeLoss::kSafeValue, {5, 6})}));
+  ASSERT_TRUE(merge.Apply(kA, 100, 1, Values({1, 2})).ok());
+  ASSERT_TRUE(merge.Apply(kB, 100, 3, Values({9, 9})).ok());
+  ASSERT_TRUE(merge.Remove(kA));
+  ASSERT_TRUE(merge.Apply(kC, 150, 1, Values({7, 7})).ok());  // ignored
+  EXPECT_THAT(merge.Merged().channels().first(4), ElementsAre(5, 6, 9, 9));
+  EXPECT_EQ(merge.priority(), 100);
+}
+
 TEST(UniverseMergeTest, LossFrameAppliesEachRangesLossAction) {
   UniverseMerge merge(WithRanges(
       {Range(1, 1, ChannelRange::Merge::kHtp, RangeLoss::kSafeValue, {40}),

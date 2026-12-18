@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -49,6 +50,18 @@ absl::Status UniverseMerge::Apply(SourceId source, uint8_t priority,
           UniverseBuffer::CheckSlice(start_channel, values.size());
       !status.ok() || values.empty()) {
     return status;
+  }
+  // Locked channels ignore writes (F-29); a write to nothing else is no
+  // source, or its priority would take the rest of the universe.
+  const auto locked = [this](size_t channel) {
+    return std::ranges::any_of(exclusives_, [channel](const Exclusive& range) {
+      return range.locked && range.first <= channel && channel <= range.last;
+    });
+  };
+  if (std::ranges::all_of(std::views::iota(size_t{start_channel},
+                                           start_channel + values.size()),
+                          locked)) {
+    return absl::OkStatus();
   }
   auto it = std::ranges::find(sources_, source, &Source::id);
   if (it == sources_.end()) {
