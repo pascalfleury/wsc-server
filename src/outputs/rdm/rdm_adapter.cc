@@ -43,7 +43,7 @@ RdmAdapter::RdmAdapter(const asio::any_io_executor& executor,
       config_(std::move(config)),
       sender_(sender),
       usb_ports_(usb_ports),
-      devices_(config_.excluded, sender),
+      devices_(config_.excluded, sender, config_.max_devices),
       transactions_(
           config_.server,
           [this](const RdmPort& port, std::span<const uint8_t> message) {
@@ -51,9 +51,11 @@ RdmAdapter::RdmAdapter(const asio::any_io_executor& executor,
           },
           metrics),
       rdmnet_(rdmnet),
-      rdmnet_devices_([this](rdmnet::Command command) {
-        rdmnet_->Send(++last_command_, std::move(command));
-      }),
+      rdmnet_devices_(
+          [this](rdmnet::Command command) {
+            rdmnet_->Send(++last_command_, std::move(command));
+          },
+          config_.max_devices),
       applied_(metrics.At({"outputs", "rdm", "applied"})),
       rejected_(metrics.At({"outputs", "rdm", "rejected"})) {}
 

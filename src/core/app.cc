@@ -457,18 +457,20 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
       listening ? static_cast<DatagramSender&>(**artnet_listener) : **udp;
   RdmAdapter& rdm_output = rdm.emplace(
       io.get_executor(), clock,
-      RdmConfig{.enabled = settings_.rdm_enabled,
-                .server = ServerRdmUid(server_id_),
-                .artnet = listening,
-                .excluded = settings_.rdm_excluded,
-                .on_change =
-                    [&feedback](const RdmDevice& device, bool present) {
-                      feedback.Publish(RdmFeedback(device, present));
-                    },
-                .on_parameter =
-                    [&feedback](const rdmnet::Answer& answer) {
-                      feedback.Publish(RdmParameterFeedback(answer));
-                    }},
+      RdmConfig{
+          .enabled = settings_.rdm_enabled,
+          .server = ServerRdmUid(server_id_),
+          .artnet = listening,
+          .excluded = settings_.rdm_excluded,
+          .max_devices = static_cast<size_t>(settings_.limits.rdm_devices),
+          .on_change =
+              [&feedback](const RdmDevice& device, bool present) {
+                feedback.Publish(RdmFeedback(device, present));
+              },
+          .on_parameter =
+              [&feedback](const rdmnet::Answer& answer) {
+                feedback.Publish(RdmParameterFeedback(answer));
+              }},
       rdm_sender, usb_dmx, rdmnet.ok() ? rdmnet->get() : nullptr, metrics_);
   RETURN_IF_ERROR(router.Register(rdm_output));
   if (settings_.rdm_enabled && !listening) {

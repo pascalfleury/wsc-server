@@ -48,6 +48,9 @@ struct RdmConfig {
   // port.
   bool artnet = true;
   std::set<uint16_t> excluded = {};  // Port-Addresses without RDM
+  // Devices held from Art-Net, and from RDMnet: anybody on the network can
+  // list devices.
+  size_t max_devices = 4096;
   // A device appeared or moved to another port (present), or is gone.
   // Called on the adapter's strand.
   absl::AnyInvocable<void(const RdmDevice&, bool present)> on_change = {};

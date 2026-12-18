@@ -65,6 +65,20 @@ void RdmDevices::OnTodData(const std::array<uint8_t, 4>& from,
   }
   // An empty block ends the table too: a gateway that counts wrong.
   if (table.partial.size() < tod.uid_total && !tod.uids.empty()) return;
+  size_t others = 0;
+  for (const auto& [id, each] : ports_) {
+    for (const auto& [where, other] : each.tables) {
+      if (&other != &table) others += other.uids.size();
+    }
+  }
+  if (others + table.partial.size() > max_devices_) {
+    LOG_EVERY_N_SEC(WARNING, 5)
+        << "RDM: a device table over the limit of " << max_devices_
+        << " devices was dropped (/limits/rdm_devices)";
+    table.partial.clear();
+    table.next_block = -1;
+    return;
+  }
   table.uids = std::exchange(table.partial, {});
   table.next_block = -1;
   table.last_seen = now;

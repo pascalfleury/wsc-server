@@ -137,7 +137,7 @@ RDM is request/response and doesn't fit the stream/feedback split, so it is one 
 - discovery (ArtTodRequest/ArtTodData, USB widget discovery, RDMnet Broker client list) in the background, keeping a cached device table per port / Broker;
 - sends exactly one final =STATE_ANSWER= per query, plus device-table changes as feedback (=query_id = 0=) through the FeedbackRouter.
 
-Art-Net discovery: each output port of a node whose =ArtPollReply= says that it does RDM is asked for its table (=ArtTodRequest=) every 10 s; a table sent unasked counts as well. A device leaves the table when its port no longer lists it, or sent no table for 35 s. Requests go out from the listener's port 6454, where gateways answer; when another program holds that port, RDM works through USB only, and queries over UDP get =CONFIG_ERROR=.
+Art-Net discovery: each output port of a node whose =ArtPollReply= says that it does RDM is asked for its table (=ArtTodRequest=) every 10 s; a table sent unasked counts as well. A device leaves the table when its port no longer lists it, or sent no table for 35 s. Anybody on the network can send tables: the server holds at most 1024 ports, 16 tables per Port-Address, 512 devices per table, and =/limits/rdm_devices= (4096) devices in all; a table that would make more is dropped. RDMnet gateways have the same total. Requests go out from the listener's port 6454, where gateways answer; when another program holds that port, RDM works through USB only, and queries over UDP get =CONFIG_ERROR=.
 
 USB discovery: the widgets leave the search to the server; the driver of each device does it (USB_DMX.org, "RDM") and tells the module all the devices of an output whenever it has checked them.
 

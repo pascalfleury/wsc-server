@@ -64,7 +64,7 @@ class RdmDevicesTest : public ::testing::Test {
   }
 
   FakeDatagramSender sender_;
-  RdmDevices devices_{{7}, sender_};
+  RdmDevices devices_{{7}, sender_, 4096};
   absl::Time now_ = absl::UnixEpoch();
 };
 
@@ -146,6 +146,16 @@ TEST_F(RdmDevicesTest, ForgetsDevicesThatAreNoLongerListed) {
   Advance(RdmDevices::kTimeout);  // the node is gone too
   EXPECT_EQ(sender_.sent.size(), asked);
   EXPECT_EQ(devices_.Tick(now_), absl::InfiniteFuture());
+}
+
+// The limits per port and table multiply to millions: a total caps them.
+TEST_F(RdmDevicesTest, HoldsALimitedNumberOfDevicesInAll) {
+  RdmDevices capped({}, sender_, 3);
+  capped.OnTodData(kIp, Tod(3, {1, 2}), now_);
+  capped.OnTodData(kIp, Tod(4, {3, 4}), now_);  // one too many: refused
+  EXPECT_EQ(capped.List(std::nullopt).size(), 2u);
+  capped.OnTodData(kIp, Tod(3, {1, 2, 5}), now_);  // replaces its own two
+  EXPECT_EQ(capped.List(std::nullopt).size(), 3u);
 }
 
 TEST_F(RdmDevicesTest, HoldsALimitedNumberOfPortsAndDevices) {

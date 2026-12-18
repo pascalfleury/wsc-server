@@ -35,8 +35,13 @@ class RdmDevices {
   static constexpr size_t kMaxDevices = 512;  // in one table
 
   // Never asks the Port-Addresses in `excluded`, nor lists their devices.
-  RdmDevices(std::set<uint16_t> excluded, DatagramSender& sender)
-      : excluded_(std::move(excluded)), sender_(sender) {}
+  // Holds `max_devices` in all tables together; a table that would make
+  // more is dropped.
+  RdmDevices(std::set<uint16_t> excluded, DatagramSender& sender,
+             size_t max_devices)
+      : excluded_(std::move(excluded)),
+        sender_(sender),
+        max_devices_(max_devices) {}
 
   void OnNode(const artnet::Node& node, absl::Time now);
   void OnTodData(const std::array<uint8_t, 4>& from, const artnet::TodData& tod,
@@ -71,6 +76,7 @@ class RdmDevices {
 
   const std::set<uint16_t> excluded_;
   DatagramSender& sender_;
+  const size_t max_devices_;
   std::map<GatewayPort, Port> ports_;
 };
 

@@ -47,11 +47,12 @@ class RdmnetDevicesTest : public ::testing::Test {
   absl::Time now_ = absl::FromUnixSeconds(1000);
   std::vector<std::pair<uint16_t, std::vector<uint8_t>>> asked_;
   RdmnetDevices devices_{[this](const rdmnet::Command& command) {
-    EXPECT_EQ(command.gateway, kGateway);
-    EXPECT_EQ(command.endpoint, rdmnet::kRootEndpoint);
-    EXPECT_FALSE(command.set);
-    asked_.emplace_back(command.pid, command.data);
-  }};
+                           EXPECT_EQ(command.gateway, kGateway);
+                           EXPECT_EQ(command.endpoint, rdmnet::kRootEndpoint);
+                           EXPECT_FALSE(command.set);
+                           asked_.emplace_back(command.pid, command.data);
+                         },
+                         4096};
 };
 
 TEST_F(RdmnetDevicesTest, FindsTheDevicesBehindAGateway) {
@@ -75,6 +76,26 @@ TEST_F(RdmnetDevicesTest, FindsTheDevicesBehindAGateway) {
   EXPECT_THAT(Asked(), testing::SizeIs(2));
   devices_.OnGateways({}, now_);
   EXPECT_THAT(List(), IsEmpty());
+}
+
+// The limits per gateway and endpoint multiply: a total caps them.
+TEST(RdmnetDevicesLimitTest, HoldsALimitedNumberOfDevicesInAll) {
+  const absl::Time now = absl::FromUnixSeconds(1000);
+  RdmnetDevices capped([](const rdmnet::Command&) {}, 1);
+  const auto answer = [&](uint16_t pid, std::vector<uint8_t> data) {
+    capped.OnAnswer({.sequence = 1,
+                     .gateway = kGateway,
+                     .uid = kGateway,
+                     .pid = pid,
+                     .nack = false,
+                     .data = std::move(data)},
+                    now);
+  };
+  capped.OnGateways({kGateway}, now);
+  answer(0x0900, {0, 0, 0, 7, 0, 3, 1, 0, 4, 1});  // endpoints 3 and 4
+  answer(0x090B, {0, 3, 0, 0, 0, 1, 0x65, 0x74, 0, 0, 0, 2});
+  answer(0x090B, {0, 4, 0, 0, 0, 1, 0x65, 0x74, 0, 0, 0, 3});  // too many
+  EXPECT_EQ(capped.List().size(), 2u);  // the gateway and one device
 }
 
 TEST_F(RdmnetDevicesTest, AsksAgainWithoutAnAnswerAndLaterAfterARefusal) {

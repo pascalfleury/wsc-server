@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/log/log.h"
 #include "absl/time/time.h"
 
 namespace wsc_server {
@@ -77,7 +78,19 @@ bool RdmnetDevices::OnAnswer(const rdmnet::Answer& answer, absl::Time now) {
       return true;
     }
     table.uids.clear();
-    for (size_t i = 6; i + 6 <= data.size() && table.uids.size() < kMaxDevices;
+    size_t others = 0;
+    for (const auto& [uid, each] : gateways_) {
+      for (const auto& [id, other] : each.endpoints)
+        others += other.uids.size();
+    }
+    const size_t room = std::min(
+        kMaxDevices, max_devices_ > others ? max_devices_ - others : 0);
+    if (room * 6 + 6 < data.size()) {
+      LOG_EVERY_N_SEC(WARNING, 5)
+          << "RDMnet: devices over the limit of " << max_devices_
+          << " left out (/limits/rdm_devices)";
+    }
+    for (size_t i = 6; i + 6 <= data.size() && table.uids.size() < room;
          i += 6) {
       std::array<uint8_t, 6> uid{};
       std::ranges::copy(data.subspan(i, 6), uid.begin());

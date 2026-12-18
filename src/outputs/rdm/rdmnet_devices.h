@@ -33,7 +33,9 @@ class RdmnetDevices {
   static constexpr size_t kMaxEndpoints = 1024;  // of one gateway
   static constexpr size_t kMaxDevices = 512;     // behind one endpoint
 
-  explicit RdmnetDevices(Sender send) : send_(std::move(send)) {}
+  // Holds `max_devices` behind all gateways together.
+  RdmnetDevices(Sender send, size_t max_devices)
+      : send_(std::move(send)), max_devices_(max_devices) {}
 
   // All the RDMnet devices at the Broker now; none without a Broker.
   void OnGateways(const std::set<rdm::Uid>& gateways, absl::Time now);
@@ -59,6 +61,7 @@ class RdmnetDevices {
   };
 
   Sender send_;
+  const size_t max_devices_;
   std::map<rdm::Uid, Gateway> gateways_;
 };
 
