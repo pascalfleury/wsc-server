@@ -74,5 +74,23 @@ TEST_F(WsServerTest, ClosesConnectionsToOtherPaths) {
   EXPECT_TRUE(client.WaitClosed());
 }
 
+TEST_F(WsServerTest, GivesTheSessionTheServersInVia) {
+  Client client(harness_.Url("/ws?via=a,b"));
+  ASSERT_TRUE(client.WaitOpen());
+  client.Send(Keepalive(1));
+  ASSERT_TRUE(client.WaitReceived(1));
+  EXPECT_THAT(harness_.origins(),
+              testing::ElementsAre(testing::Field(
+                  &SessionOrigin::via, testing::ElementsAre("a", "b"))));
+}
+
+TEST_F(WsServerTest, ClosesConnectionsWithOtherQueries) {
+  for (const std::string_view path :
+       {"/ws?other=a", "/ws?via=", "/ws?via=a,"}) {
+    Client client(harness_.Url(path));
+    EXPECT_TRUE(client.WaitClosed()) << path;
+  }
+}
+
 }  // namespace
 }  // namespace wsc_server

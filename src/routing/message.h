@@ -2,7 +2,9 @@
 #define WSC_SERVER_SRC_ROUTING_MESSAGE_H_
 
 #include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "libwsc/packet.h"
@@ -19,6 +21,9 @@ struct Message {
   wsc::Packet packet;
   std::weak_ptr<ReplySink> reply;  // empty or expired: nobody is listening
   SourceId source = SourceId::kNone;
+  // The servers the packet passed through before this one (D-46); null or
+  // empty when it comes from a client or an input of this server.
+  std::shared_ptr<const std::vector<std::string>> via = nullptr;
 };
 
 // Reports the adapter's result for `message`. Adapters call it, or Answer(),

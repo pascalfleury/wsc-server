@@ -34,6 +34,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - A test of two servers in a chain, linked by sACN.
 - Tests of the server with the upstream JS client and gateway.
 - A test that the server sends the same OSC as the upstream JS gateway for cues and parameters.
+- Sessions may name the servers that their packets passed through (=/ws?via=<server IDs>=); the server refuses packets that passed through it already.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

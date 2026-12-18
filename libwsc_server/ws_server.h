@@ -22,7 +22,8 @@
 
 namespace wsc_server {
 
-// The endpoint ws://host:port/ws (F-13), on libdatachannel's C API. A
+// The endpoint ws://host:port/ws (F-13), on libdatachannel's C API; a server
+// that passes packets on adds ?via=<id>,<id> (DECISIONS.org D-46). A
 // WebSocket that sends binary messages is a plain WebSocket session (one WSC
 // packet per message). One that sends text is WebRTC signalling (spec 06):
 // the client's offer creates a peer connection, whose WSC data channels
@@ -80,7 +81,8 @@ class WsServer {
     int link = -1;  // WebSocket: its peer; peer: its signalling WebSocket
     bool closing = false;  // a reap is scheduled
     std::string client{};  // address; peer connection: its WebSocket's
-    absl::Time since{};    // when its session started
+    std::vector<std::string> via{};  // WebSocket and peer: the URL's via=
+    absl::Time since{};              // when its session started
   };
 
   WsServer(asio::any_io_executor executor, PacketHandlerFactory handlers,

@@ -521,9 +521,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   absl::StatusOr<std::unique_ptr<WsServer>> ws = WsServer::Create(
       {.port = settings_.port, .bind_address = settings_.bind_address},
       io.get_executor(),
-      [&router, &feedback](const std::string& peer) {
+      [&router, &feedback,
+       self = server_id_.ToString()](const SessionOrigin& origin) {
         return std::make_unique<FeedbackSession>(
-            std::make_unique<RoutedSession>(router), feedback, peer);
+            std::make_unique<RoutedSession>(router, origin.via, self), feedback,
+            origin.peer);
       },
       pool, clock);
   if (!ws.ok()) {

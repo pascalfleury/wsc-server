@@ -11,10 +11,12 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/synchronization/mutex.h"
 #include "gtest/gtest.h"
 #include "libwsc/types.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
+#include "libwsc_server/packet_handler.h"
 #include "libwsc_server/ws_server.h"
 #include "src/memory/frame_pool.h"
 #include "src/routing/routed_session.h"
@@ -40,7 +42,9 @@ class Harness {
     for (int i = 0; i < 2; ++i) threads_.emplace_back([this] { io_.run(); });
     absl::StatusOr<std::unique_ptr<WsServer>> server = WsServer::Create(
         {.port = 0, .bind_address = "127.0.0.1"}, io_.get_executor(),
-        [this](const std::string& /*peer*/) {
+        [this](const SessionOrigin& origin) {
+          absl::MutexLock lock(mutex_);
+          origins_.push_back(origin);
           return std::make_unique<RoutedSession>(router_);
         },
         pool_, clock_);
@@ -62,6 +66,11 @@ class Harness {
   }
   WsServer& server() { return *server_; }
   FakeOutputAdapter& sacn() { return sacn_; }
+  // The origins of the sessions started so far.
+  std::vector<SessionOrigin> origins() const {
+    absl::MutexLock lock(mutex_);
+    return origins_;
+  }
 
  private:
   SystemClock clock_;
@@ -72,6 +81,8 @@ class Harness {
   std::optional<asio::executor_work_guard<asio::io_context::executor_type>>
       work_{asio::make_work_guard(io_)};
   std::vector<std::thread> threads_;
+  mutable absl::Mutex mutex_;
+  std::vector<SessionOrigin> origins_ ABSL_GUARDED_BY(mutex_);
   std::unique_ptr<WsServer> server_;
 };
 

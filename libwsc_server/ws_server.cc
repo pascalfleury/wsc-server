@@ -20,10 +20,14 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "absl/synchronization/mutex.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/frame.h"
+#include "libwsc_server/packet_handler.h"
 #include "libwsc_server/rtc_transports.h"
 #include "libwsc_server/session_host.h"
 #include "libwsc_server/signalling.h"
@@ -42,6 +46,21 @@ absl::flat_hash_set<const void*>& LiveServers()
 }
 
 constexpr std::string_view kPath = "/ws";
+
+// The via= list of "/ws" or "/ws?via=a,b"; nullopt for another path or
+// query, or an empty ID.
+std::optional<std::vector<std::string>> ParseVia(std::string_view path) {
+  if (path == kPath) return std::vector<std::string>{};
+  if (!absl::ConsumePrefix(&path, kPath) ||
+      !absl::ConsumePrefix(&path, "?via=")) {
+    return std::nullopt;
+  }
+  std::vector<std::string> via = absl::StrSplit(path, ',');
+  if (absl::c_any_of(via, [](const std::string& id) { return id.empty(); })) {
+    return std::nullopt;
+  }
+  return via;
+}
 
 void LogFromRtc(rtcLogLevel level, const char* message) {
   if (level <= RTC_LOG_ERROR) {
@@ -177,12 +196,25 @@ void WsServer::OnClient(int /*server*/, int ws, void* ptr) {
   rtcSetMessageCallback(ws, &WsServer::OnWebSocketMessage);
 }
 
-void WsServer::OnOpen(int ws, void* /*ptr*/) {
-  std::array<char, 256> path{};
-  if (rtcGetWebSocketPath(ws, path.data(), static_cast<int>(path.size())) < 0 ||
-      std::string_view(path.data()) != kPath) {
-    LOG(WARNING) << "WebSocket " << ws << ": path is not " << kPath;
+void WsServer::OnOpen(int ws, void* ptr) {
+  std::array<char, 1024> path{};  // fits 16 IDs in via=
+  std::optional<std::vector<std::string>> via;
+  if (rtcGetWebSocketPath(ws, path.data(), static_cast<int>(path.size())) >=
+      0) {
+    via = ParseVia(path.data());
+  }
+  if (!via) {
+    LOG(WARNING) << "WebSocket " << ws << ": path is not " << kPath << " or "
+                 << kPath << "?via=<ids>";
     rtcClose(ws);
+    return;
+  }
+  const CallbackScope scope(ptr);
+  WsServer* const self = scope.server();
+  if (self == nullptr) return;
+  absl::MutexLock lock(self->mutex_);
+  if (const auto it = self->entries_.find(ws); it != self->entries_.end()) {
+    it->second.via = *std::move(via);
   }
 }
 
@@ -264,7 +296,8 @@ void WsServer::HandleBinary(int ws, const char* data, int size) {
     if (!it->second.host) {
       it->second.host = std::make_shared<SessionHost>(
           std::make_unique<WebSocketTransport>(ws),
-          handlers_(it->second.client), executor_, clock_);
+          handlers_({.peer = it->second.client, .via = it->second.via}),
+          executor_, clock_);
       it->second.since = clock_.Now();
       created = true;
     }
@@ -302,7 +335,7 @@ void WsServer::HandleSignalling(int ws, std::string_view text) {
 }
 
 void WsServer::StartPeer(int ws, const std::string& sdp) {
-  std::string client;
+  SessionOrigin origin;
   {
     absl::MutexLock lock(mutex_);
     const auto it = entries_.find(ws);
@@ -310,7 +343,7 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
       LOG(WARNING) << "WebSocket " << ws << ": offer ignored";
       return;
     }
-    client = it->second.client;
+    origin = {.peer = it->second.client, .via = it->second.via};
   }
   rtcConfiguration config{};  // no ICE servers: host candidates only (spec 06)
   const int pc = rtcCreatePeerConnection(&config);
@@ -321,7 +354,7 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
   auto transport = std::make_unique<PeerTransport>(pc);
   PeerTransport* peer = transport.get();
   auto host = std::make_shared<SessionHost>(
-      std::move(transport), handlers_(client), executor_, clock_);
+      std::move(transport), handlers_(origin), executor_, clock_);
   {
     absl::MutexLock lock(mutex_);
     Entry& entry = entries_[pc];
@@ -329,7 +362,8 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
                   .host = host,
                   .peer = peer,
                   .link = ws,
-                  .client = client,
+                  .client = origin.peer,
+                  .via = origin.via,
                   .since = clock_.Now()};
     if (const auto it = entries_.find(ws); it != entries_.end()) {
       it->second.link = pc;

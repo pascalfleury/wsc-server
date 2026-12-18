@@ -73,11 +73,18 @@ class PacketHandler {
   virtual absl::Status OnPacket(ReceivedPacket packet) = 0;
 };
 
-// Makes the handler of each new session, given the client's address and port
-// (empty when unknown). Called from the transports'
+// Where a session comes from.
+struct SessionOrigin {
+  std::string peer;  // the client's address and port; empty when unknown
+  // The servers the session's packets have passed through, from the URL's
+  // via= (DECISIONS.org D-46); empty for a client.
+  std::vector<std::string> via;
+};
+
+// Makes the handler of each new session. Called from the transports'
 // threads, so it must be thread-safe.
 using PacketHandlerFactory = absl::AnyInvocable<std::unique_ptr<PacketHandler>(
-    const std::string& peer) const>;
+    const SessionOrigin& origin) const>;
 
 }  // namespace wsc_server
 
