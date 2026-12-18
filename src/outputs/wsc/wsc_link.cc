@@ -133,7 +133,7 @@ bool WscLink::Connect(SourceId source, Session& session,
                         });
            },
        .on_closed =
-           [this, source, generation] {
+           [this, source, generation](std::string_view /*error*/) {
              asio::post(strand_, [this, source, generation] {
                OnClosed(source, generation);
              });

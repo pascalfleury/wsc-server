@@ -7,7 +7,7 @@ target_link_libraries(wsc_send_request PUBLIC
 add_executable(wsc-send main.cc)
 wsc_target_defaults(wsc-send)
 target_link_libraries(wsc-send PRIVATE
-  wsc_send_request LibDataChannel::LibDataChannel
+  wsc_send_request wsc_sessions LibDataChannel::LibDataChannel
   absl::flags absl::flags_parse absl::flags_usage absl::strings
   absl::synchronization absl::time)
 

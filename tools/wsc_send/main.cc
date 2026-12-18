@@ -4,8 +4,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/flags/flag.h"
@@ -16,6 +19,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
+#include "libwsc_server/ws_client.h"
 #include "rtc/rtc.h"
 #include "tools/wsc_send/request.h"
 
@@ -46,30 +50,31 @@ constexpr uint32_t kPacketId = 1;
 constexpr uint16_t kSacnPort = 5568;
 constexpr uint16_t kArtNetPort = 6454;
 
-// One libdatachannel WebSocket client that keeps the first binary reply.
+// A WebSocket client that keeps the first reply.
 class Client {
  public:
-  explicit Client(const std::string& url)
-      : ws_(rtcCreateWebSocket(url.c_str())) {
-    rtcSetUserPointer(ws_, this);
-    rtcSetOpenCallback(ws_, [](int, void* p) {
-      static_cast<Client*>(p)->Set([](Client& c) { c.open_ = true; });
-    });
-    rtcSetClosedCallback(ws_, [](int, void* p) {
-      static_cast<Client*>(p)->Set([](Client& c) { c.closed_ = true; });
-    });
-    rtcSetErrorCallback(ws_, [](int, const char* error, void* p) {
-      const std::string text(error);
-      static_cast<Client*>(p)->Set([&text](Client& c) { c.error_ = text; });
-    });
-    rtcSetMessageCallback(ws_, [](int, const char* data, int size, void* p) {
-      if (size < 0) return;  // text: WebRTC signalling, not for us
-      static_cast<Client*>(p)->Set([data, size](Client& c) {
-        if (!c.reply_) c.reply_.emplace(data, data + size);
-      });
-    });
+  explicit Client(const std::string& url) {
+    absl::StatusOr<std::unique_ptr<WsClient>> ws = WsClient::Open(
+        url, {.on_open = [this] { Set([](Client& c) { c.open_ = true; }); },
+              .on_message =
+                  [this](std::vector<uint8_t> bytes) {
+                    Set([&bytes](Client& c) {
+                      if (!c.reply_) c.reply_ = std::move(bytes);
+                    });
+                  },
+              .on_closed =
+                  [this](std::string_view error) {
+                    Set([error](Client& c) {
+                      c.closed_ = true;
+                      if (c.error_.empty()) c.error_ = error;
+                    });
+                  }});
+    if (ws.ok()) {
+      ws_ = *std::move(ws);
+    } else {
+      error_ = ws.status().message();
+    }
   }
-  ~Client() { rtcDeleteWebSocket(ws_); }
 
   Client(const Client&) = delete;
   Client& operator=(const Client&) = delete;
@@ -85,10 +90,7 @@ class Client {
         absl::StrCat("cannot connect", error_.empty() ? "" : ": ", error_));
   }
 
-  void Send(const std::vector<uint8_t>& packet) {
-    rtcSendMessage(ws_, reinterpret_cast<const char*>(packet.data()),
-                   static_cast<int>(packet.size()));
-  }
+  void Send(const std::vector<uint8_t>& packet) { ws_->Send(packet); }
 
   absl::StatusOr<std::vector<uint8_t>> Reply(absl::Duration timeout) {
     absl::MutexLock lock(mutex_);
@@ -112,12 +114,13 @@ class Client {
     return closed_ || !error_.empty();
   }
 
-  int ws_;
   absl::Mutex mutex_;
   bool open_ ABSL_GUARDED_BY(mutex_) = false;
   bool closed_ ABSL_GUARDED_BY(mutex_) = false;
   std::string error_ ABSL_GUARDED_BY(mutex_);
   std::optional<std::vector<uint8_t>> reply_ ABSL_GUARDED_BY(mutex_);
+  // Last: destroyed first, so no callback runs on the members above.
+  std::unique_ptr<WsClient> ws_;
 };
 
 absl::StatusOr<std::vector<uint8_t>> PacketFromFlags() {

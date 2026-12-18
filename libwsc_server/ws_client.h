@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/functional/any_invocable.h"
@@ -20,8 +21,9 @@ class WsClient {
   struct Callbacks {
     absl::AnyInvocable<void()> on_open;
     absl::AnyInvocable<void(std::vector<uint8_t>)> on_message;
-    // Closed by either side, or could not connect; may come more than once.
-    absl::AnyInvocable<void()> on_closed;
+    // Closed by either side (`error` empty), or failed, or could not
+    // connect; may come more than once.
+    absl::AnyInvocable<void(std::string_view error)> on_closed;
   };
 
   // Starts connecting to `url` (ws://host:port/path).

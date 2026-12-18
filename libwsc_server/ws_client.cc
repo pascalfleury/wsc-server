@@ -28,10 +28,10 @@ absl::StatusOr<std::unique_ptr<WsClient>> WsClient::Open(const std::string& url,
     static_cast<WsClient*>(ptr)->callbacks_.on_open();
   });
   rtcSetClosedCallback(ws, [](int, void* ptr) {
-    static_cast<WsClient*>(ptr)->callbacks_.on_closed();
+    static_cast<WsClient*>(ptr)->callbacks_.on_closed("");
   });
-  rtcSetErrorCallback(ws, [](int, const char*, void* ptr) {
-    static_cast<WsClient*>(ptr)->callbacks_.on_closed();
+  rtcSetErrorCallback(ws, [](int, const char* error, void* ptr) {
+    static_cast<WsClient*>(ptr)->callbacks_.on_closed(error);
   });
   rtcSetMessageCallback(ws, [](int, const char* data, int size, void* ptr) {
     if (size < 0) return;  // text: not WSC
