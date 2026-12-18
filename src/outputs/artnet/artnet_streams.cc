@@ -51,6 +51,7 @@ absl::Status ArtNetStreams::Apply(SourceId source, const wsc::Packet& packet) {
     const std::span<const uint8_t> a = td.addr_data;  // [ip x4][port]
     key.destination = {.address = {a[0], a[1], a[2], a[3]},
                        .port = static_cast<uint16_t>((a[4] << 8) | a[5])};
+    if (key.destination->port == 0) key.destination->port = artnet::kPort;
   } else {
     return Invalid("Art-Net needs an IPv4 address or the MC flag");
   }

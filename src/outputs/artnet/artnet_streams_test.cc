@@ -100,6 +100,17 @@ TEST_F(ArtNetStreamsTest, SendsTheFirstUpdateAtOnceAsAFullUniverse) {
   EXPECT_THAT(d.slots().subspan(49, 75), Each(9));
 }
 
+TEST_F(ArtNetStreamsTest, PortZeroMeansTheArtNetPort) {
+  const std::vector<uint8_t> values = {1};
+  wsc::Packet packet = Channels(1, 1, values);
+  const std::array<uint8_t, 6> no_port = {10, 0, 0, 9, 0, 0};
+  packet.transport->addr_data = no_port;
+  ASSERT_TRUE(streams_.Apply(kSource, packet).ok());
+  streams_.Tick(kStart);
+  ASSERT_EQ(sender_.sent.size(), 1u);
+  EXPECT_EQ(sender_.sent[0].to, (Ipv4Endpoint{{10, 0, 0, 9}, 6454}));
+}
+
 TEST_F(ArtNetStreamsTest, RefusesStreamsOverTheLimit) {
   ArtNetConfig config = Config();
   config.max_streams = 1;

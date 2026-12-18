@@ -1,7 +1,8 @@
 # USB DMX interfaces for wsc-server (docs/USB_DMX.org): lets the logged-in
 # user (uaccess) and group dialout open them, so the server needs no root.
-# Install: copy to /etc/udev/rules.d/, then `udevadm control --reload` and
-# replug the interfaces.
+# The deb and rpm install it to /usr/lib/udev/rules.d/. Without a package,
+# copy it to /etc/udev/rules.d/; then `udevadm control --reload` and replug
+# the interfaces.
 
 # FTDI-based widgets: Enttec Open DMX / Pro / Pro Mk2, DMXIS, DMX4ALL.
 SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001|6010|6011|c850", MODE="0660", GROUP="dialout", TAG+="uaccess"

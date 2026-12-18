@@ -90,6 +90,17 @@ TEST_F(SacnStreamsTest, SendsTheFirstUpdateAtOnceAsAFullUniverse) {
   EXPECT_THAT(d.slots().subspan(49, 75), Each(9));
 }
 
+TEST_F(SacnStreamsTest, PortZeroMeansTheSacnPort) {
+  const std::vector<uint8_t> values = {1};
+  wsc::Packet packet = Channels(1, 1, values);
+  const std::array<uint8_t, 6> no_port = {10, 0, 0, 7, 0, 0};
+  packet.transport->addr_data = no_port;
+  ASSERT_TRUE(streams_.Apply(kSource, packet).ok());
+  streams_.Tick(kStart);
+  ASSERT_EQ(sender_.sent.size(), 1u);
+  EXPECT_EQ(sender_.sent[0].to, (Ipv4Endpoint{{10, 0, 0, 7}, 5568}));
+}
+
 TEST_F(SacnStreamsTest, MulticastFlagSendsToTheUniverseGroup) {
   const std::vector<uint8_t> values(4, 1);
   ASSERT_TRUE(streams_.Apply(kSource, Channels(0x0102, 1, values, true)).ok());
