@@ -223,6 +223,17 @@ TEST_F(ConfigStoreTest, DropsAStoredSubtreeThatNoLongerFits) {
   EXPECT_EQ(store->Get("/server/name").value(), "kept");
 }
 
+// A null in the file means "not set", as in a patch: the default stays.
+TEST_F(ConfigStoreTest, ANullInTheFileLeavesTheDefault) {
+  std::filesystem::create_directories(dir_);
+  std::ofstream(file()) << R"({"outputs": {"artnet": {"merge": null}},
+                               "server": null})";
+  const auto store = OpenStore();
+  EXPECT_EQ(store->Get("/outputs/artnet/merge").value(), "htp");
+  EXPECT_EQ(store->Get("/server/name").value(), "host");
+  EXPECT_EQ(store->Get("/server/api_port").value(), 4516);
+}
+
 TEST_F(ConfigStoreTest, RefusesAFileThatIsNotAJsonObject) {
   std::filesystem::create_directories(dir_);
   std::ofstream(file()) << "[1, 2";

@@ -92,6 +92,10 @@ absl::StatusOr<std::unique_ptr<ConfigStore>> ConfigStore::Open(
     return absl::UnavailableError(
         absl::StrCat("cannot access \"", file.string(), "\": ", ec.message()));
   }
+  // A null means "not set", as in a patch: merging drops it.
+  Json clean = Json::object();
+  clean.merge_patch(stored);
+  stored = std::move(clean);
   Prune(stored);
   return std::unique_ptr<ConfigStore>(
       new ConfigStore(std::move(file), std::move(stored)));

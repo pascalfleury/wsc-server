@@ -2,15 +2,17 @@
 // path, then optionally '\n' and a PATCH body. The path is read in every cfg
 // layer, as schema, and in a live tree; the body is parsed, patched into the
 // real cfg nodes, and read back as settings. Every answer and error is dumped
-// as the API sends it. Property: no crash. JSON_NOEXCEPTION turns any misuse
-// of the JSON library into an abort, so this finds the class of /%FF and of
-// deeply nested bodies.
+// as the API sends it. The body is also read as a config file from disk, as
+// a server start reads it. Property: no crash. JSON_NOEXCEPTION turns any
+// misuse of the JSON library into an abort, so this finds the class of /%FF and
+// of deeply nested bodies.
 
 #include <unistd.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -44,6 +46,21 @@ const std::filesystem::path& ConfigFile() {
 
 void Answer(const absl::StatusOr<Json>& result) {
   (void)DumpJson(result.ok() ? *result : ErrorDocument(result.status()));
+}
+
+// What a server start does with `file` as config.json: a file it cannot use
+// fails Open; any other must register and read back as settings.
+void StartFrom(const Json& file) {
+  const std::filesystem::path path =
+      ConfigFile().string() + std::string(".start");
+  if (!(std::ofstream(path) << file.dump())) return;
+  absl::StatusOr<std::unique_ptr<ConfigStore>> store = ConfigStore::Open(path);
+  if (!store.ok()) return;
+  if (!wsc_server::RegisterSettings(**store, Json::object()).ok()) {
+    std::abort();  // a stored value that does not fit is dropped, never fatal
+  }
+  const absl::StatusOr<Json> cfg = (*store)->Get("");
+  if (!cfg.ok() || !wsc_server::ReadSettings(*cfg).ok()) std::abort();
 }
 
 }  // namespace
@@ -82,6 +99,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       Answer(patch.status());
       return 0;
     }
+    if (patch->is_object()) StartFrom(*patch);
     const absl::StatusOr<uint64_t> revision =
         (*store)->Patch(path, *patch, std::nullopt);
     if (!revision.ok()) {
