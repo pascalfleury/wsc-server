@@ -127,7 +127,9 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       # The dependencies are built to report and go on: stop at the first.
-      UBSAN_OPTIONS: halt_on_error=1 print_stacktrace=1
+      UBSAN_OPTIONS: >-
+        suppressions=${{ github.workspace }}/tools/ubsan.supp halt_on_error=1
+        print_stacktrace=1
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/vcpkg

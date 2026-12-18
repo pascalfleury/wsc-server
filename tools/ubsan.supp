@@ -1,0 +1,9 @@
+# UndefinedBehaviorSanitizer suppressions for third-party code (asan preset,
+# ctest and the fuzzers). Keep each entry as narrow as possible and say why.
+
+# OpenSSL calls its functions through pointers of other types throughout
+# (EVP digests calling SHA1_Update, sparse arrays calling their cleanups):
+# the "function" check. OpenSSL does it on purpose; only its source has
+# crypto/ and ssl/ folders.
+function:*/crypto/*
+function:*/ssl/*

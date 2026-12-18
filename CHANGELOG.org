@@ -63,6 +63,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - Removed shaping code that nothing used (the event queue and the delivery-model table); outputs shape their data as before.
 - The CI workflow file is valid YAML again, so the CI runs.
 - The sACN input closes an extra socket that could not join its multicast group, instead of keeping it open.
+- The sanitizer tests pass again: OpenSSL calls its functions through pointers of another type on purpose, and UBSan no longer stops on that.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
