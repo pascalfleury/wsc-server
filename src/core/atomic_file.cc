@@ -51,6 +51,13 @@ absl::Status WriteFileAtomically(const std::filesystem::path& file,
   }
   std::filesystem::path temp = file;
   temp += ".tmp";  // appends to the file name, no separator
+  // A new file, never one left there: that may be a link elsewhere, or
+  // belong to someone else.
+  std::filesystem::remove(temp, ec);
+  if (ec) {
+    return absl::UnavailableError(
+        absl::StrCat("cannot remove \"", temp.string(), "\": ", ec.message()));
+  }
   {
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
     out.write(contents.data(), static_cast<std::streamsize>(contents.size()));

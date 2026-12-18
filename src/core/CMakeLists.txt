@@ -35,6 +35,7 @@ target_link_libraries(wsc_app PUBLIC wsc_api wsc_config wsc_core wsc_discovery w
   absl::log absl::memory absl::random_random absl::strings
   absl::synchronization absl::time)
 
+wsc_add_test(atomic_file_test wsc_core)
 wsc_add_test(uuid_test wsc_core)
 wsc_add_test(identity_test wsc_core)
 wsc_add_test(app_test wsc_app)
