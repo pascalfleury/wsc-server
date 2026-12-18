@@ -61,6 +61,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - Outputs share their address and priority checks; no change in behaviour.
 - wsc-send and the tests use the server's own WebSocket client.
 - Removed shaping code that nothing used (the event queue and the delivery-model table); outputs shape their data as before.
+- The CI workflow file is valid YAML again, so the CI runs.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
