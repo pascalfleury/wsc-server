@@ -12,6 +12,7 @@
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
 #include "src/metrics/metrics.h"
+#include "src/outputs/local_networks.h"
 #include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
@@ -32,14 +33,24 @@ namespace wsc_server {
 template <typename Streams>
 class StreamsAdapter final : public OutputAdapter {
  public:
+  // What Place() goes by (D-46).
+  struct Placing {
+    bool enabled = true;  // off: kOff
+    // The networks this server sees; a target outside them is
+    // kBetterElsewhere. Null: every target is here. Must outlive the adapter.
+    const LocalNetworks* networks = nullptr;
+  };
+
   // Counts into `metrics` under /outputs/<Streams::kName>.
   StreamsAdapter(const asio::any_io_executor& executor, const Clock& clock,
                  typename Streams::Config config,
-                 typename Streams::Sender& sender, Metrics& metrics)
+                 typename Streams::Sender& sender, Metrics& metrics,
+                 Placing placing = {})
       : strand_(asio::make_strand(executor)),
         timer_(strand_, [this] { Tick(); }),
         clock_(clock),
         sender_(sender),
+        placing_(placing),
         streams_(std::move(config), sender, metrics),
         applied_(
             metrics.At({"outputs", std::string(Streams::kName), "applied"})),
@@ -53,14 +64,17 @@ class StreamsAdapter final : public OutputAdapter {
     return Streams::kIfaces;
   }
   [[nodiscard]] DeliveryModel model() const override { return Streams::kModel; }
-  [[nodiscard]] bool enabled() const override { return enabled_; }
-  // Call before the io threads start.
-  void set_enabled(bool enabled) { enabled_ = enabled; }
-  [[nodiscard]] bool Reaches(const wsc::Packet& packet) const override {
-    if constexpr (requires { Streams::Reaches(sender_, packet); }) {
-      return Streams::Reaches(sender_, packet);
+  [[nodiscard]] Placement Place(const wsc::Packet& packet) const override {
+    if (!placing_.enabled) return Placement::kOff;
+    if (placing_.networks != nullptr && !placing_.networks->Sees(packet)) {
+      return Placement::kBetterElsewhere;
     }
-    return true;
+    if constexpr (requires { Streams::Reaches(sender_, packet); }) {
+      if (!Streams::Reaches(sender_, packet)) {
+        return Placement::kBetterElsewhere;
+      }
+    }
+    return Placement::kHere;
   }
 
   void Submit(Message message) override {
@@ -105,8 +119,8 @@ class StreamsAdapter final : public OutputAdapter {
   asio::strand<asio::any_io_executor> strand_;
   DeadlineTimer timer_;
   const Clock& clock_;
-  const typename Streams::Sender& sender_;  // for Reaches(), thread-safe
-  bool enabled_ = true;
+  const typename Streams::Sender& sender_;  // for Place(), thread-safe
+  const Placing placing_;
   Streams streams_;
   Counter& applied_;   // packets taken
   Counter& rejected_;  // packets answered with an error

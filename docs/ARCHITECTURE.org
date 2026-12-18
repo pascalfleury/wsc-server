@@ -122,7 +122,7 @@ The classes that exist in the code, along the forward path.
             │ Submit(Message)
             ▼
  ┌───────────────────────┐   «interface» OutputAdapter (src/routing/):
- │ SacnAdapter,          │   protocol(), ifaces(), model(), enabled(), Submit(),
+ │ SacnAdapter,          │   protocol(), ifaces(), model(), Place(), Submit(),
  │ ArtNetAdapter         │   RemoveSource() (Router::RemoveSource: a session
  │ strand + DeadlineTimer│   ended, an sACN input universe was lost)
  └──────────┬────────────┘   Submit posts to the strand; each Tick sends what

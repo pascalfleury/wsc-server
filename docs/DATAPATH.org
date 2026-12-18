@@ -27,7 +27,11 @@ Frame allocations, evictions (idle and cap), bytes in use, bytes free. A steadil
 * Forward router (=src/routing/=)
 - Input: =wsc::Message= (decoded, with Transport Descriptor).
 - Output: =(OutputAdapter&, StreamKey)= then =post= to the adapter's strand.
-- Stateless: no route tables. Runs =wsc::Validate= first (flag invariants, compatibility matrices), then maps to an adapter; no adapter for the protocol -> =STATE_ERROR(NO_ROUTE)=, adapter disabled by config -> =CONFIG_ERROR=. With a next hop (=/outputs/wsc/next=, D-46), these packets go to it instead, and so do those for a device that the adapter does not have (=OutputAdapter::Reaches()=: a USB DMX universe without a port, a MIDI port number without a port) and those for an IPv4 unicast target outside this computer's networks; loopback, multicast and broadcast targets stay here.
+- Stateless: no route tables. Runs =wsc::Validate= first (flag invariants, compatibility matrices), then maps to an adapter and asks it where the packet is best output (=OutputAdapter::Place()=, D-46):
+  - =kHere=: the adapter takes it.
+  - =kOff=: the adapter is switched off (=/outputs/artnet/enabled=, =/outputs/rdm/enabled=). The next hop takes it; without one, =STATE_ERROR(CONFIG_ERROR)=.
+  - =kBetterElsewhere=: the packet names a device that this server does not have (a USB DMX universe or MIDI port number without a port here, plugged or not) or a unicast IPv4 target outside its networks (=LocalNetworks=; loopback, multicast and broadcast are here). The next hop takes it; without one, the adapter does.
+  No adapter for the protocol: the next hop takes it; without one, =STATE_ERROR(NO_ROUTE)=. The networks are read once when the server starts, together with Art-Net's broadcast addresses.
 - =StreamKey= = TD (protocol, iface, address, =IFACE_IDX=) + the per-message key: universe for =STREAM_CHANNELS= (a DMX universe for the DMX family, a register block or address group for Modbus/OSC), address for =CONTROL_PARAM=.
 - The router hands frames to the stream's arbiter (see Arbitration), not straight to the shaper.
 - Fan-out: if a descriptor addresses several outputs, the same =shared_ptr<const Frame>= is posted to each (no copy).

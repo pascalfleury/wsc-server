@@ -133,16 +133,19 @@ TEST_F(Dmx512AdapterTest, NoPortOrAnUnpluggedPortIsNoRoute) {
             wsc::ErrorCode::kNoRoute);
 }
 
-TEST_F(Dmx512AdapterTest, ReachesTheUniversesOfItsPortsPluggedOrNot) {
+TEST_F(Dmx512AdapterTest, PlacesHereTheUniversesOfItsPortsPluggedOrNot) {
   const std::vector<uint8_t> values = {7};
-  EXPECT_FALSE(
-      adapter_.Reaches(Channels(4, values, wsc::AddrType::kNone, {}).packet));
+  EXPECT_EQ(
+      adapter_.Place(Channels(4, values, wsc::AddrType::kNone, {}).packet),
+      Placement::kBetterElsewhere);
   constexpr std::array<uint8_t, 4> kOther = {0x16, 0xC0, 0x05, 0xDC};
-  EXPECT_FALSE(adapter_.Reaches(
-      Channels(3, values, wsc::AddrType::kUsb, kOther).packet));
+  EXPECT_EQ(
+      adapter_.Place(Channels(3, values, wsc::AddrType::kUsb, kOther).packet),
+      Placement::kBetterElsewhere);
   pro_->online_ = false;
-  EXPECT_TRUE(adapter_.Reaches(
-      Channels(3, values, wsc::AddrType::kUsb, kEnttecPro).packet));
+  EXPECT_EQ(adapter_.Place(
+                Channels(3, values, wsc::AddrType::kUsb, kEnttecPro).packet),
+            Placement::kHere);
 }
 
 TEST_F(Dmx512AdapterTest, ABadAddressFailsValidation) {

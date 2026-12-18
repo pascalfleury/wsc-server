@@ -77,9 +77,12 @@ Dmx512Adapter::Dmx512Adapter(const asio::any_io_executor& executor,
       applied_(metrics.At({"outputs", "dmx512", "applied"})),
       rejected_(metrics.At({"outputs", "dmx512", "rejected"})) {}
 
-bool Dmx512Adapter::Reaches(const wsc::Packet& packet) const {
+Placement Dmx512Adapter::Place(const wsc::Packet& packet) const {
+  // A bad packet is here, to get its error.
   const absl::StatusOr<Target> target = TargetOf(packet);
-  return !target.ok() || !ports_.Find(target->ports).empty();
+  return !target.ok() || !ports_.Find(target->ports).empty()
+             ? Placement::kHere
+             : Placement::kBetterElsewhere;
 }
 
 void Dmx512Adapter::Submit(Message message) {

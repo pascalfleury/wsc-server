@@ -157,7 +157,7 @@ TEST_F(SacnToWscTest, EachRouteIsItsOwnSourceAndLeavesOnLoss) {
 
 TEST_F(SacnToWscTest, UnroutableUniverseIsOnlyLogged) {
   SacnToWsc bridge({*ParseSacnInputRoute("1:101")}, router_, pool_);
-  sacn_.enabled_ = false;  // the router answers CONFIG_ERROR
+  sacn_.placement = Placement::kOff;  // the router answers CONFIG_ERROR
   constexpr std::array<uint8_t, 1> kSlots = {1};
   bridge.OnUniverse(1, 100, kSlots);
   EXPECT_THAT(sacn_.submitted, IsEmpty());

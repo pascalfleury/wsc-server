@@ -53,7 +53,9 @@ class WscLink final : public OutputAdapter {
   [[nodiscard]] DeliveryModel model() const override {
     return DeliveryModel::kEvent;
   }
-  [[nodiscard]] bool enabled() const override { return true; }
+  [[nodiscard]] Placement Place(const wsc::Packet& /*packet*/) const override {
+    return Placement::kHere;
+  }
   [[nodiscard]] bool TakesQueries() const override { return true; }
 
   void Submit(Message message) override;

@@ -36,6 +36,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - A test that the server sends the same OSC as the upstream JS gateway for cues and parameters.
 - Sessions may name the servers that their packets passed through (=/ws?via=<server IDs>=); the server refuses packets that passed through it already.
 - A next hop (=--wsc_next=): the server passes what it cannot output to another server over WSC, and brings the replies back; =--artnet_enabled=false= passes Art-Net on.
+- Art-Net broadcasts and the next hop go by the same networks, read once when the server starts.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

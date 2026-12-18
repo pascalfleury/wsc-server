@@ -45,9 +45,9 @@ class Dmx512Adapter final : public OutputAdapter {
   [[nodiscard]] DeliveryModel model() const override {
     return DeliveryModel::kCyclic;
   }
-  [[nodiscard]] bool enabled() const override { return true; }
 
-  [[nodiscard]] bool Reaches(const wsc::Packet& packet) const override;
+  // kBetterElsewhere for a universe without a port here, plugged or not.
+  [[nodiscard]] Placement Place(const wsc::Packet& packet) const override;
   void Submit(Message message) override;
   void RemoveSource(SourceId source) override;
 

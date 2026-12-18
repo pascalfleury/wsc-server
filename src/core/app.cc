@@ -47,6 +47,7 @@
 #include "src/outputs/artnet/artnet_streams.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/dmx512/dmx512_adapter.h"
+#include "src/outputs/local_networks.h"
 #include "src/outputs/midi/midi_adapter.h"
 #include "src/outputs/osc/osc_adapter.h"
 #include "src/outputs/rdm/rdm_adapter.h"
@@ -73,29 +74,22 @@ namespace {
 
 constexpr absl::Duration kSweepInterval = absl::Seconds(1);
 
-// The networks of this computer's interfaces, for the next hop (D-46).
-// shortcut: read once at start; a server whose addresses change sees the new
-// networks after a restart. Read them per packet if that matters.
-std::vector<Ipv4Network> LocalNetworks() {
-  const absl::StatusOr<std::vector<Ipv4Interface>> interfaces =
-      ListBroadcastInterfaces();
-  if (!interfaces.ok()) {
-    LOG(WARNING) << "the next hop gets every unicast packet: "
-                 << interfaces.status();
-    return {};
-  }
+// The networks of the interfaces, for the outputs' Place() (D-46); nullopt
+// when the OS does not say, so that every target is here.
+std::optional<LocalNetworks> NetworksOf(
+    const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces) {
+  if (!interfaces.ok()) return std::nullopt;
   std::vector<Ipv4Network> networks;
   for (const Ipv4Interface& iface : *interfaces) {
     networks.push_back({.address = iface.address, .netmask = iface.netmask});
   }
-  return networks;
+  return LocalNetworks(std::move(networks));
 }
 
 // The directed broadcast address of each interface, on the Art-Net port:
 // Art-Net must not use 255.255.255.255.
-std::vector<Ipv4Endpoint> ArtNetBroadcasts() {
-  const absl::StatusOr<std::vector<Ipv4Interface>> interfaces =
-      ListBroadcastInterfaces();
+std::vector<Ipv4Endpoint> ArtNetBroadcasts(
+    const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces) {
   if (!interfaces.ok()) {
     LOG(WARNING) << "Art-Net broadcasts nothing: " << interfaces.status();
     return {};
@@ -327,6 +321,12 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   FramePool pool(clock,
                  {.exhausted = &metrics_.At({"frame_pool", "exhausted"})});
   Router router;
+  // Read once for the generation (shortcut: a changed address counts after
+  // a restart; read them per packet if that matters).
+  const absl::StatusOr<std::vector<Ipv4Interface>> interfaces =
+      ListBroadcastInterfaces();
+  const std::optional<LocalNetworks> networks = NetworksOf(interfaces);
+  const LocalNetworks* const networks_seen = networks ? &*networks : nullptr;
 
   absl::StatusOr<std::unique_ptr<UdpSender>> udp = UdpSender::Create(io);
   if (!udp.ok()) return udp.status();
@@ -336,10 +336,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
   sacn_config.stream.ranges = settings_.sacn_ranges;
   SacnAdapter sacn(io.get_executor(), clock, std::move(sacn_config), **udp,
-                   metrics_);
+                   metrics_, {.enabled = true, .networks = networks_seen});
   RETURN_IF_ERROR(router.Register(sacn));
 
-  const std::vector<Ipv4Endpoint> artnet_broadcasts = ArtNetBroadcasts();
+  const std::vector<Ipv4Endpoint> artnet_broadcasts =
+      ArtNetBroadcasts(interfaces);
   // Set before the io threads start, which orders it before any read.
   ArtNetListener* artnet_poller = nullptr;
   ArtNetConfig artnet_config{.sync = settings_.artnet_sync,
@@ -353,9 +354,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   artnet_config.stream.merge.arbitration = settings_.artnet_arbitration;
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   artnet_config.stream.ranges = settings_.artnet_ranges;
-  ArtNetAdapter artnet(io.get_executor(), clock, std::move(artnet_config),
-                       **udp, metrics_);
-  artnet.set_enabled(settings_.artnet_enabled);
+  ArtNetAdapter artnet(
+      io.get_executor(), clock, std::move(artnet_config), **udp, metrics_,
+      {.enabled = settings_.artnet_enabled, .networks = networks_seen});
   RETURN_IF_ERROR(router.Register(artnet));
   // Art-Net output works without it, though strict mode then finds no
   // nodes; another program may hold the port.
@@ -474,7 +475,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                        std::move(dmx512_config), metrics_);
   RETURN_IF_ERROR(router.Register(dmx512));
   OscAdapter osc(io.get_executor(), clock, {.map = settings_.osc_map}, **udp,
-                 metrics_);
+                 metrics_, {.enabled = true, .networks = networks_seen});
   RETURN_IF_ERROR(router.Register(osc));
   MidiPorts midi_ports(
       settings_.midi_ports, settings_.midi_inputs,
@@ -494,7 +495,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                      WscLink::Options{.url = settings_.wsc_next,
                                       .self = server_id_.ToString()},
                      metrics_);
-    router.SetNextHop(*next_hop, LocalNetworks());
+    router.SetNextHop(*next_hop);
     LOG(INFO) << "next hop: " << settings_.wsc_next;
   }
 

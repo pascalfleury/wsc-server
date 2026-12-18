@@ -32,10 +32,9 @@ class FakeOutputAdapter final : public OutputAdapter {
   [[nodiscard]] DeliveryModel model() const override {
     return DeliveryModel::kCyclic;
   }
-  [[nodiscard]] bool enabled() const override { return enabled_; }
   [[nodiscard]] bool TakesQueries() const override { return takes_queries; }
-  [[nodiscard]] bool Reaches(const wsc::Packet& /*packet*/) const override {
-    return reaches;
+  [[nodiscard]] Placement Place(const wsc::Packet& /*packet*/) const override {
+    return placement;
   }
   void Submit(Message message) override {
     Report(message, result);
@@ -56,9 +55,8 @@ class FakeOutputAdapter final : public OutputAdapter {
     return removed;
   }
 
-  bool enabled_ = true;
   bool takes_queries = false;
-  bool reaches = true;
+  Placement placement = Placement::kHere;
   absl::Status result;
   std::vector<Message> submitted;
   std::vector<SourceId> removed;

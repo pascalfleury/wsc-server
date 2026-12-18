@@ -21,7 +21,9 @@
 #include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/core/uuid.h"
 #include "src/metrics/metrics.h"
+#include "src/outputs/local_networks.h"
 #include "src/routing/message.h"
+#include "src/routing/output_adapter.h"
 #include "testing/fake_datagram_sender.h"
 
 namespace wsc_server {
@@ -108,6 +110,30 @@ TEST(SacnAdapterTest, ReportsEachResultToTheSender) {
     }
   }
   EXPECT_EQ(sent, 1u);
+}
+
+TEST(SacnAdapterTest, PlacesByItsSwitchAndItsNetworks) {
+  asio::io_context io;
+  FakeClock clock;
+  FakeDatagramSender sender;
+  Metrics metrics;
+  const Uuid cid = Uuid::Parse("35797cde-3def-48f8-bb5a-19713477591e").value();
+  const std::vector<uint8_t> values(4, 1);
+  const Message message = ChannelsMessage(values);
+  const auto place = [&](SacnAdapter::Placing placing) {
+    return SacnAdapter(io.get_executor(), clock, {.cid = cid}, sender, metrics,
+                       placing)
+        .Place(message.packet);
+  };
+  const LocalNetworks elsewhere(
+      {{.address = {172, 16, 0, 1}, .netmask = {255, 255, 0, 0}}});
+  const LocalNetworks home(
+      {{.address = {kUnicast[0], kUnicast[1], kUnicast[2], 1},
+        .netmask = {255, 255, 255, 0}}});
+  EXPECT_EQ(place({}), Placement::kHere);
+  EXPECT_EQ(place({.enabled = false}), Placement::kOff);
+  EXPECT_EQ(place({.networks = &elsewhere}), Placement::kBetterElsewhere);
+  EXPECT_EQ(place({.networks = &home}), Placement::kHere);
 }
 
 TEST(SacnAdapterTest, RejectedPacketsSendNothing) {

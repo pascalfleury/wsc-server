@@ -3,7 +3,7 @@ add_library(wsc_outputs
   address_pattern.cc address_pattern.h
   artnet/artnet_adapter.h artnet/artnet_streams.cc artnet/artnet_streams.h
   artnet/artnet_listener.cc artnet/artnet_listener.h
-  datagram_sender.h streams_adapter.h target_map.cc target_map.h udp_sender.cc udp_sender.h
+  datagram_sender.h local_networks.cc local_networks.h streams_adapter.h target_map.cc target_map.h udp_sender.cc udp_sender.h
   dmx512/dmx512_adapter.cc dmx512/dmx512_adapter.h
   midi/midi_adapter.h midi/midi_map.cc midi/midi_map.h
   midi/midi_streams.cc midi/midi_streams.h
@@ -24,9 +24,9 @@ target_link_libraries(wsc_outputs PUBLIC
   wsc_metrics wsc_midi absl::any_invocable absl::btree absl::flat_hash_map absl::inlined_vector absl::random_random
   absl::strings
   absl::status absl::statusor absl::time
-  PRIVATE absl::log absl::random_distributions)
+  PRIVATE absl::algorithm_container absl::log absl::random_distributions)
 
-foreach(test address_pattern_test artnet/artnet_streams_test
+foreach(test address_pattern_test artnet/artnet_streams_test local_networks_test
     dmx512/dmx512_adapter_test midi/midi_map_test midi/midi_streams_test
     osc/osc_map_test osc/osc_streams_test
     rdm/rdm_adapter_test rdm/rdm_devices_test rdm/rdm_query_test rdm/rdm_transactions_test

@@ -80,7 +80,9 @@ class RdmAdapter final : public OutputAdapter {
   [[nodiscard]] DeliveryModel model() const override {
     return DeliveryModel::kTransactional;
   }
-  [[nodiscard]] bool enabled() const override { return config_.enabled; }
+  [[nodiscard]] Placement Place(const wsc::Packet& /*packet*/) const override {
+    return config_.enabled ? Placement::kHere : Placement::kOff;
+  }
   [[nodiscard]] bool TakesQueries() const override { return true; }
 
   void Submit(Message message) override;
