@@ -333,7 +333,15 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   const std::optional<LocalNetworks> networks = NetworksOf(interfaces);
   const LocalNetworks* const networks_seen = networks ? &*networks : nullptr;
 
-  absl::StatusOr<std::unique_ptr<UdpSender>> udp = UdpSender::Create(io);
+  // sACN multicast on every interface, as Art-Net broadcasts on each.
+  std::vector<std::array<uint8_t, 4>> multicast_interfaces;
+  if (interfaces.ok()) {
+    for (const Ipv4Interface& iface : *interfaces) {
+      multicast_interfaces.push_back(iface.address);
+    }
+  }
+  absl::StatusOr<std::unique_ptr<UdpSender>> udp =
+      UdpSender::Create(io, multicast_interfaces);
   if (!udp.ok()) return udp.status();
   const Uuid sacn_cid = SacnCid(server_id_, "default");
   SacnConfig sacn_config{.cid = sacn_cid};

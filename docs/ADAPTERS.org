@@ -34,7 +34,7 @@ class InputTranslator {          // foreign protocol -> WSC frames
 | Adapter | Model         | Transport                               | Default keepalive / max rate  | Notes                                                                                    |
 |---------+---------------+-----------------------------------------+-------------------------------+------------------------------------------------------------------------------------------|
 |         |               |                                         |                               | <40>                                                                                     |
-| sACN    | cyclic        | UDP 5568, multicast/unicast             | 1 s / 44 Hz                   | priority from TD =PRIORITY= (default 100), sync, termination (3 pkts); =MC= -> multicast |
+| sACN    | cyclic        | UDP 5568, multicast/unicast             | 1 s / 44 Hz                   | priority from TD =PRIORITY= (default 100), sync, termination (3 pkts); =MC= -> multicast, on every interface that can broadcast |
 | Art-Net | cyclic        | UDP 6454, uni/broadcast                 | 1 s / 44 Hz                   | ArtDmx, optional ArtSync, ArtPoll; universe = Port-Address (D-37); =MC= -> broadcast (D-38) |
 | USB DMX | cyclic        | USB serial widget (TD iface USB/SERIAL) | 1 s / 44 Hz (Open DMX: 30 Hz) | per widget type, see USB DMX widgets                                                     |
 | OSC     | event         | UDP (TCP later)                         | n/a / 100 Hz per parameter    | target mapping, see below                                                                |
