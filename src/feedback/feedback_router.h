@@ -48,6 +48,8 @@ class FeedbackRouter {
   // Per session: events that wait, and parameters that are remembered.
   static constexpr size_t kMaxEvents = 1024;
   static constexpr size_t kMaxParams = 4096;
+  // Messages published and not delivered yet; more are dropped.
+  static constexpr int kMaxQueued = 4096;
 
   // Counts into `metrics` under /feedback.
   FeedbackRouter(const asio::any_io_executor& executor, const Clock& clock,
@@ -83,6 +85,8 @@ class FeedbackRouter {
   Counter& events_sent_;
   Counter& dropped_;
   std::atomic<uint64_t> last_id_ = 0;
+  std::atomic<int> queued_ = 0;
+  bool tick_posted_ = false;  // on the strand
   absl::btree_map<uint64_t, std::unique_ptr<Client>> clients_;
 };
 

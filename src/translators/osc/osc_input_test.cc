@@ -21,7 +21,7 @@ TEST(OscInputTest, PublishesWhatArrivesAndSkipsWhatIsNoOsc) {
   asio::io_context io;
   std::vector<Feedback> published;
   const absl::StatusOr<std::unique_ptr<OscInput>> input = OscInput::Create(
-      io.get_executor(), 0, {},
+      io.get_executor(), 0, {}, 64,
       [&](Feedback feedback) { published.push_back(std::move(feedback)); });
   ASSERT_TRUE(input.ok()) << input.status();
   (*input)->Start();
@@ -31,6 +31,9 @@ TEST(OscInputTest, PublishesWhatArrivesAndSkipsWhatIsNoOsc) {
                                    (*input)->port());
   asio::error_code ec;
   device.send_to(asio::buffer(std::string("no OSC")), to, 0, ec);
+  std::vector<uint8_t> long_path;  // over the 64 bytes: dropped
+  osc::Encode("/" + std::string(64, 'x'), std::nullopt, long_path);
+  device.send_to(asio::buffer(long_path), to, 0, ec);
   std::vector<uint8_t> message;
   osc::Encode("/lighting/cue/42/START", std::nullopt, message);
   device.send_to(asio::buffer(message), to, 0, ec);
@@ -46,9 +49,9 @@ TEST(OscInputTest, PublishesWhatArrivesAndSkipsWhatIsNoOsc) {
 TEST(OscInputTest, FailsWhenThePortIsTaken) {
   asio::io_context io;
   const auto first =
-      OscInput::Create(io.get_executor(), 0, {}, [](const Feedback&) {});
+      OscInput::Create(io.get_executor(), 0, {}, 64, [](const Feedback&) {});
   ASSERT_TRUE(first.ok());
-  EXPECT_FALSE(OscInput::Create(io.get_executor(), (*first)->port(), {},
+  EXPECT_FALSE(OscInput::Create(io.get_executor(), (*first)->port(), {}, 64,
                                 [](const Feedback&) {})
                    .ok());
 }

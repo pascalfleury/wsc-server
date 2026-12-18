@@ -137,6 +137,24 @@ TEST_F(FeedbackRouterTest, BoundsWhatWaitsForASlowClient) {
   EXPECT_EQ(metrics_.At({"feedback", "dropped"}).value(), 5u);
 }
 
+// A flood of OSC from the network cannot queue without end in front of the
+// router; what is queued is delivered, with one pass over the clients.
+TEST_F(FeedbackRouterTest, BoundsWhatWaitsForTheRouter) {
+  FeedbackRouter router(io_.get_executor(), clock_, {}, metrics_);
+  router.Connect(b_, "");
+  Poll();
+  for (int i = 0; i < FeedbackRouter::kMaxQueued + 3; ++i) {
+    router.Publish(Fader(i, absl::StrCat("audio.track.", i % 100, ".level")));
+  }
+  EXPECT_EQ(metrics_.At({"feedback", "dropped"}).value(), 3u);
+  Poll();
+  EXPECT_EQ(metrics_.At({"feedback", "received"}).value(),
+            static_cast<uint64_t>(FeedbackRouter::kMaxQueued));
+  EXPECT_THAT(b_->Take(), SizeIs(100));  // the latest of each fader
+  router.Publish(Fader(1));
+  EXPECT_EQ(metrics_.At({"feedback", "dropped"}).value(), 3u);
+}
+
 TEST_F(FeedbackRouterTest, TheFirstMatchingRouteNamesTheSessions) {
   const auto pattern = [](const char* text) {
     return AddressPattern::Parse(text).value();

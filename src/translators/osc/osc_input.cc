@@ -21,7 +21,7 @@ namespace wsc_server {
 
 absl::StatusOr<std::unique_ptr<OscInput>> OscInput::Create(
     const asio::any_io_executor& executor, uint16_t port,
-    std::vector<OscMapping> map, Publish publish) {
+    std::vector<OscMapping> map, size_t max_path, Publish publish) {
   asio::ip::udp::socket socket(asio::make_strand(executor));
   asio::error_code ec;
   if (socket.open(asio::ip::udp::v4(), ec) ||
@@ -29,15 +29,16 @@ absl::StatusOr<std::unique_ptr<OscInput>> OscInput::Create(
     return absl::UnavailableError(absl::StrCat(
         "cannot listen for OSC on UDP port ", port, ": ", ec.message()));
   }
-  return std::unique_ptr<OscInput>(
-      new OscInput(std::move(socket), std::move(map), std::move(publish)));
+  return std::unique_ptr<OscInput>(new OscInput(
+      std::move(socket), std::move(map), max_path, std::move(publish)));
 }
 
 OscInput::OscInput(asio::ip::udp::socket socket, std::vector<OscMapping> map,
-                   Publish publish)
+                   size_t max_path, Publish publish)
     : socket_(std::move(socket)),
       port_(socket_.local_endpoint().port()),
       map_(std::move(map)),
+      max_path_(max_path),
       publish_(std::move(publish)) {}
 
 void OscInput::Start() {
@@ -59,6 +60,13 @@ void OscInput::OnDatagram(size_t size) {
   const bool ok = size < buffer_.size() &&
                   osc::Decode(std::span(buffer_).first(size),
                               [this, &from](const osc::Message& message) {
+                                if (message.address.size() > max_path_) {
+                                  LOG_EVERY_N_SEC(WARNING, 5)
+                                      << "OSC input: dropped a path longer "
+                                         "than "
+                                      << max_path_ << " bytes";
+                                  return;
+                                }
                                 publish_(OscToWsc(from, message, map_));
                               });
   if (!ok) {

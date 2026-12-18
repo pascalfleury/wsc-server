@@ -70,10 +70,22 @@ FeedbackRouter::FeedbackRouter(const asio::any_io_executor& executor,
       dropped_(metrics.At({"feedback", "dropped"})) {}
 
 void FeedbackRouter::Publish(Feedback feedback) {
+  if (queued_.fetch_add(1) >= kMaxQueued) {
+    queued_.fetch_sub(1);
+    dropped_.Add();
+    return;
+  }
   asio::post(strand_, [this, feedback = std::move(feedback)] {
+    queued_.fetch_sub(1);
     received_.Add();
     Deliver(feedback);
-    Tick();
+    // One pass over the clients after a burst, not one per message.
+    if (tick_posted_) return;
+    tick_posted_ = true;
+    asio::post(strand_, [this] {
+      tick_posted_ = false;
+      Tick();
+    });
   });
 }
 

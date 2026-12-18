@@ -532,11 +532,12 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
 
   std::unique_ptr<OscInput> osc_input;
   if (settings_.osc_input_port != 0) {
-    absl::StatusOr<std::unique_ptr<OscInput>> input =
-        OscInput::Create(io.get_executor(), settings_.osc_input_port,
-                         settings_.osc_map, [&feedback](Feedback message) {
-                           feedback.Publish(std::move(message));
-                         });
+    absl::StatusOr<std::unique_ptr<OscInput>> input = OscInput::Create(
+        io.get_executor(), settings_.osc_input_port, settings_.osc_map,
+        static_cast<size_t>(settings_.limits.osc_path_bytes),
+        [&feedback](Feedback message) {
+          feedback.Publish(std::move(message));
+        });
     if (!input.ok()) return input.status();
     osc_input = *std::move(input);
     osc_input->Start();

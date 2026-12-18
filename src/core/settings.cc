@@ -592,10 +592,15 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
              Count(1, 600,
                    "Seconds the next hop may stay silent, not even answering "
                    "keepalives, before the link to it is closed and opened "
-                   "again.")}}),
+                   "again.")},
+            {"osc_path_bytes",
+             Count(16, 8192,
+                   "Bytes of the longest OSC path the OSC input takes; each "
+                   "path is kept per console as feedback.")}}),
        .defaults = {{"connections", defaults.limits.connections},
                     {"idle_s", defaults.limits.idle_s},
-                    {"next_hop_silence_s", defaults.limits.next_hop_silence_s}},
+                    {"next_hop_silence_s", defaults.limits.next_hop_silence_s},
+                    {"osc_path_bytes", defaults.limits.osc_path_bytes}},
        .check = nullptr,
        .apply = nullptr},
       {.path = "/feedback",
@@ -655,7 +660,8 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .limits = {.connections = cfg["limits"]["connections"].get<int>(),
                  .idle_s = cfg["limits"]["idle_s"].get<int>(),
                  .next_hop_silence_s =
-                     cfg["limits"]["next_hop_silence_s"].get<int>()},
+                     cfg["limits"]["next_hop_silence_s"].get<int>(),
+                 .osc_path_bytes = cfg["limits"]["osc_path_bytes"].get<int>()},
   };
   if (const std::string broker =
           cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>();
