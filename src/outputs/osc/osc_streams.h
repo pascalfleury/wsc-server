@@ -20,7 +20,6 @@
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/osc/osc_map.h"
 #include "src/shaping/param_streams.h"
-#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 
 namespace wsc_server {
@@ -42,7 +41,6 @@ class OscStreams {
   static constexpr std::array kProtocols = {wsc::Protocol::kOsc};
   static constexpr std::array kIfaces = {wsc::Iface::kUdp};
   static constexpr std::string_view kName = "osc";
-  static constexpr DeliveryModel kModel = DeliveryModel::kEvent;
 
   // Counts into `metrics` under /outputs/osc.
   OscStreams(Config config, DatagramSender& sender, Metrics& metrics);

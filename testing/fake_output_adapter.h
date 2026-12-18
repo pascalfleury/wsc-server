@@ -11,7 +11,6 @@
 #include "libwsc/types.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
-#include "src/shaping/policy.h"
 
 namespace wsc_server {
 
@@ -28,9 +27,6 @@ class FakeOutputAdapter final : public OutputAdapter {
   }
   [[nodiscard]] std::span<const wsc::Iface> ifaces() const override {
     return ifaces_;
-  }
-  [[nodiscard]] DeliveryModel model() const override {
-    return DeliveryModel::kCyclic;
   }
   [[nodiscard]] bool TakesQueries() const override { return takes_queries; }
   [[nodiscard]] Placement Place(const wsc::Packet& /*packet*/) const override {

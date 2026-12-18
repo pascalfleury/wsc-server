@@ -40,10 +40,8 @@ Frame allocations, evictions (idle and cap), bytes in use, bytes free. A steadil
 
 * Rate shaping (=src/shaping/=)
 ** Policies
-The policy depends on the downstream protocol's *delivery model* (D-21), declared by each adapter, and on the message class.
+The policy depends on the downstream protocol's *delivery model* (D-21) and on the message class. Each adapter applies the rows of its model with the pieces below: =StreamSlot= and =UniverseStream= for kLatestValue with keepalive (sACN, Art-Net, USB DMX), =ParamStreams= for kLatestValue per key (OSC and MIDI parameters); cues go out at once, in order (kFifo); the RDM module keeps one request in flight per target (kTransaction). The model is not a type in the code.
 #+begin_src c++
-enum class DeliveryModel : uint8_t { kCyclic, kEvent, kTransactional };
-enum class ShapingPolicy : uint8_t { kLatestValue, kFifo, kTransaction };
 struct RateLimits {
   absl::Duration min_send_interval;   // 1 / max_rate: never send faster than this
   absl::Duration keepalive_interval;  // 1 / min_rate: resend at least this often; zero = never

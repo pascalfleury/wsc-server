@@ -122,7 +122,7 @@ The classes that exist in the code, along the forward path.
             │ Submit(Message)
             ▼
  ┌───────────────────────┐   «interface» OutputAdapter (src/routing/):
- │ SacnAdapter,          │   protocol(), ifaces(), model(), Place(), Submit(),
+ │ SacnAdapter,          │   protocol(), ifaces(), Place(), Submit(),
  │ ArtNetAdapter         │   RemoveSource() (Router::RemoveSource: a session
  │ strand + DeadlineTimer│   ended, an sACN input universe was lost)
  └──────────┬────────────┘   Submit posts to the strand; each Tick sends what
@@ -156,7 +156,6 @@ Supporting pieces:
 - =App= (=src/core/app.h=): owns the server ID (=LoadOrCreateServerId=, =core/identity.h=) and the =ConfigStore= (=<state_dir>/config.json=), whose nodes =RegisterSettings= (=core/settings.h=) adds with the command line's flags as their flags layer; =Run()= starts the components with the effective values read once at start, then the =ApiServer=; =Run()= builds the =io_context= and its threads, the =FramePool= with its one-second sweep, the =Router= with the =SacnAdapter= (CID =SacnCid(server ID, "default")=), the =ArtNetAdapter= and its =ArtNetListener= (fed the directed broadcast addresses of =ListBroadcastInterfaces=), the =SacnInput= when =--sacn_input= routes are given, and the =WsServer=, and runs until its =std::stop_token= is set; =RunInForeground= (=src/platform/foreground.h=) sets it on SIGINT / SIGTERM.
 - =StreamsAdapter<Streams>= (=src/outputs/streams_adapter.h=): the strand, timer and =OutputAdapter= side shared by the UDP universe outputs; =SacnAdapter= and =ArtNetAdapter= are its instances over =SacnStreams= and =ArtNetStreams=, which hold the protocol logic. =UdpSender= sends for both, with broadcast allowed.
 - =Clock= (=libwsc_server/clock.h=, one of the session hooks): injected wherever time matters (sessions, =FramePool=, =SacnAdapter=); =FakeClock= in =testing/= for tests.
-- =EventQueue= and =ShapingFor= (=src/shaping/=): the FIFO and the delivery-model policy table, used by event adapters once they exist.
 
 * Concurrency model
 - One =asio::io_context= run by a small thread pool.

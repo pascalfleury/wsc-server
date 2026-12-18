@@ -20,7 +20,6 @@
 #include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/metrics/metrics.h"
 #include "src/routing/message.h"
-#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_stream.h"
 #include "testing/fake_dmx_ports.h"

@@ -7,7 +7,6 @@
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
 #include "src/routing/message.h"
-#include "src/shaping/policy.h"
 
 namespace wsc_server {
 
@@ -34,7 +33,6 @@ class OutputAdapter {
   [[nodiscard]] virtual std::span<const wsc::Protocol> protocols() const = 0;
   // The interfaces this adapter serves for each of its protocols.
   [[nodiscard]] virtual std::span<const wsc::Iface> ifaces() const = 0;
-  [[nodiscard]] virtual DeliveryModel model() const = 0;
   // Where `packet`, for one of its protocols, is best output. Called on any
   // thread, for every packet.
   [[nodiscard]] virtual Placement Place(const wsc::Packet& packet) const = 0;

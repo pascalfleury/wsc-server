@@ -16,7 +16,6 @@
 #include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
-#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_stream.h"
 #include "src/usb_dmx/api/dmx_ports.h"
@@ -41,9 +40,6 @@ class Dmx512Adapter final : public OutputAdapter {
   }
   [[nodiscard]] std::span<const wsc::Iface> ifaces() const override {
     return kIfaces;
-  }
-  [[nodiscard]] DeliveryModel model() const override {
-    return DeliveryModel::kCyclic;
   }
 
   // kBetterElsewhere for a universe without a port here, plugged or not.

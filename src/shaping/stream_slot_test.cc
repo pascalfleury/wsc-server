@@ -100,25 +100,5 @@ TEST(StreamSlotTest, CountsUpdatesSendsRepeatsAndCoalesced) {
   EXPECT_EQ(counters.coalesced->value(), 1u);
 }
 
-TEST(PolicyTest, FollowsTheDatapathTable) {
-  using enum wsc::MessageType;
-  constexpr Shaping kCyclicChannels =
-      ShapingFor(DeliveryModel::kCyclic, kStreamChannels);
-  static_assert(kCyclicChannels.policy == ShapingPolicy::kLatestValue);
-  static_assert(kCyclicChannels.keepalive);
-  static_assert(!ShapingFor(DeliveryModel::kCyclic, kStreamTimecode).keepalive);
-  static_assert(ShapingFor(DeliveryModel::kEvent, kControlParam).policy ==
-                ShapingPolicy::kLatestValue);
-  static_assert(!ShapingFor(DeliveryModel::kEvent, kControlParam).keepalive);
-  static_assert(ShapingFor(DeliveryModel::kEvent, kControlCue).policy ==
-                ShapingPolicy::kFifo);
-  static_assert(ShapingFor(DeliveryModel::kEvent, kTunnelRaw).policy ==
-                ShapingPolicy::kFifo);
-  static_assert(
-      ShapingFor(DeliveryModel::kTransactional, kControlParam).policy ==
-      ShapingPolicy::kTransaction);
-  SUCCEED();
-}
-
 }  // namespace
 }  // namespace wsc_server

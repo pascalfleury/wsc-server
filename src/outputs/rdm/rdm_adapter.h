@@ -31,7 +31,6 @@
 #include "src/rdmnet/link.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
-#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 
@@ -79,9 +78,6 @@ class RdmAdapter final : public OutputAdapter {
   }
   [[nodiscard]] std::span<const wsc::Iface> ifaces() const override {
     return kIfaces;
-  }
-  [[nodiscard]] DeliveryModel model() const override {
-    return DeliveryModel::kTransactional;
   }
   [[nodiscard]] Placement Place(const wsc::Packet& /*packet*/) const override {
     return config_.enabled ? Placement::kHere : Placement::kOff;

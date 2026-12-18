@@ -53,9 +53,6 @@ class WscLink final : public OutputAdapter {
   [[nodiscard]] std::span<const wsc::Iface> ifaces() const override {
     return {};
   }
-  [[nodiscard]] DeliveryModel model() const override {
-    return DeliveryModel::kEvent;
-  }
   [[nodiscard]] Placement Place(const wsc::Packet& /*packet*/) const override {
     return Placement::kHere;
   }

@@ -10,7 +10,6 @@ enum class Protocol : uint8_t { kDmx512 = 0x01, kArtNet = 0x02, kSacn = 0x03, kK
 class OutputAdapter {            // forward sink
  public:
   virtual Protocol protocol() const = 0;
-  virtual DeliveryModel model() const = 0;                     // cyclic / event / transactional (D-21)
   virtual Capabilities caps() const = 0;                       // accepted message classes
   virtual ShapingDefaults defaults(const StreamKey&) const = 0;
   virtual absl::Status Configure(const nlohmann::json&) = 0;

@@ -16,7 +16,6 @@
 #include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
-#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_stream.h"
 
@@ -27,8 +26,8 @@ namespace wsc_server {
 // `Streams` is the protocol's pure logic: built from a `Streams::Config` and
 // a `Streams::Sender`, with Apply(SourceId, const wsc::Packet&) ->
 // absl::Status, Remove(SourceId) and Tick(absl::Time) -> the next deadline;
-// `kProtocols` are its TD protocols, `kIfaces` their interfaces and `kModel`
-// its delivery model. Must outlive the io_context's run; destroy it only after
+// `kProtocols` are its TD protocols and `kIfaces` their interfaces. Must
+// outlive the io_context's run; destroy it only after
 // the io_context has stopped.
 template <typename Streams>
 class StreamsAdapter final : public OutputAdapter {
@@ -63,7 +62,6 @@ class StreamsAdapter final : public OutputAdapter {
   [[nodiscard]] std::span<const wsc::Iface> ifaces() const override {
     return Streams::kIfaces;
   }
-  [[nodiscard]] DeliveryModel model() const override { return Streams::kModel; }
   [[nodiscard]] Placement Place(const wsc::Packet& packet) const override {
     if (!placing_.enabled) return Placement::kOff;
     if (placing_.networks != nullptr && !placing_.networks->Sees(packet)) {

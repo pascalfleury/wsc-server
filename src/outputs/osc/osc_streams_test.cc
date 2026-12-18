@@ -288,7 +288,6 @@ TEST(OscAdapterTest, SendsAndReportsOnItsStrand) {
   Metrics metrics;
   OscAdapter adapter(io.get_executor(), clock, {}, sender, metrics);
   EXPECT_THAT(adapter.protocols(), ElementsAre(wsc::Protocol::kOsc));
-  EXPECT_EQ(adapter.model(), DeliveryModel::kEvent);
 
   const auto sink = std::make_shared<FakeReplySink>();
   const auto cue = Cue(kCue42);

@@ -17,7 +17,6 @@
 #include "src/artnet/artnet.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
-#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
@@ -62,7 +61,6 @@ class ArtNetStreams {
   using Sender = DatagramSender;
   static constexpr std::array kProtocols = {wsc::Protocol::kArtNet};
   static constexpr std::array kIfaces = {wsc::Iface::kUdp};
-  static constexpr DeliveryModel kModel = DeliveryModel::kCyclic;
   // A node that has not answered an ArtPoll for this long is gone: the
   // listener polls every 2.5 s and nodes answer within 3 s (Art-Net 4).
   static constexpr absl::Duration kNodeTimeout = absl::Milliseconds(5500);

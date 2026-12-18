@@ -21,7 +21,6 @@
 #include "src/outputs/address_pattern.h"
 #include "src/outputs/midi/midi_map.h"
 #include "src/shaping/param_streams.h"
-#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 
 namespace wsc_server {
@@ -46,7 +45,6 @@ class MidiStreams {
       wsc::Protocol::kMidi, wsc::Protocol::kMsc, wsc::Protocol::kMtc};
   static constexpr std::array kIfaces = {wsc::Iface::kUsb, wsc::Iface::kSerial};
   static constexpr std::string_view kName = "midi";
-  static constexpr DeliveryModel kModel = DeliveryModel::kEvent;
 
   // Counts into `metrics` under /outputs/midi.
   MidiStreams(Config config, MidiSender& sender, Metrics& metrics);
