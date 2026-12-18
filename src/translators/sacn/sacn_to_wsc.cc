@@ -90,12 +90,12 @@ absl::StatusOr<SacnInputRoute> ParseSacnInputRoute(std::string_view text) {
   if (const size_t slash = out_text.find('/');
       slash != std::string_view::npos) {
     const std::string_view name = out_text.substr(0, slash);
-    const auto* const found = std::ranges::find(kOutputs, name, &Output::name);
+    const auto found = std::ranges::find(kOutputs, name, &Output::name);
     if (found == kOutputs.end()) {
       return absl::InvalidArgumentError(
           absl::StrCat("output \"", name, "\" is not sacn, artnet or dmx512"));
     }
-    output = found;
+    output = &*found;
     out_text.remove_prefix(slash + 1);
   }
   const absl::StatusOr<uint16_t> out = ParseUniverse(out_text, *output);
