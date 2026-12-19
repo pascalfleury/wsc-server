@@ -103,8 +103,10 @@ PeerDirectory::~PeerDirectory() {
 void PeerDirectory::Start() {
   if (options_.find) {
     const std::vector<std::string> types = {std::string(kWscServiceType)};
+    // A strand: the io_context runs several threads, and a browse's
+    // handlers must not run at the same time.
     absl::StatusOr<MdnsBrowsePtr> browse = BrowseMdns(
-        executor_, types,
+        asio::make_strand(executor_), types,
         {.added =
              [this](uint32_t interface_index, MdnsService service) {
                const absl::MutexLock lock(mutex_);

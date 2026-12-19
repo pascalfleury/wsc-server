@@ -74,7 +74,7 @@ struct MdnsBrowseDeleter {
 };
 using MdnsBrowsePtr = std::unique_ptr<MdnsBrowse, MdnsBrowseDeleter>;
 // unavailable when the OS service does not take it, e.g. when it does not
-// run. `executor` runs one thread; the browse is deleted on it, or once it
+// run. `executor` runs one thread, or is a strand; the browse is deleted on it, or once it
 // has stopped. An instance's resolve runs as long as the instance is there,
 // so a changed port or TXT record is reported, for at most `max_resolves`
 // instances at once; one more is resolved once. (Avahi opens a D-Bus
