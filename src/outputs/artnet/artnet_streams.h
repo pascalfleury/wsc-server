@@ -47,6 +47,9 @@ struct ArtNetConfig {
   std::function<void(bool active)> on_active;
   // Streams at once; a held stream lives until its universe is released.
   size_t max_streams = 1024;
+  // Nodes heard from at once: anybody on the network can send ArtPollReply,
+  // so one more is left out until another falls silent.
+  size_t max_nodes = 1024;
 };
 
 // The streams of one Art-Net output: per (destination, Port-Address) the
@@ -139,6 +142,7 @@ class ArtNetStreams {
   // every broadcast address. Returns whether anything was sent.
   // Calls on_active when the output starts or stops having streams.
   void UpdateActive();
+  void ForgetSilentNodes(absl::Time now);
   bool SendToAll(std::span<const uint8_t> datagram, uint16_t port_address);
   void Send(const Ipv4Endpoint& to, std::span<const uint8_t> datagram,
             uint16_t port_address);

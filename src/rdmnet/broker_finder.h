@@ -37,10 +37,11 @@ class BrokerFinder {
   // Called on `strand`.
   using OnBroker = absl::AnyInvocable<void(const BrokerAddress&)>;
 
-  // Searches when there is no `host`. Destroy it only after the io_context has
-  // stopped.
+  // Searches when there is no `host`, among at most `max_services`
+  // (MdnsServiceTable). Destroy it only after the io_context has stopped.
   BrokerFinder(asio::strand<asio::any_io_executor> strand, std::string scope,
-               std::optional<BrokerHost> host, OnBroker on_broker);
+               std::optional<BrokerHost> host, size_t max_services,
+               OnBroker on_broker);
 
   // On the strand: reports the Broker again, once its name is looked up again.
   void Again();

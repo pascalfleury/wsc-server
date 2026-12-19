@@ -680,14 +680,24 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
              Count(1, 1048576,
                    "Output streams with counters of their own in "
                    "/info/metrics, kept after the stream ends; further "
-                   "streams count together under \"other\".")}}),
+                   "streams count together under \"other\".")},
+            {"artnet_nodes",
+             Count(1, 65536,
+                   "Art-Net nodes the server keeps from their ArtPollReply; "
+                   "one more is left out until another falls silent.")},
+            {"mdns_services",
+             Count(1, 4096,
+                   "Services each mDNS search keeps: peers and RDMnet "
+                   "Brokers; one more is left out until another goes.")}}),
        .defaults = {{"connections", defaults.limits.connections},
                     {"idle_s", defaults.limits.idle_s},
                     {"next_hop_silence_s", defaults.limits.next_hop_silence_s},
                     {"osc_path_bytes", defaults.limits.osc_path_bytes},
                     {"streams", defaults.limits.streams},
                     {"rdm_devices", defaults.limits.rdm_devices},
-                    {"stream_counters", defaults.limits.stream_counters}},
+                    {"stream_counters", defaults.limits.stream_counters},
+                    {"artnet_nodes", defaults.limits.artnet_nodes},
+                    {"mdns_services", defaults.limits.mdns_services}},
        .check = nullptr,
        .apply = nullptr},
       {.path = "/feedback",
@@ -755,7 +765,9 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
                  .streams = cfg["limits"]["streams"].get<int>(),
                  .rdm_devices = cfg["limits"]["rdm_devices"].get<int>(),
                  .stream_counters =
-                     cfg["limits"]["stream_counters"].get<int>()},
+                     cfg["limits"]["stream_counters"].get<int>(),
+                 .artnet_nodes = cfg["limits"]["artnet_nodes"].get<int>(),
+                 .mdns_services = cfg["limits"]["mdns_services"].get<int>()},
   };
   absl::StatusOr<std::optional<rdmnet::BrokerHost>> broker =
       ReadBroker(cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>());

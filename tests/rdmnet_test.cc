@@ -113,7 +113,7 @@ class RdmnetTest : public ::testing::Test {
          .scope = "default",
          .label = "test",
          .version = "1"},
-        rdmnet::BrokerHost{.host = "127.0.0.1", .port = port},
+        rdmnet::BrokerHost{.host = "127.0.0.1", .port = port}, 64,
         {.on_broker =
              [this](const std::optional<rdmnet::BrokerAddress>& broker) {
                rdm_->OnRdmnetBroker(broker);

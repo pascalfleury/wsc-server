@@ -61,7 +61,8 @@ PeerDirectory::PeerDirectory(asio::any_io_executor executor, const Clock& clock,
     : executor_(std::move(executor)),
       clock_(clock),
       options_(std::move(options)),
-      metrics_(metrics) {}
+      metrics_(metrics),
+      found_(options_.max_found) {}
 
 PeerDirectory::~PeerDirectory() {
   poller_.request_stop();

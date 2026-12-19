@@ -31,7 +31,7 @@ The paths each component owns:
 | =cfg=   | =/inputs/midi=            | =ports=                                                                                                                                                                           | MIDI input        |
 | =cfg=   | =/inputs/osc=             | =port=                                                                                                                                                                            | OSC input         |
 | =cfg=   | =/feedback=               | =routes=                                                                                                                                                                          | FeedbackRouter    |
-| =cfg=   | =/limits=                 | =connections=, =idle_s=, =next_hop_silence_s=, =osc_path_bytes=, =streams=, =rdm_devices=, =stream_counters=                                                                      | each limit, below |
+| =cfg=   | =/limits=                 | =connections=, =idle_s=, =next_hop_silence_s=, =osc_path_bytes=, =streams=, =rdm_devices=, =stream_counters=, =artnet_nodes=, =mdns_services=                                                                      | each limit, below |
 | =cfg=   | =/usb_dmx/devices/{key}=  | =kind=, =universes=, =rdm=, =rdm_timeout_ms=                                                                                                                                      | USB DMX service   |
 | =info=  | =/server=                 | =id=, =name=, =version=, =port=, =api_port=, =generation=, =started=, =last_restart=                                                                                              | =App=             |
 | =info=  | =/config=                 | =pending_restart=, =api_restart=                                                                                                                                                  | =ConfigStore=     |
@@ -127,6 +127,8 @@ The =cfg= tree is one JSON document held by the =ConfigStore=, under its lock; c
 | =streams=            |    1024 | streams (destination and universe) of each of the sACN and Art-Net outputs at once; a held stream lives until its universe is released, and one more is refused with =CONFIG_ERROR=    |
 | =rdm_devices=        |    4096 | RDM devices held from Art-Net gateways, and from RDMnet gateways; anybody on the network can list devices, and a table that would make more is dropped                                 |
 | =stream_counters=    |    4096 | output streams with counters of their own in =/info/metrics=, kept after the stream ends; a client chooses destinations and universes, so further streams count together under =other= |
+| =artnet_nodes=       |    1024 | Art-Net nodes kept from their =ArtPollReply=; anybody on the network can send one, so one more is left out until another falls silent                                                  |
+| =mdns_services=      |      64 | services each mDNS search keeps (peers, RDMnet Brokers); anybody on the network can announce one, so one more is left out until another goes                                           |
 
 * Values from defaults, flags and the store
 Each =cfg= value comes from the first of these layers that sets it:

@@ -402,6 +402,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   artnet_config.stream.ranges = settings_.artnet_ranges;
   artnet_config.max_streams = static_cast<size_t>(settings_.limits.streams);
+  artnet_config.max_nodes = static_cast<size_t>(settings_.limits.artnet_nodes);
   ArtNetAdapter artnet(
       io.get_executor(), clock, std::move(artnet_config), **udp, metrics_,
       {.enabled = settings_.artnet_enabled, .networks = networks_seen});
@@ -467,6 +468,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
          .label = store_->Get("/server/name").value().get<std::string>(),
          .version = std::string(Version())},
         settings_.rdmnet_broker,
+        static_cast<size_t>(settings_.limits.mdns_services),
         {.on_broker =
              [&rdm](const std::optional<rdmnet::BrokerAddress>& broker) {
                if (rdm) rdm->OnRdmnetBroker(broker);
@@ -559,6 +561,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
             .self = server_id_.ToString(),
             .listed = settings_.wsc_peers,
             .find = settings_.wsc_find_peers,
+            .max_found = static_cast<size_t>(settings_.limits.mdns_services),
             .silence = absl::Seconds(settings_.limits.next_hop_silence_s)},
         metrics_);
     router.SetPeers(*peers);

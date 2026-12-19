@@ -45,7 +45,7 @@ std::optional<BrokerHost> ChooseBroker(
 
 BrokerFinder::BrokerFinder(asio::strand<asio::any_io_executor> strand,
                            std::string scope, std::optional<BrokerHost> host,
-                           OnBroker on_broker)
+                           size_t max_services, OnBroker on_broker)
     : strand_(std::move(strand)),
       scope_(std::move(scope)),
       on_broker_(std::move(on_broker)),
@@ -57,7 +57,7 @@ BrokerFinder::BrokerFinder(asio::strand<asio::any_io_executor> strand,
     return;
   }
   browser_ = std::make_unique<MdnsBrowser>(
-      std::vector<std::string>{std::string(kServiceType)},
+      std::vector<std::string>{std::string(kServiceType)}, max_services,
       [this](const std::vector<MdnsService>& services) {
         asio::post(strand_, [this, services] { OnServices(services); });
       });

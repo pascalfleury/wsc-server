@@ -34,7 +34,7 @@ MdnsService Osc(const std::string& name, uint16_t port) {
 }
 
 TEST(MdnsServiceTableTest, ListsAServiceOnSeveralInterfacesOnce) {
-  MdnsServiceTable table;
+  MdnsServiceTable table(16);
   EXPECT_TRUE(table.Add(2, Osc("desk", 8000)));
   EXPECT_FALSE(table.Add(3, Osc("desk", 8000)));
   EXPECT_THAT(table.Services(), ElementsAre(Osc("desk", 8000)));
@@ -46,8 +46,18 @@ TEST(MdnsServiceTableTest, ListsAServiceOnSeveralInterfacesOnce) {
   EXPECT_THAT(table.Services(), IsEmpty());
 }
 
+TEST(MdnsServiceTableTest, LeavesOutServicesPastItsLimit) {
+  MdnsServiceTable table(2);
+  EXPECT_TRUE(table.Add(2, Osc("a", 8000)));
+  EXPECT_TRUE(table.Add(2, Osc("b", 8000)));
+  EXPECT_FALSE(table.Add(2, Osc("c", 8000)));
+  EXPECT_THAT(table.Services(), ElementsAre(Osc("a", 8000), Osc("b", 8000)));
+  EXPECT_TRUE(table.Remove(2, Osc("a", 8000).key));
+  EXPECT_TRUE(table.Add(2, Osc("c", 8000)));
+}
+
 TEST(MdnsServiceTableTest, ReportsOnlyChanges) {
-  MdnsServiceTable table;
+  MdnsServiceTable table(16);
   EXPECT_TRUE(table.Add(2, Osc("desk", 8000)));
   EXPECT_FALSE(table.Add(2, Osc("desk", 8000)));
   EXPECT_TRUE(table.Add(2, Osc("desk", 9000)));
@@ -57,7 +67,7 @@ TEST(MdnsServiceTableTest, ReportsOnlyChanges) {
 }
 
 TEST(MdnsServiceTableTest, KeepsServicesOfOneNameAndTwoTypesApart) {
-  MdnsServiceTable table;
+  MdnsServiceTable table(16);
   MdnsService query = Osc("desk", 8080);
   query.key.type = "_oscjson._tcp";
   table.Add(2, Osc("desk", 8000));
@@ -118,7 +128,7 @@ TEST(MdnsBrowserOnTheOsTest, FollowsAServerFromAnnouncementToGoodbye) {
 
   Found found;
   const MdnsBrowser browser(
-      {std::string(kWscServiceType)},
+      {std::string(kWscServiceType)}, 64,
       [&found](const std::vector<MdnsService>& all) { found.Set(all); });
   EXPECT_TRUE(found.Wait(announcement.name, [](const MdnsService* service) {
     if (service == nullptr) return false;
@@ -155,7 +165,7 @@ TEST(MdnsBrowserOnTheOsTest, ResolvesOncePastTheLimit) {
   auto announcer = std::make_unique<MdnsAnnouncer>(announcement);
 
   Found found;
-  MdnsServiceTable table;
+  MdnsServiceTable table(16);
   asio::io_context io;
   auto work = asio::make_work_guard(io);
   const std::vector<std::string> types = {std::string(kWscServiceType)};

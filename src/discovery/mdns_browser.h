@@ -42,14 +42,20 @@ struct MdnsService {
 // is listed once.
 class MdnsServiceTable {
  public:
+  // Anybody on the network can announce services: one more than
+  // `max_services` is left out until another goes.
+  explicit MdnsServiceTable(size_t max_services) : max_(max_services) {}
+
   // Both return whether Services() changed.
   bool Add(uint32_t interface_index, MdnsService service);
   bool Remove(uint32_t interface_index, const MdnsServiceKey& key);
+  void Clear() { services_.clear(); }
 
   // Ordered by type and name.
   [[nodiscard]] std::vector<MdnsService> Services() const;
 
  private:
+  size_t max_;
   // Per service, what each interface index reports; never empty.
   absl::btree_map<MdnsServiceKey, absl::btree_map<uint32_t, MdnsService>>
       services_;
@@ -93,8 +99,9 @@ class MdnsBrowser {
   // must not delete the browser.
   using OnChange = absl::AnyInvocable<void(const std::vector<MdnsService>&)>;
 
-  // `types`: e.g. "_osc._udp".
-  MdnsBrowser(std::vector<std::string> types, OnChange on_change);
+  // `types`: e.g. "_osc._udp"; at most `max_services` (MdnsServiceTable).
+  MdnsBrowser(std::vector<std::string> types, size_t max_services,
+              OnChange on_change);
   ~MdnsBrowser();
   MdnsBrowser(const MdnsBrowser&) = delete;
   MdnsBrowser& operator=(const MdnsBrowser&) = delete;

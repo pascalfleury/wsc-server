@@ -21,6 +21,7 @@
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "src/artnet/artnet.h"
+#include "src/common/host_port.h"
 
 namespace wsc_server {
 
@@ -92,9 +93,18 @@ void ArtNetStreams::UpdateActive() {
 }
 
 void ArtNetStreams::OnPollReply(const artnet::Node& node, absl::Time now) {
+  const NodeKey key{.ip = node.ip, .bind_index = node.bind_index};
+  if (!nodes_.contains(key) && nodes_.size() >= config_.max_nodes) {
+    ForgetSilentNodes(now);
+  }
+  if (!nodes_.contains(key) && nodes_.size() >= config_.max_nodes) {
+    LOG_EVERY_N_SEC(WARNING, 60)
+        << "Art-Net: " << config_.max_nodes << " nodes heard already; "
+        << Dotted(node.ip) << " is left out (/limits/artnet_nodes)";
+    return;
+  }
   nodes_.insert_or_assign(
-      NodeKey{.ip = node.ip, .bind_index = node.bind_index},
-      NodeState{.port_addresses = node.port_addresses, .last_seen = now});
+      key, NodeState{.port_addresses = node.port_addresses, .last_seen = now});
 }
 
 std::vector<ArtNetStreams::SeenNode> ArtNetStreams::Nodes(
@@ -114,10 +124,14 @@ std::vector<ArtNetStreams::SeenNode> ArtNetStreams::Nodes(
   return nodes;
 }
 
-absl::Time ArtNetStreams::Tick(absl::Time now) {
+void ArtNetStreams::ForgetSilentNodes(absl::Time now) {
   absl::erase_if(nodes_, [&](const auto& entry) {
     return now - entry.second.last_seen > kNodeTimeout;
   });
+}
+
+absl::Time ArtNetStreams::Tick(absl::Time now) {
+  ForgetSilentNodes(now);
   absl::Time next = absl::InfiniteFuture();
   bool sent = false;
   for (auto& [key, stream] : streams_) {

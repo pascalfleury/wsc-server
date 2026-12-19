@@ -175,6 +175,22 @@ TEST_F(ArtNetStreamsTest, StrictForgetsNodesThatStopAnswering) {
   EXPECT_EQ(sender_.sent.size(), 1u);  // the keepalive found no subscriber
 }
 
+TEST_F(ArtNetStreamsTest, LeavesOutNodesOverTheLimit) {
+  ArtNetConfig config = Config();
+  config.max_nodes = 2;
+  ArtNetStreams capped(config, sender_, metrics_);
+  for (const uint8_t host : {uint8_t{1}, uint8_t{2}, uint8_t{3}}) {
+    capped.OnPollReply({.ip = {10, 0, 0, host}, .port_addresses = {1}}, kStart);
+  }
+  EXPECT_EQ(capped.Nodes(kStart).size(), 2u);
+  // Once the others fall silent, a new one is kept.
+  const absl::Time later = kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1);
+  capped.OnPollReply({.ip = {10, 0, 0, 3}, .port_addresses = {1}}, later);
+  const std::vector<ArtNetStreams::SeenNode> nodes = capped.Nodes(later);
+  ASSERT_EQ(nodes.size(), 1u);
+  EXPECT_EQ(nodes[0].node.ip, (std::array<uint8_t, 4>{10, 0, 0, 3}));
+}
+
 TEST_F(ArtNetStreamsTest, ListsTheNodesStillAnswering) {
   streams_.OnPollReply(
       {.ip = {10, 0, 0, 2}, .bind_index = 1, .port_addresses = {3}}, kStart);

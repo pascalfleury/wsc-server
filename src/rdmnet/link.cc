@@ -19,7 +19,8 @@ Link::Link(const asio::any_io_executor& executor, LinkEvents events)
 
 absl::StatusOr<std::unique_ptr<Link>> Link::Create(
     const asio::any_io_executor& executor, Controller::Config config,
-    std::optional<BrokerHost> broker, LinkEvents events) {
+    std::optional<BrokerHost> broker, size_t max_services,
+    LinkEvents events) {
   std::unique_ptr<Link> link =
       absl::WrapUnique(new Link(executor, std::move(events)));
   Link* self = link.get();
@@ -71,7 +72,7 @@ absl::StatusOr<std::unique_ptr<Link>> Link::Create(
   if (!controller.ok()) return controller.status();
   link->controller_ = *std::move(controller);
   link->finder_ = std::make_unique<BrokerFinder>(
-      link->strand_, std::move(scope), std::move(broker),
+      link->strand_, std::move(scope), std::move(broker), max_services,
       [self](const BrokerAddress& address) { self->OnBroker(address); });
   return link;
 }

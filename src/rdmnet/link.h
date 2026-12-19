@@ -42,10 +42,12 @@ struct LinkEvents {
 // after the io_context has stopped.
 class Link final : public CommandSender {
  public:
-  // Connects to `broker`, or to the one it finds when there is none.
+  // Connects to `broker`, or to the one it finds when there is none
+  // (BrokerFinder, with `max_services`).
   static absl::StatusOr<std::unique_ptr<Link>> Create(
       const asio::any_io_executor& executor, Controller::Config config,
-      std::optional<BrokerHost> broker, LinkEvents events);
+      std::optional<BrokerHost> broker, size_t max_services,
+      LinkEvents events);
 
   void Send(uint32_t id, Command command) override;
 

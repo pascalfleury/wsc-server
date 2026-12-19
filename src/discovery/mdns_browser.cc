@@ -21,6 +21,13 @@ constexpr std::chrono::seconds kRetryInterval{10};
 }  // namespace
 
 bool MdnsServiceTable::Add(uint32_t interface_index, MdnsService service) {
+  if (!services_.contains(service.key) && services_.size() >= max_) {
+    LOG_EVERY_N_SEC(WARNING, 60)
+        << "mDNS: " << max_ << " services held already; "
+        << service.key.name << " (" << service.key.type
+        << ") is left out (/limits/mdns_services)";
+    return false;
+  }
   auto& interfaces = services_[service.key];
   const bool is_new = interfaces.empty();
   const MdnsService before =
@@ -51,9 +58,11 @@ std::vector<MdnsService> MdnsServiceTable::Services() const {
   return services;
 }
 
-MdnsBrowser::MdnsBrowser(std::vector<std::string> types, OnChange on_change)
+MdnsBrowser::MdnsBrowser(std::vector<std::string> types, size_t max_services,
+                         OnChange on_change)
     : types_(std::move(types)),
       on_change_(std::move(on_change)),
+      table_(max_services),
       work_(asio::make_work_guard(io_)),
       retry_(io_) {
   asio::post(io_, [this] { Start(); });
@@ -101,7 +110,7 @@ void MdnsBrowser::Fail(const absl::Status& status) {
   failing_ = true;
   browse_.reset();
   if (!table_.Services().empty()) {
-    table_ = {};
+    table_.Clear();
     on_change_({});
   }
   // Also cancels the wait of an earlier failure of the same browse.

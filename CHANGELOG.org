@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Limits: =/limits/artnet_nodes= and =/limits/mdns_services= cap the Art-Net nodes and the mDNS services (peers, RDMnet Brokers) that the server keeps from the network.
 - Settings: peers, the next hop and the RDMnet Broker are checked as =a.b.c.d:port=, =[IPv6]:port= or =name:port= when saved; an IPv6 Broker is refused, since RDMnet connects over IPv4.
 - Settings: every value has a limit, also when set through the API; for example, more than 64 peers in =/outputs/wsc/peers= are refused.
 - Developer docs: the design patterns the server follows, in docs/patterns/.

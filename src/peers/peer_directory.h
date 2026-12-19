@@ -37,6 +37,7 @@ class PeerDirectory final : public Peers {
     std::string self;                 // this server's ID
     std::vector<std::string> listed;  // the JSON APIs of peers, "host:port"
     bool find = true;                 // also those that mDNS announces
+    size_t max_found = 64;            // of those (MdnsServiceTable)
     absl::Duration silence = absl::Seconds(5);  // WscLink::Options
   };
 

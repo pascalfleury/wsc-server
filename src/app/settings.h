@@ -35,6 +35,8 @@ struct Limits {
   int streams = 1024;          // per sACN and Art-Net output
   int rdm_devices = 4096;      // from Art-Net, and from RDMnet
   int stream_counters = 4096;  // streams with counters of their own
+  int artnet_nodes = 1024;     // that answer ArtPoll
+  int mdns_services = 64;      // per mDNS search: peers, RDMnet Brokers
 };
 
 struct Settings {
