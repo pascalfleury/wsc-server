@@ -140,12 +140,12 @@ Each step ends green before the next one starts.
 - [X] Peers by target name (D-46): servers show what they reach on =/info/placement= and read it from each other every second, found by mDNS or listed in the cfg; a server that cannot reach a target sends the packet to the one peer per name (network targets) or to each server with a dongle on the universe; here first, one hop between peers, one reply per packet; a test with real processes
 - [ ] RDM devices and MIDI ports of peers (D-46 Not done): needs a way for a packet to name a port on another server
 
-* TODO Phase 12 — Remaining protocols (F-51)
-- [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)
-- [ ] With the second transactional adapter: extract the transaction policy from the RDM module; with the second connection-based adapter: shared connection handling
-- [ ] Exclusive arbitration and safety rule (F-29) exercised by a machine protocol (Modbus first?)
-
-* TODO Phase 13 — Hardening
+* TODO Phase 12 — Hardening
 - [ ] Load test: many universes at 44 Hz (N-03)
 - [ ] API authentication (F-72)
 - [ ] Packaging per OS (D-41): deb and rpm, a macOS =.pkg=, MSI, built with CPack from the =WSC_*= metadata (=assets/=)
+
+* TODO Phase 13 — Remaining protocols (F-51)
+- [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)
+- [ ] With the second transactional adapter: extract the transaction policy from the RDM module; with the second connection-based adapter: shared connection handling
+- [ ] Exclusive arbitration and safety rule (F-29) exercised by a machine protocol (Modbus first?)
