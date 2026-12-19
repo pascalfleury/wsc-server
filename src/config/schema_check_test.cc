@@ -113,6 +113,38 @@ TEST(SchemaCheckTest, AdditionalPropertiesCanBeASchema) {
                           "/d/EN2 additionalProperties", "/d/EN3 type"));
 }
 
+TEST(SchemaCheckTest, CapsTheSizeOfArraysAndCollections) {
+  const Json schema = {
+      {"type", "object"},
+      {"properties",
+       {{"list", {{"type", "array"}, {"maxItems", 2}}},
+        {"map", {{"type", "object"}, {"maxProperties", 1}}}}}};
+  EXPECT_THAT(CheckSchema(schema, {{"list", {1, 2}}, {"map", {{"a", 1}}}}, ""),
+              IsEmpty());
+  const std::vector<ValueError> errors = CheckSchema(
+      schema, {{"list", {1, 2, 3}}, {"map", {{"a", 1}, {"b", 2}}}}, "");
+  EXPECT_THAT(Codes(errors), ElementsAre("/list maxItems", "/map maxProperties"));
+  EXPECT_EQ(errors[0].params, Json({{"value", 3}, {"limit", 2}}));
+}
+
+TEST(SchemaCheckTest, FaultsAreUnboundedValuesAndUnknownKeywords) {
+  EXPECT_THAT(SchemaFaults(kSchema, "/x"),
+              ElementsAre("/x/routes: an array without maxItems",
+                          "/x/routes/items: a number without minimum and "
+                          "maximum, or enum"));
+  EXPECT_THAT(
+      SchemaFaults(Json::parse(R"({
+        "type": "object", "maxProperties": 4, "x-restart": true,
+        "additionalProperties": {"type": ["string", "null"], "format": "ip"}
+      })"),
+                   "/y"),
+      ElementsAre("/y/*: \"format\" is not checked",
+                  "/y/*: a string without maxLength or enum"));
+  EXPECT_THAT(SchemaFaults({{"type", "object"}}, ""),
+              ElementsAre("/: an object open to any key"));
+  EXPECT_THAT(SchemaFaults({{"enum", {1, "a"}}}, ""), IsEmpty());
+}
+
 TEST(SchemaCheckTest, SubSchemaFindsACollectionsMembers) {
   const std::vector<std::string> member = {"EN1", "universes"};
   const Json* schema = SubSchema(kCollection, member);

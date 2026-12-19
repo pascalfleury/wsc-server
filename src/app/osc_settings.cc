@@ -132,6 +132,7 @@ Json OscMapSchema() {
   type["enum"] = std::move(types);
   return {
       {"type", "array"},
+      {"maxItems", 1024},
       {"description",
        "Which OSC message a WSC cue or parameter becomes. The first entry that "
        "matches is used; without one, the OSC address is the WSC address with "
@@ -164,6 +165,10 @@ Json OscMapSchema() {
           {"on_loss", OnLossSchema()},
           {"safe_value",
            {{"type", {"number", "boolean", "string"}},
+            // The integers JSON numbers hold exactly.
+            {"minimum", -9007199254740991},
+            {"maximum", 9007199254740991},
+            {"maxLength", 256},
             {"description", "Sent when the source is lost."}}}}}}}};
 }
 

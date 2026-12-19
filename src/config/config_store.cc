@@ -19,6 +19,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "src/common/config_error.h"
 #include "src/config/json_pointer.h"
 #include "src/config/merge_patch.h"
@@ -129,6 +130,12 @@ absl::Status ConfigStore::Register(ConfigNode config, Json flags) {
       return absl::InvalidArgumentError(absl::StrCat(
           "config node ", config.path, " overlaps ", other.config.path));
     }
+  }
+  if (const std::vector<std::string> faults =
+          SchemaFaults(config.schema, config.path);
+      !faults.empty()) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "config node ", config.path, ": ", absl::StrJoin(faults, "; ")));
   }
   if (flags.is_null()) flags = Json::object();
   Node node{.config = std::move(config), .path = *path, .flags = flags};

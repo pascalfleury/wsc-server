@@ -109,8 +109,10 @@ Json RangesSchema(Universes universes) {
          {"no_loss_action", {"first", "last"}},
          {"bad_safe_value", {"expected"}},
          {"release_with_exclusive", Json::array()}}},
+       {"maxProperties", 4096},
        {"additionalProperties",
         {{"type", "array"},
+         {"maxItems", 512},  // a range per channel at most
          {"items",
           {{"type", "object"},
            {"additionalProperties", false},
@@ -124,6 +126,7 @@ Json RangesSchema(Universes universes) {
               {{"type", "string"}, {"enum", {"hold", "safe_value"}}}},
              {"safe_value",
               {{"type", "array"},
+               {"maxItems", 512},
                {"items",
                 {{"type", "integer"},
                  {"minimum", 0},
@@ -323,6 +326,7 @@ Json UsbDmxDevicesSchema() {
        "but never written to."},
       {"x-restart", true},
       {"x-error-codes", {{"bad_device", {"key"}}}},
+      {"maxProperties", 64},
       {"additionalProperties",
        Object(
            {{"kind",
@@ -331,6 +335,7 @@ Json UsbDmxDevicesSchema() {
               {"description", "The widget's kind; auto: the detected one."}}},
             {"universes",
              {{"type", "array"},
+              {"maxItems", 32},  // more outputs than any widget has
               {"items",
                {{"type", "integer"}, {"minimum", 0}, {"maximum", 65535}}},
               {"description", "Output n plays universes[n]."}}},
@@ -487,7 +492,8 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
              Json schema = Object(
                  {{"routes",
                    Restart({{"type", "array"},
-                            {"items", {{"type", "string"}}},
+                            {"maxItems", 1024},
+                            {"items", {{"type", "string"}, {"maxLength", 64}}},
                             {"description",
                              "<in>:<output>/<out> sends input universe <in> on "
                              "as universe <out> of an output: sacn (the "
@@ -497,6 +503,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                              "@a.b.c.d[:port] at the end."}})},
                   {"interface",
                    Restart({{"type", "string"},
+                            {"maxLength", 15},
                             {"description",
                              "IPv4 address of the interface that joins the "
                              "multicast groups; empty: chosen by the OS."}})}});
@@ -559,6 +566,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                    "their parameters."}})},
             {"exclude",
              Restart({{"type", "array"},
+                      {"maxItems", kPortAddresses.last + 1},
                       {"items",
                        {{"type", "integer"},
                         {"minimum", kPortAddresses.first},
@@ -574,6 +582,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                        "The scope whose RDMnet Broker the server uses."}})},
             {"rdmnet_broker",
              Restart({{"type", "string"},
+                      {"maxLength", 270},
                       {"description",
                        "The RDMnet Broker as <host>:<port>; empty: the one "
                        "that the network announces for the scope."}})}}),

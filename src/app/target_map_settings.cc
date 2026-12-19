@@ -35,7 +35,7 @@ void EntryErrors::IfPresent(const Json& entry,
 }
 
 Json StringSchema(std::string_view description) {
-  return {{"type", "string"}, {"description", description}};
+  return {{"type", "string"}, {"maxLength", 256}, {"description", description}};
 }
 
 Json ActionSchema() {

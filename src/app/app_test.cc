@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
 #include "absl/status/status.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
@@ -226,6 +227,18 @@ TEST_F(AppTest, PeersAreNamesOrAddressesWithAPort) {
               testing::IsEmpty());
   EXPECT_THAT(peers({"fe80::1:4516"}), testing::ElementsAre("pattern"));
   EXPECT_THAT(peers({"desk.local"}), testing::ElementsAre("pattern"));
+}
+
+TEST_F(AppTest, ListsInTheSettingsAreCapped) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::Json peers = config::Json::array();
+  for (int i = 0; i < 64; ++i) peers.push_back(absl::StrCat("10.0.0.", i, ":4516"));
+  config::ConfigStore& store = (*app)->store();
+  EXPECT_TRUE(store.Patch("/outputs/wsc/peers", peers).ok());
+  peers.push_back("10.0.1.1:4516");
+  EXPECT_THAT(Codes(store.Patch("/outputs/wsc/peers", peers).status()),
+              testing::ElementsAre("maxItems"));
 }
 
 TEST_F(AppTest, MidiSettingsAreCheckedWhenSaved) {

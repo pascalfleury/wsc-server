@@ -6,7 +6,8 @@ wsc_target_defaults(wsc_config)
 target_link_libraries(wsc_config PUBLIC wsc_common
   nlohmann_json::nlohmann_json absl::status absl::statusor
   absl::synchronization
-  PRIVATE wsc_core absl::cord absl::log absl::strings)
+  PRIVATE wsc_core absl::algorithm_container absl::cord absl::log
+  absl::strings)
 
 wsc_add_test(config_store_test wsc_config)
 wsc_add_test(json_pointer_test wsc_config)

@@ -15,11 +15,21 @@ namespace wsc_server::config {
 
 // Checks `value` against `schema` with the JSON Schema keywords the config
 // nodes use: type, enum, minimum, maximum, minLength, maxLength, pattern,
-// properties, required, additionalProperties (false only) and items. Other
-// keywords (description, x-restart, ...) are ignored. Returns one ValueError
+// properties, required, additionalProperties (false, or the schema of a
+// collection's members), items, maxItems and maxProperties. description,
+// default and the x- keywords are for people and clients. Returns one ValueError
 // per broken rule, its code the keyword; `path` is the value's JSON Pointer.
 std::vector<ValueError> CheckSchema(const Json& schema, const Json& value,
                                     std::string_view path);
+
+// Why `schema` cannot be a cfg node's: each keyword CheckSchema does not
+// know, and each value it leaves without a bound: a string without
+// maxLength, a number without minimum and maximum, an array without
+// maxItems or items, an object open to any key, a collection without
+// maxProperties; enum bounds any value. One line per fault, from the
+// value's JSON Pointer under `path`.
+std::vector<std::string> SchemaFaults(const Json& schema,
+                                      std::string_view path);
 
 // The schema of a tree made of nodes, each with its schema at its path: a
 // closed object at the root and on the way to each node.

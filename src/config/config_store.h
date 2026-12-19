@@ -61,7 +61,8 @@ class ConfigStore {
 
   // Adds a node, with `flags` the values the command line set in its
   // subtree (an object with only those keys). Fails when the path overlaps
-  // another node's or the defaults and flags break the schema. A stored
+  // another node's, the schema has faults (SchemaFaults), or the defaults
+  // and flags break the schema. A stored
   // subtree that breaks the schema is dropped, with a warning.
   absl::Status Register(ConfigNode node, Json flags = Json::object())
       ABSL_LOCKS_EXCLUDED(mutex_);

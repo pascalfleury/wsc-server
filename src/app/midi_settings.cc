@@ -57,6 +57,7 @@ Json IntegerSchema(int minimum, int maximum, std::string_view description) {
 
 Json IndexOr(Json integer) {
   integer["type"] = {"integer", "string"};
+  integer["maxLength"] = 32;  // "{index}" and an offset
   return integer;
 }
 
@@ -206,7 +207,9 @@ Json MidiPortsSchema(std::string_view description) {
                         " /info/midi lists the names. Where devices have the "
                         "same name, use the port's id: name@location.")},
           {"x-error-codes", {{"bad_port_number", Json::array()}}},
-          {"additionalProperties", {{"type", "string"}, {"minLength", 1}}}};
+          {"maxProperties", 256},  // port numbers 0-255
+          {"additionalProperties",
+           {{"type", "string"}, {"minLength", 1}, {"maxLength", 256}}}};
 }
 
 Json MidiMapSchema() {
@@ -218,6 +221,7 @@ Json MidiMapSchema() {
   for (const auto& [name, known] : kFormats) format["enum"].push_back(name);
   return {
       {"type", "array"},
+      {"maxItems", 1024},
       {"description",
        "Which MIDI message a WSC cue or parameter becomes. The first entry "
        "that matches is used. Cues for protocol MSC use the msc entries; "

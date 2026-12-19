@@ -22,6 +22,7 @@ using config::ValueError;
 Json FeedbackRoutesSchema() {
   return {
       {"type", "array"},
+      {"maxItems", 1024},
       {"description",
        "Which consoles get which feedback. The first entry that matches a "
        "message is used; a message without one goes to every console."},
@@ -41,7 +42,8 @@ Json FeedbackRoutesSchema() {
                         "INDEX stands for any number.")},
           {"sessions",
            {{"type", "array"},
-            {"items", {{"type", "string"}}},
+            {"maxItems", 256},
+            {"items", {{"type", "string"}, {"maxLength", 45}}},
             {"description",
              "The IP addresses of the consoles that get it; empty: none "
              "does."}}}}}}}};

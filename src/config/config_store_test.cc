@@ -17,6 +17,7 @@ namespace wsc_server::config {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using Layer = ConfigStore::Layer;
 
@@ -259,11 +260,31 @@ TEST_F(ConfigStoreTest, RegisterRejectsOverlapsAndBadFlags) {
             "validation_failed");
 }
 
+TEST_F(ConfigStoreTest, RegisterRejectsASchemaWithAnUnboundedValue) {
+  const absl::Status status =
+      OpenStore()->Register({.path = "/outputs/wsc",
+                             .schema = Json::parse(R"({
+                               "type": "object", "additionalProperties": false,
+                               "properties": {"peers": {"type": "array",
+                                 "items": {"type": "string", "maxLength": 9}}}
+                             })"),
+                             .defaults = Json::object(),
+                             .check = nullptr,
+                             .apply = nullptr});
+  EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_THAT(status.message(),
+              HasSubstr("/outputs/wsc/peers: an array without maxItems"));
+}
+
 TEST_F(ConfigStoreTest, NodeChecksRunAfterTheSchema) {
   const auto store = OpenStore();
   ASSERT_TRUE(store
                   ->Register({.path = "/inputs/sacn",
-                              .schema = {{"type", "object"}},
+                              .schema = Json::parse(R"({
+                                "type": "object", "maxProperties": 2,
+                                "additionalProperties":
+                                  {"type": "integer", "minimum": 1,
+                                   "maximum": 9}})"),
                               .defaults = {{"from", 1}, {"to", 2}},
                               .check =
                                   [](const Json& s) {
@@ -290,7 +311,11 @@ TEST_F(ConfigStoreTest, ARestartOnlyCollectionIsOneValue) {
   ASSERT_TRUE(
       store
           ->Register({.path = "/usb_dmx/devices",
-                      .schema = {{"type", "object"}, {"x-restart", true}},
+                      .schema = Json::parse(R"({
+                        "type": "object", "x-restart": true,
+                        "maxProperties": 4,
+                        "additionalProperties": {"enum": [{"universes": [3]}]}
+                      })"),
                       .defaults = Json::object(),
                       .check = nullptr,
                       .apply = nullptr})

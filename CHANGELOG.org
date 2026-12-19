@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Settings: every value has a limit, also when set through the API; for example, more than 64 peers in =/outputs/wsc/peers= are refused.
 - Developer docs: the design patterns the server follows, in docs/patterns/.
 - Developer checks: the DMX512 output shares the code of the network outputs.
 - Peers: the mDNS search for peers no longer handles its answers on several threads at once.
