@@ -1,0 +1,354 @@
+#+TITLE: WSC-server — Code Structure
+#+STARTUP: overview
+
+This file is a map of the code base for an engineer who is new to it. It shows the layers, the packages in each layer, the main types and how a packet moves through them. The diagrams are PlantUML: Emacs renders them with =C-c C-c= on a block when =org-plantuml-jar-path= is set, and =plantuml docs/STRUCTURE.org= renders them all.
+
+For what the server does, read [[file:FUNCTIONAL.org][FUNCTIONAL.org]]. For the forward path in detail, read [[file:ARCHITECTURE.org][ARCHITECTURE.org]] and [[file:DATAPATH.org][DATAPATH.org]]. For the reasons behind each choice, read [[file:DECISIONS.org][DECISIONS.org]].
+
+* The layers
+The code has four layers on a foundation. Each layer uses only the layers below it.
+
+| Layer       | Its job                                                                                                      | Packages (CMake targets)                                                                                                                  |
+|-------------+--------------------------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------|
+| Integration | Runs the server on one operating system and lets people configure it                                         | =wsc-server= (=src/main.cc=), the service code in =wsc_platform=, =packaging/=; a web app to configure the server is not built yet          |
+| Control     | Builds the engine from the configuration and rebuilds it on a restart; stores the configuration; serves the JSON API; finds the other servers and routes between them | =wsc_app= (=src/core/=: =App=, settings, info), =wsc_config=, =wsc_api=, =wsc_peers=                                                        |
+| Engine      | Does what the WSC specification asks of a server: sessions, routing, merging, rate shaping, conversion to the other protocols, feedback | =wsc_sessions=, =wsc_session_api= (=libwsc_server/=), =wsc_routing=, =wsc_shaping=, =wsc_outputs=, =wsc_translators=, =wsc_feedback=, =wsc_memory=, =wsc_midi_ports= |
+| Protocols   | Reads and writes each protocol: bytes to values and back, and the protocol's own state machine where it has one | =wsc_codec= (=libwsc/=, WSC), =wsc_artnet=, =wsc_e131= (sACN), =wsc_osc=, =wsc_midi=, =wsc_rdm=, =wsc_rdmnet=, =wsc_usb_dmx= and its =api=, =hal=, =codec=, =backend= |
+| Foundation  | Small services that every layer may use                                                                     | =wsc_core= (=Uuid=, identity, =AtomicFile=), =wsc_asio=, =wsc_metrics=, =wsc_platform= (interfaces, paths, =DeadlineTimer=), =wsc_discovery= (mDNS) |
+
+#+begin_src plantuml :file diagrams/layers.svg
+@startuml layers
+skinparam packageStyle rectangle
+skinparam componentStyle rectangle
+top to bottom direction
+
+package "Integration" as integration {
+  component "wsc-server\nsrc/main.cc" as main
+  component "service, foreground\nsrc/platform/service*" as service
+  component "packaging/\ndeb, pkg, MSI" as packaging
+  component "web app\n(not built yet)" as web
+}
+
+package "Control" as control {
+  component "wsc_app\nApp, Settings, info nodes" as app
+  component "wsc_config\nConfigStore, LiveTree" as config
+  component "wsc_api\nApiServer" as api
+  component "wsc_peers\nPeerDirectory, Reach" as peers
+}
+
+package "Engine" as engine {
+  component "wsc_sessions\nWsServer, Session, WsClient" as sessions
+  component "wsc_session_api\nhooks: Clock, Frame,\nPacketHandler, ReplySink" as hooks
+  component "wsc_routing\nRouter, OutputAdapter, Peers" as routing
+  component "wsc_shaping\nmerge, slots, loss" as shaping
+  component "wsc_outputs\nadapters, WscLink" as outputs
+  component "wsc_translators\nsACN, MIDI, OSC in" as translators
+  component "wsc_feedback\nFeedbackRouter" as feedback
+  component "wsc_memory\nFramePool" as memory
+  component "wsc_midi_ports" as midi_ports
+}
+
+package "Protocols" as protocols {
+  component "wsc_codec\nlibwsc/ (WSC)" as codec
+  component "wsc_artnet" as artnet
+  component "wsc_e131\nsACN" as e131
+  component "wsc_osc" as osc
+  component "wsc_midi\nMIDI, MSC, MTC" as midi
+  component "wsc_rdm\nE1.20" as rdm
+  component "wsc_rdmnet\nE1.33" as rdmnet
+  component "wsc_usb_dmx\napi, hal, codec, backend" as usb_dmx
+}
+
+package "Foundation" as foundation {
+  component "wsc_core\nUuid, identity" as core
+  component "wsc_asio" as asio
+  component "wsc_metrics" as metrics
+  component "wsc_platform\ninterfaces, paths,\nDeadlineTimer" as platform
+  component "wsc_discovery\nmDNS" as discovery
+}
+
+integration -down-> control
+control -down-> engine
+engine -down-> protocols
+protocols -down-> foundation
+web ..> api : HTTP, JSON
+@enduml
+#+end_src
+
+** The rules between packages
+- No cycles. A package never depends on a package that depends on it, directly or through others. This covers both the CMake links and the headers a package includes (D-32). =tools/check_deps.py= checks it in CI.
+- Downward only. A package depends only on packages of its own layer or of the layers below. When a lower layer has to call into a higher one, the lower layer owns the interface and the higher layer implements it:
+  - The engine reports results through =ReplySink= (=libwsc_server/packet_handler.h=), which the sessions implement.
+  - The router passes packets to other servers through =Peers= (=src/routing/peers.h=), which =PeerDirectory= in the control layer implements.
+  - The sessions hand packets to =PacketHandler=, which =RoutedSession= implements.
+- Only =wsc_app= knows every package. It is the one place that creates the engine's objects and connects them.
+- Operating-system code lives only in =src/platform/=, the backends of =src/discovery/= and =src/usb_dmx/backend/<os>/= (D-33).
+
+* Protocols
+Each protocol has a package of its own, with no knowledge of WSC routing. A package parses and encodes its messages. Where the protocol has its own state machine, the package holds it: RDM discovery in =wsc_rdm=, the RDMnet Broker connection in =wsc_rdmnet=, and the device table and port drivers in =wsc_usb_dmx=.
+
+| Package       | Directory        | Main types                                                                 | Design doc                     |
+|---------------+------------------+----------------------------------------------------------------------------+--------------------------------|
+| =wsc_codec=     | =libwsc/=          | =wsc::Packet=, =Decode()=, =Encode()=, =Validate()=, =wsc::Error=              | [[file:CODEC.org][CODEC.org]]                      |
+| =wsc_artnet=    | =src/artnet/=      | ArtDmx, ArtSync, ArtPoll(Reply), ArtTod*, ArtRdm                            | [[file:ADAPTERS.org][ADAPTERS.org]]                   |
+| =wsc_e131=      | =src/e131/=        | E1.31 data, sync and discovery packets                                     | [[file:ADAPTERS.org][ADAPTERS.org]]                   |
+| =wsc_osc=       | =src/osc/=         | OSC 1.0 messages and bundles                                               | [[file:ADAPTERS.org][ADAPTERS.org]]                   |
+| =wsc_midi=      | =src/midi/=        | MIDI events, MSC, MTC; the =MidiSender= interface                           | [[file:ADAPTERS.org][ADAPTERS.org]]                   |
+| =wsc_rdm=       | =src/rdm/=         | RDM messages (ETC's library), =Uid=, =Discovery=                             | [[file:ADAPTERS.org][ADAPTERS.org]], [[file:USB_DMX.org][USB_DMX.org]]      |
+| =wsc_rdmnet=    | =src/rdmnet/=      | the RDMnet controller and its Broker link                                  | [[file:ADAPTERS.org][ADAPTERS.org]]                   |
+| =wsc_usb_dmx=   | =src/usb_dmx/=     | =UsbDmxService=, =DmxPortDirectory=, widgets, the device table              | [[file:USB_DMX.org][USB_DMX.org]]                    |
+
+* Engine
+The engine is what the WSC specification calls the server. It takes WSC packets from sessions and from the input translators, routes each by its Transport Descriptor, merges the sources of each output stream, shapes the rate, and writes the other protocols. Feedback from devices goes the other way, to the sessions that asked for it.
+
+The engine takes its settings as plain structs in its constructors. It reads no configuration file and no JSON. These are the knobs that the control layer sets:
+
+| Knob                                   | Where the engine takes it                          | cfg key                                   |
+|----------------------------------------+----------------------------------------------------+-------------------------------------------|
+| connections at once, idle time         | =WsServer::Options=                                  | =/limits/connections=, =/limits/idle_s=       |
+| streams per output, RDM devices held   | =SacnStreams=, =ArtNetStreams=, =RdmAdapter= config      | =/limits/streams=, =/limits/rdm_devices=      |
+| longest OSC path                       | =OscInput::Create()=                                 | =/limits/osc_path_bytes=                    |
+| merge (HTP, LTP, exclusive), loss action, channel ranges | =UniverseStreamConfig=              | =/outputs/{sacn,artnet,dmx512}/=            |
+| maximum and minimum rate               | =RateLimits= in each stream's config                 | none: 44 Hz and a 1 s keepalive for DMX, 100 Hz for OSC and MIDI |
+| output on or off                       | the adapter's =Placing=, =RdmConfig::enabled=         | =/outputs/{artnet,rdm}/enabled=             |
+| next hop and peers                     | =Router::SetNextHop()=, =Router::SetPeers()=           | =/outputs/wsc/=                             |
+
+** Main types of the engine
+#+begin_src plantuml :file diagrams/engine.svg
+@startuml engine
+hide empty members
+skinparam classAttributeIconSize 0
+
+interface PacketHandler {
+  +OnPacket(ReceivedPacket) : Status
+}
+interface ReplySink {
+  +OnResult(Header, Status)
+  +OnAnswer(Header, QueryAnswer)
+}
+interface OutputAdapter {
+  +protocols() : span<Protocol>
+  +ifaces() : span<Iface>
+  +Place(Packet) : Placement
+  +TakesQueries() : bool
+  +Submit(Message)
+  +RemoveSource(SourceId)
+}
+interface Peers {
+  +Choose(Packet, here) : Chosen
+  +RemoveSource(SourceId)
+}
+enum Placement {
+  kHere
+  kOff
+  kBetterElsewhere
+}
+
+class WsServer
+class SessionHost
+class Session
+class RoutedSession
+class Router {
+  -adapters_ : map<protocol and iface, OutputAdapter*>
+  -next_hop_ : OutputAdapter*
+  -peers_ : Peers*
+  +Register(OutputAdapter&) : Status
+  +SetNextHop(OutputAdapter&)
+  +SetPeers(Peers&)
+  +Route(Message) : Status
+}
+class FanIn
+class Message {
+  frame : shared_ptr<const Frame>
+  packet : wsc::Packet
+  reply : weak_ptr<ReplySink>
+  source : SourceId
+  via : servers passed through
+  from_peer : bool
+}
+class "StreamsAdapter<Streams>" as StreamsAdapter
+class SacnStreams
+class ArtNetStreams
+class OscStreams
+class MidiStreams
+class Dmx512Adapter
+class RdmAdapter
+class WscLink
+class UniverseStream
+class UniverseMerge
+class "StreamSlot<T>" as StreamSlot
+class SacnInput
+class FeedbackRouter
+class FramePool
+
+WsServer *-- "many" SessionHost
+SessionHost *-- Session
+SessionHost ..|> ReplySink
+Session --> PacketHandler
+RoutedSession ..|> PacketHandler
+RoutedSession --> Router : Route()
+SacnInput --> Router : Route()
+Router --> "many" OutputAdapter
+Router --> "0..1" Peers
+Router ..> FanIn : one reply\nfor several
+FanIn ..|> ReplySink
+Router ..> Message
+StreamsAdapter ..|> OutputAdapter
+Dmx512Adapter ..|> OutputAdapter
+RdmAdapter ..|> OutputAdapter
+WscLink ..|> OutputAdapter
+StreamsAdapter *-- SacnStreams
+StreamsAdapter *-- ArtNetStreams
+StreamsAdapter *-- OscStreams
+StreamsAdapter *-- MidiStreams
+SacnStreams *-- "many" UniverseStream
+ArtNetStreams *-- "many" UniverseStream
+UniverseStream *-- UniverseMerge
+UniverseStream *-- StreamSlot
+WsServer --> FramePool : AcquireCopy()
+interface FeedbackSink
+SessionHost ..|> FeedbackSink
+FeedbackRouter --> "many" FeedbackSink : feedback
+@enduml
+#+end_src
+
+- =OutputAdapter= is the one interface between the router and every output. An adapter posts each message to its own strand and reports the result once, through the message's =ReplySink=.
+- =Place()= says whether the packet is best output here (=kHere=), whether the output is off (=kOff=), or whether another server is better placed (=kBetterElsewhere=). The router uses it to choose between this server, its peers and its next hop (D-46).
+- =StreamsAdapter<Streams>= gives the sACN, Art-Net, OSC and MIDI outputs their strand and timer; =SacnAdapter=, =ArtNetAdapter=, =OscAdapter= and =MidiAdapter= are its instances. =SacnStreams= and =ArtNetStreams= hold the protocol logic of the universe outputs, and each stream is a =UniverseStream=: the merge of its sources, then a latest-value slot that sends at most 44 times a second.
+- =WscLink= is the output that sends WSC to another server. It serves the next hop, and one =WscLink= serves each peer.
+
+** A packet, from a client to a device or a peer
+#+begin_src plantuml :file diagrams/forward.svg
+@startuml forward
+autonumber
+participant "Console" as client
+participant WsServer
+participant "SessionHost\nSession" as session
+participant RoutedSession
+participant Router
+participant "Peers\n(PeerDirectory)" as peers
+participant "OutputAdapter\n(e.g. ArtNetAdapter)" as adapter
+participant "WscLink\nto a peer" as link
+participant "Peer server" as peer
+
+client -> WsServer : WebSocket message
+WsServer -> session : bytes in a pooled Frame
+session -> session : wsc::Decode()
+session -> RoutedSession : OnPacket(ReceivedPacket)
+RoutedSession -> Router : Route(Message)
+Router -> Router : Validate(), look up (protocol, iface)
+Router -> adapter : Place(packet)
+adapter --> Router : kHere / kOff / kBetterElsewhere
+alt the packet does not come from a peer
+  Router -> peers : Choose(packet, here)
+  peers --> Router : WscLinks of the chosen peers
+end
+alt nothing chosen elsewhere
+  Router -> adapter : Submit(message)
+  adapter -> session : ReplySink::OnResult()
+else chosen peers (and here, for a device on the universe)
+  Router -> adapter : Submit(message), through a FanIn
+  Router -> link : Submit(message), through the FanIn
+  link -> peer : WSC over ws://peer/ws?via=me&peer=1
+  peer --> link : ACK or STATE_ERROR
+  link -> session : one reply for all, through the FanIn
+end
+session -> client : ACK or STATE_ERROR
+@enduml
+#+end_src
+
+* Control
+The control layer turns the configuration into a running engine. It owns everything that lives longer than one engine: the server ID, the stored configuration, the metrics and the JSON API.
+
+#+begin_src plantuml :file diagrams/control.svg
+@startuml control
+hide empty members
+
+class App {
+  +Run(stop_token) : Status
+  +RequestRestart()
+  -RunGeneration() : Outcome
+  -Announce(port)
+}
+class ConfigStore {
+  layers: stored, flags, defaults
+  +Get(path) / Patch(path, patch)
+  +OnChange(callback)
+}
+class LiveTree {
+  the state and info trees
+  +Register(Node) / Unregister(path)
+}
+class ApiServer {
+  GET, PATCH /api/v1/{tree}
+  GET /api/v1/events
+  POST /api/v1/restart
+}
+class Settings {
+  the effective cfg as plain values
+}
+class PeerDirectory {
+  +Start()
+  +Choose(Packet, here) : Chosen
+  +Known() : vector<Reach>
+}
+class Reach {
+  id, port, outputs,
+  networks, dongles
+}
+class MdnsAnnouncer
+interface Peers
+
+App *-- ConfigStore
+App *-- "2" LiveTree
+App *-- ApiServer
+App *-- MdnsAnnouncer
+App ..> Settings : ReadSettings(cfg)
+App ..> PeerDirectory : one per generation
+PeerDirectory ..|> Peers
+PeerDirectory o-- "many" Reach
+PeerDirectory *-- "many" WscLink
+ApiServer --> ConfigStore
+ApiServer --> LiveTree
+@enduml
+#+end_src
+
+- =App= (=src/core/app.h=) runs generations. A generation is one engine built from one effective configuration: =ReadSettings()= turns the cfg tree into =Settings=, and =RunGeneration()= creates the =io_context=, the router, the adapters, the inputs, the =WsServer=, the =PeerDirectory= and the info nodes. A restart ends the generation and starts the next one; the =ConfigStore=, the metrics, the JSON API and the mDNS announcement stay (D-40).
+- =ConfigStore= (=src/config/=) holds the cfg tree in three layers, checks each change against the node's schema and stores it in =<state_dir>/config.json= ([[file:CONFIG.org][CONFIG.org]]).
+- =ApiServer= (=src/api/=) serves the three trees over HTTP and streams their changes.
+- =PeerDirectory= (=src/peers/=) finds the other servers and reads what each one reaches. It is the control layer's side of routing between servers: the router asks it for peers through the =Peers= interface and gets one =WscLink= per chosen peer back (D-46).
+
+#+begin_src plantuml :file diagrams/lifecycle.svg
+@startuml lifecycle
+[*] --> Starting : Run()
+Starting : ReadSettings(effective cfg)
+Starting : build the engine
+Starting --> Running : every part started
+Starting --> Starting : a part fails:\nthe last settings that worked
+Running : WebSocket, JSON API, mDNS
+Running --> Stopping : RequestRestart()\nor a restart-applied value changed
+Stopping : unregister info nodes,\nclose sessions, join threads
+Stopping --> Starting : restart
+Running --> [*] : stop token
+@enduml
+#+end_src
+
+* Integration
+- =src/main.cc= reads the command line, turns the flags into the cfg flags layer and runs the =App= in the foreground or as a service.
+- =src/platform/service.h= and its =service_posix.cc= and =service_windows.cc= run the server as a systemd unit, a launchd daemon or a Windows service; =foreground.h= stops it on SIGINT and SIGTERM.
+- =packaging/= holds what each package installs besides the program: the systemd unit and udev rules, the launchd plist, the WiX fragments.
+- A web app to configure the server would sit here. It would use the JSON API only, as any other client.
+
+* Where the code departs from these layers
+These are the places where the code does not follow the rules above yet:
+- =wsc_outputs=, =wsc_feedback= and =wsc_translators= include =src/config/config_error.h= for =ValueError= and =ValidationFailed()=, so engine packages depend on =wsc_config= of the control layer. The error type is a plain value and could live in the foundation.
+- =wsc_feedback= and =wsc_translators= include =src/outputs/address_pattern.h=, so they depend on all of =wsc_outputs= for one helper.
+- =wsc_outputs= is one package for all output adapters. The protocols are kept apart only by their directories (=artnet/=, =sacn/=, =dmx512/=, =midi/=, =osc/=, =rdm/=, =wsc/=).
+- =src/core/= holds two layers: =wsc_core= (foundation) and =wsc_app= (control).
+- =wsc_platform= holds foundation helpers and the integration's service code in one package.
+
+* Where new code goes
+- A new protocol: its codec in a package of its own in the protocol layer, its output adapter in =src/outputs/<protocol>/=, and its input translator, if any, in =src/translators/<protocol>/=.
+- A new knob: a field in the engine's options struct, a key in a cfg node with a schema in =src/core/settings.cc=, and a row in [[file:CONFIG.org][CONFIG.org]].
+- A new operating system service: =src/platform/= or a backend directory, behind an interface that the other layers use.
+- Anything that needs to call upward: an interface in the lower package, implemented above.

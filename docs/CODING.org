@@ -86,17 +86,19 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
 
 * Modules
 - Each directory under =src/= is one CMake library target with its dependencies declared; =libwsc/= depends only on the standard library and Abseil, and =libwsc_server/= only on =libwsc=, Abseil, Asio, libdatachannel and nlohmann_json.
-- Dependencies point one way, no cycles (D-32):
+- No cycles between packages, by links or by included headers (D-32), and dependencies point down the layers ([[file:STRUCTURE.org][STRUCTURE.org]]): a package uses only packages of its own layer or of the layers below.
   #+begin_example
-  libwsc, memory, core/enums,             (no project dependencies beyond these)
-  libwsc_server hooks: clock.h, frame.h, packet_handler.h
-     ^
-  shaping, routing, feedback              (policies: no sockets, no OS calls)
-     ^
-  libwsc_server sessions, outputs, translators, discovery, api, platform   (I/O)
-     ^
-  core/app                                (wires everything; the only place that knows all modules)
+  Integration   main, service code, packaging, the web app
+     |
+  Control       app (wires everything; the only package that knows all of them), config, api, peers
+     |
+  Engine        sessions and their hooks, routing, shaping, outputs, translators, feedback, memory, midi_ports
+     |
+  Protocols     libwsc (WSC), artnet, e131, osc, midi, rdm, rdmnet, usb_dmx
+     |
+  Foundation    core values, asio, metrics, platform helpers, discovery (mDNS)
   #+end_example
+  Within the engine, the policies (shaping, routing, feedback) open no sockets and make no OS calls.
 - Modules talk through the interface headers (=OutputAdapter=, =InputTranslator=, =PacketHandler=, =FrameSource=, =FrameSink=). No module includes another module's implementation headers.
 - OS-specific code lives only in =src/platform/=, the =src/discovery/= backends and =src/usb_dmx/backend/<os>/= (D-33); =#ifdef= on the OS is not allowed elsewhere.
 

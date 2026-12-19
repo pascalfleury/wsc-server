@@ -72,6 +72,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The router can pass one packet to several other servers, and gives the client one reply for all of them.
 - A server outputs what another server passes it with =&peer=1= in the URL, and passes none of it on.
 - Servers on one network find each other by mDNS, or from =/outputs/wsc/peers=, and pass each packet they cannot output to the peer that can: Art-Net, sACN and OSC to one peer, USB DMX to every server with a dongle on the universe. =--wsc_find_peers=false= turns this off.
+- =docs/STRUCTURE.org= maps the code's layers and packages with UML diagrams; dependencies point only down the layers.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
