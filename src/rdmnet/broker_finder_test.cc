@@ -37,14 +37,5 @@ TEST(BrokerFinderTest, StaysWithTheBrokerItHas) {
       Optional(BrokerHost{.host = "a.local", .port = 8888}));
 }
 
-TEST(BrokerFinderTest, ReadsAHostAndPort) {
-  const auto broker = ParseBrokerHost("desk.local:8888");
-  ASSERT_TRUE(broker.ok());
-  EXPECT_EQ(*broker, (BrokerHost{.host = "desk.local", .port = 8888}));
-  for (const char* text : {"", "desk.local", ":8888", "desk:0", "desk:99999"}) {
-    EXPECT_FALSE(ParseBrokerHost(text).ok()) << text;
-  }
-}
-
 }  // namespace
 }  // namespace wsc_server::rdmnet

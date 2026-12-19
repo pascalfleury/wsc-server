@@ -15,11 +15,12 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "libwsc/transport.h"
+#include "absl/strings/strip.h"
 #include "src/app/feedback_settings.h"
 #include "src/app/midi_settings.h"
 #include "src/app/osc_settings.h"
 #include "src/common/config_error.h"
+#include "src/common/host_port.h"
 #include "src/config/json_pointer.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/widget.h"
@@ -49,6 +50,11 @@ Json Restart(Json schema) {
 // Applies at the next restart, which then also restarts the JSON API.
 Json RestartsApi(Json schema) {
   schema["x-restart-api"] = true;
+  return schema;
+}
+
+Json WithErrorCodes(Json schema, Json codes) {
+  schema["x-error-codes"] = std::move(codes);
   return schema;
 }
 
@@ -238,15 +244,43 @@ RangeTables ToRanges(const Json& ranges) {
   return tables;
 }
 
-absl::StatusOr<std::array<uint8_t, 4>> ParseInterface(std::string_view text) {
-  if (text.empty()) return std::array<uint8_t, 4>{};
-  const absl::StatusOr<wsc::Ipv4AddrData> addr =
-      wsc::ParseIpv4AddrData(text, 0);
-  if (!addr.ok() || text.find(':') != std::string_view::npos) {
+// The RDMnet Broker of `text`; none for "".
+absl::StatusOr<std::optional<rdmnet::BrokerHost>> ReadBroker(
+    std::string_view text) {
+  if (text.empty()) return std::nullopt;
+  const absl::StatusOr<HostPort> host = ParseHostPort(text);
+  if (!host.ok()) return host.status();
+  if (IsIpv6(host->host)) {  // rdmnet::BrokerAddress is IPv4
     return absl::InvalidArgumentError(
-        absl::StrCat("\"", text, "\" is not a.b.c.d"));
+        "RDMnet reaches a Broker over IPv4 only: a.b.c.d:<port> or "
+        "<name>:<port>");
   }
-  return std::array<uint8_t, 4>{(*addr)[0], (*addr)[1], (*addr)[2], (*addr)[3]};
+  return rdmnet::BrokerHost{.host = host->host, .port = host->port};
+}
+
+// Rules of /outputs/wsc the schema cannot express.
+std::vector<ValueError> CheckWsc(const Json& subtree) {
+  std::vector<ValueError> errors;
+  const auto check = [&errors](std::string path, const std::string& value,
+                               std::string_view address) {
+    if (const absl::Status status = ParseHostPort(address).status();
+        !status.ok()) {
+      errors.push_back({.path = std::move(path),
+                        .code = "bad_address",
+                        .message = std::string(status.message()),
+                        .params = {{"value", value}}});
+    }
+  };
+  const std::string next = subtree["next"].get<std::string>();
+  if (std::string_view address = next; absl::ConsumePrefix(&address, "ws://")) {
+    check("/outputs/wsc/next", next, address);
+  }
+  const Json& peers = subtree["peers"];
+  for (size_t i = 0; i < peers.size(); ++i) {
+    const std::string peer = peers[i].get<std::string>();
+    check(absl::StrCat("/outputs/wsc/peers/", i), peer, peer);
+  }
+  return errors;
 }
 
 // Rules of /inputs/sacn the schema cannot express.
@@ -263,7 +297,7 @@ std::vector<ValueError> CheckSacnInput(const Json& subtree) {
                       .params = {{"value", text}}});
   }
   const std::string interface = subtree["interface"].get<std::string>();
-  if (!ParseInterface(interface).ok()) {
+  if (!interface.empty() && !ParseDotted(interface)) {
     errors.push_back(
         {.path = "/inputs/sacn/interface",
          .code = "bad_address",
@@ -284,8 +318,7 @@ std::vector<ValueError> CheckRdm(const Json& subtree) {
                       .message = "a scope has at most 62 bytes",
                       .params = {{"value", scope}}});
   }
-  if (const auto host = rdmnet::ParseBrokerHost(broker);
-      !broker.empty() && !host.ok()) {
+  if (const auto host = ReadBroker(broker); !host.ok()) {
     errors.push_back({.path = "/outputs/rdm/rdmnet_broker",
                       .code = "bad_address",
                       .message = std::string(host.status().message()),
@@ -455,7 +488,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
        .check = CheckOutput("/outputs/artnet", kPortAddresses),
        .apply = nullptr},
       {.path = "/outputs/wsc",
-       .schema = Object(
+       .schema = WithErrorCodes(Object(
            {{"next",
              Restart({{"type", "string"},
                       {"pattern", "^(ws://[^/?#]+)?$"},
@@ -481,10 +514,11 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                       {"description",
                        "Find the other servers on the network by mDNS, as "
                        "peers (D-46)."}})}}),
+                                {{"bad_address", {"value"}}}),
        .defaults = {{"next", ""},
                     {"peers", Json::array()},
                     {"find_peers", true}},
-       .check = nullptr,
+       .check = CheckWsc,
        .apply = nullptr},
       {.path = "/inputs/sacn",
        .schema =
@@ -556,7 +590,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
            },
        .apply = nullptr},
       {.path = "/outputs/rdm",
-       .schema = Object(
+       .schema = WithErrorCodes(Object(
            {{"enabled",
              Restart(
                  {{"type", "boolean"},
@@ -586,6 +620,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                       {"description",
                        "The RDMnet Broker as <host>:<port>; empty: the one "
                        "that the network announces for the scope."}})}}),
+                                {{"bad_address", {"value"}}}),
        .defaults = {{"enabled", false},
                     {"exclude", Json::array()},
                     {"rdmnet_scope", "default"},
@@ -722,13 +757,10 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
                  .stream_counters =
                      cfg["limits"]["stream_counters"].get<int>()},
   };
-  if (const std::string broker =
-          cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>();
-      !broker.empty()) {
-    const auto host = rdmnet::ParseBrokerHost(broker);
-    if (!host.ok()) return host.status();
-    settings.rdmnet_broker = *host;
-  }
+  absl::StatusOr<std::optional<rdmnet::BrokerHost>> broker =
+      ReadBroker(cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>());
+  if (!broker.ok()) return broker.status();
+  settings.rdmnet_broker = *std::move(broker);
   for (const auto& [key, device] : cfg["usb_dmx"]["devices"].items()) {
     const std::string kind = device.value("kind", "auto");
     settings.usb_dmx.devices.push_back(
@@ -758,10 +790,10 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
     if (!parsed.ok()) return parsed.status();
     settings.sacn_input.push_back(*parsed);
   }
-  absl::StatusOr<std::array<uint8_t, 4>> interface =
-      ParseInterface(input["interface"].get<std::string>());
-  if (!interface.ok()) return interface.status();
-  settings.sacn_input_interface = *interface;
+  // The node's check passed: empty, or an address.
+  settings.sacn_input_interface =
+      ParseDotted(input["interface"].get<std::string>())
+          .value_or(std::array<uint8_t, 4>{});
   return settings;
 }
 

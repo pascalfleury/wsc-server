@@ -16,7 +16,6 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 
 namespace wsc_server::rdmnet {
@@ -26,19 +25,6 @@ constexpr std::chrono::seconds kRetry{10};
 constexpr std::string_view kServiceType = "_rdmnet._tcp";
 
 }  // namespace
-
-absl::StatusOr<BrokerHost> ParseBrokerHost(std::string_view text) {
-  const size_t colon = text.rfind(':');
-  uint32_t port = 0;
-  if (colon == std::string_view::npos || colon == 0 ||
-      !absl::SimpleAtoi(text.substr(colon + 1), &port) || port == 0 ||
-      port > 0xFFFF) {
-    return absl::InvalidArgumentError(
-        "a Broker is <host>:<port>, such as 10.0.0.5:8888");
-  }
-  return BrokerHost{.host = std::string(text.substr(0, colon)),
-                    .port = static_cast<uint16_t>(port)};
-}
 
 std::optional<BrokerHost> ChooseBroker(
     const std::vector<MdnsService>& services, std::string_view scope,

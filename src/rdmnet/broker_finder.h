@@ -24,9 +24,6 @@ struct BrokerHost {
   friend bool operator==(const BrokerHost&, const BrokerHost&) = default;
 };
 
-// "host:port"
-absl::StatusOr<BrokerHost> ParseBrokerHost(std::string_view text);
-
 // The Broker of `scope` among the services found. Should there be several:
 // `current` when it is one of them, else the first by name.
 std::optional<BrokerHost> ChooseBroker(

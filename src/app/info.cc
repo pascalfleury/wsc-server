@@ -15,6 +15,7 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "libwsc/status_macros.h"
+#include "src/common/host_port.h"
 #include "src/core/version.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/api/usb_id.h"
@@ -28,10 +29,6 @@ using usb_dmx::IdentityWarningKind;
 using usb_dmx::PortState;
 
 constexpr auto kStrandWait = std::chrono::seconds(1);
-
-std::string Dotted(const std::array<uint8_t, 4>& a) {
-  return absl::StrCat(a[0], ".", a[1], ".", a[2], ".", a[3]);
-}
 
 std::string Timestamp(absl::Time t) {
   return absl::FormatTime(absl::RFC3339_full, t, absl::UTCTimeZone());

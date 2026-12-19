@@ -15,11 +15,11 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "libwsc/packet.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
+#include "src/common/host_port.h"
 #include "src/outputs/dmx512/dmx512_adapter.h"
 #include "src/outputs/local_networks.h"
 #include "src/usb_dmx/api/device_table.h"
@@ -30,19 +30,6 @@ namespace wsc_server {
 namespace {
 
 using Json = nlohmann::json;
-
-std::string Dotted(const std::array<uint8_t, 4>& address) {
-  return absl::StrJoin(address, ".");
-}
-
-std::optional<std::array<uint8_t, 4>> ParseDotted(const Json& json) {
-  if (!json.is_string()) return std::nullopt;
-  const absl::StatusOr<wsc::Ipv4AddrData> parsed =
-      wsc::ParseIpv4AddrData(json.get<std::string>(), 0);
-  if (!parsed.ok()) return std::nullopt;
-  return std::array<uint8_t, 4>{(*parsed)[0], (*parsed)[1], (*parsed)[2],
-                                (*parsed)[3]};
-}
 
 std::optional<usb_dmx::UsbId> ParseUsbId(const Json& json) {
   if (!json.is_string()) return std::nullopt;
@@ -132,8 +119,13 @@ absl::StatusOr<Reach> ReachFromJson(const Json& json) {
       list != json.end() && list->is_array()) {
     for (const Json& network : *list) {
       if (!network.is_object()) return NotReach("a network is no object");
-      const auto address = ParseDotted(network.value("address", Json()));
-      const auto netmask = ParseDotted(network.value("netmask", Json()));
+      const auto dotted = [&network](const char* key) {
+        const Json value = network.value(key, Json());
+        return value.is_string() ? ParseDotted(value.get<std::string>())
+                                 : std::nullopt;
+      };
+      const auto address = dotted("address");
+      const auto netmask = dotted("netmask");
       if (!address || !netmask) return NotReach("a network has no address");
       networks.push_back({.address = *address, .netmask = *netmask});
     }

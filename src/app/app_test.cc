@@ -241,6 +241,30 @@ TEST_F(AppTest, ListsInTheSettingsAreCapped) {
               testing::ElementsAre("maxItems"));
 }
 
+TEST_F(AppTest, AddressesAreCheckedWhenSaved) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  const auto codes = [&store](std::string_view path, const config::Json& value) {
+    return Codes(store.Patch(path, value).status());
+  };
+  using testing::ElementsAre;
+  using testing::IsEmpty;
+  EXPECT_THAT(codes("/outputs/wsc/peers", {"[fe80::1]:4516", "desk.local:4516"}),
+              IsEmpty());
+  EXPECT_THAT(codes("/outputs/wsc/peers", {"10.0.0.256:4516"}),
+              ElementsAre("bad_address"));
+  EXPECT_THAT(codes("/outputs/wsc/next", "ws://[fe80::1]:4515"), IsEmpty());
+  EXPECT_THAT(codes("/outputs/wsc/next", "ws://desk:0"),
+              ElementsAre("bad_address"));
+  EXPECT_THAT(codes("/outputs/rdm/rdmnet_broker", "10.0.0.5:8888"), IsEmpty());
+  EXPECT_THAT(codes("/outputs/rdm/rdmnet_broker", "[fe80::1]:8888"),
+              ElementsAre("bad_address"));
+  EXPECT_THAT(codes("/inputs/sacn/interface", "10.0.0.5"), IsEmpty());
+  EXPECT_THAT(codes("/inputs/sacn/interface", "::1"),
+              ElementsAre("bad_address"));
+}
+
 TEST_F(AppTest, MidiSettingsAreCheckedWhenSaved) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
