@@ -14,10 +14,10 @@
 namespace wsc_server::config {
 
 // Checks `value` against `schema` with the JSON Schema keywords the config
-// nodes use: type, enum, minimum, maximum, minLength, maxLength, properties,
-// required, additionalProperties (false only) and items. Other keywords
-// (description, x-restart, ...) are ignored. Returns one ValueError per
-// broken rule, its code the keyword; `path` is the value's JSON Pointer.
+// nodes use: type, enum, minimum, maximum, minLength, maxLength, pattern,
+// properties, required, additionalProperties (false only) and items. Other
+// keywords (description, x-restart, ...) are ignored. Returns one ValueError
+// per broken rule, its code the keyword; `path` is the value's JSON Pointer.
 std::vector<ValueError> CheckSchema(const Json& schema, const Json& value,
                                     std::string_view path);
 

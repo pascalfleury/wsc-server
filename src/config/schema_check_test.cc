@@ -80,6 +80,16 @@ TEST(SchemaCheckTest, LimitsWorkFromSchemasBuiltInCode) {
               ElementsAre("/n maxLength"));
 }
 
+// As in JSON Schema, a pattern matches anywhere unless it is anchored.
+TEST(SchemaCheckTest, StringsMatchTheirPattern) {
+  const Json schema = {{"type", "string"}, {"pattern", "^[a-z]+:[0-9]+$"}};
+  EXPECT_THAT(Codes(CheckSchema(schema, "desk:4516", "/p")), IsEmpty());
+  EXPECT_THAT(Codes(CheckSchema(schema, "desk", "/p")),
+              ElementsAre("/p pattern"));
+  const Json unanchored = {{"type", "string"}, {"pattern", "[0-9]"}};
+  EXPECT_THAT(Codes(CheckSchema(unanchored, "a1b", "/p")), IsEmpty());
+}
+
 // A collection: any key, each value checked against one schema.
 const Json kCollection = Json::parse(R"({
   "type": "object",

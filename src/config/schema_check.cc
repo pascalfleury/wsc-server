@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <regex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -118,6 +119,14 @@ class Checker {
       Add(path, "maxLength",
           absl::StrCat("longer than ", it->dump(), " characters"),
           {{"value", value}, {"limit", *it}});
+    }
+    // The schemas are the server's own, so each pattern compiles.
+    if (const auto it = schema.find("pattern");
+        it != schema.end() && it->is_string() &&
+        !std::regex_search(value.get<std::string>(),
+                           std::regex(it->get<std::string>()))) {
+      Add(path, "pattern", absl::StrCat("does not match ", it->dump()),
+          {{"value", value}, {"pattern", *it}});
     }
   }
 
