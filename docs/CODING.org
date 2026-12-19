@@ -82,7 +82,11 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
 - A class is one of: a value type (data, no I/O), a parser/encoder (bytes <-> values, no I/O), a policy (decides, owns no sockets), an I/O endpoint (owns a socket or device, decides nothing), or a coordinator that wires the others together. Mixing two of these in one class is the usual sign that it should be split.
 - Dependencies are passed to the constructor as interfaces. A class never creates its own collaborators and never reaches for globals; this is what makes it testable with fakes.
 - Time comes from an injected clock, never from =absl::Now()= directly inside policy code.
-- Threading: a class is either confined to one strand (the default, documented in its header) or explicitly thread-safe. It is never "sometimes locked".
+- Threading: a class is either confined to one strand (the default, documented in its header) or explicitly thread-safe. It is never "sometimes locked". Code on a strand or an io thread never waits for a thread of its own: no join, no blocking get.
+
+* Design patterns
+- [[file:patterns/README.org][docs/patterns/]] holds the patterns of the Gang of Four book and of POSA 1 to 3 as data, with where each is used here. A design names the patterns it applies and the liability of each that matters.
+- Its House rules say what they mean for this code, and its Decisions list where a pattern was weighed and not applied, with why.
 
 * Modules
 - Each directory under =src/= is one CMake library target with its dependencies declared; =libwsc/= depends only on the standard library and Abseil, and =libwsc_server/= only on =libwsc=, Abseil, Asio, libdatachannel and nlohmann_json.

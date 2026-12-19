@@ -1,0 +1,309 @@
+# Patterns from Schmidt, Stal, Rohnert and Buschmann, "Pattern-Oriented
+# Software Architecture, Volume 2: Patterns for Concurrent and Networked
+# Objects" (Wiley, 2000). Summaries in our own words. Schema:
+# docs/patterns/README.org.
+book:
+  key: posa2
+  title: "Pattern-Oriented Software Architecture, Volume 2: Patterns for Concurrent and Networked Objects"
+  authors: [Douglas C. Schmidt, Michael Stal, Hans Rohnert, Frank Buschmann]
+  year: 2000
+patterns:
+  # --------------------------------------------- service access and configuration
+  - name: Wrapper Facade
+    category: service access and configuration
+    intent: Encapsulate low-level functions and data of a non-object-oriented API (OS, C library) in concise, type-safe, portable classes.
+    problem: Calling C APIs directly scatters error codes, handles and platform #ifdefs through application code.
+    solution: One class per cohesive group of functions; it owns the handle (RAII), turns error codes into status values and hides platform differences.
+    participants: [Wrapper facade, Functions, Client]
+    benefits:
+      - Type safety, portability, no handle leaks; one place for platform code.
+    liabilities:
+      - Loss of features the wrapper does not expose; a thin extra layer.
+    use_when: Every OS or C-library boundary (sockets, serial ports, DNS-SD, MIDI, service managers).
+    avoid_when: A maintained C++ wrapper (Asio) already exists; use it.
+    cpp: RAII handle with a custom deleter (std::unique_ptr<T, Deleter>), absl::StatusOr results, one .cc per platform.
+    related: [Facade, Adapter, Layers]
+    here:
+      - src/discovery/mdns_announcer.h and src/discovery/dns_sd_operation.h — dns_sd.h behind RAII registrations and operations.
+      - src/midi_ports/midi_system.h — the OS's MIDI.
+      - src/platform/net_interfaces.h — getifaddrs and GetAdaptersAddresses.
+      - src/service/service.h — systemd, launchd and the Windows service manager.
+      - libwsc_server/ws_client.h — libdatachannel's C API.
+
+  - name: Component Configurator
+    category: service access and configuration
+    intent: Link and unlink components into an application at run time without stopping and restarting it.
+    problem: Which services run, and how, is only known at run time and changes while the process runs.
+    solution: Components implement init, fini, suspend, resume and info; a configurator reads a configuration and creates, reconfigures or removes them; a repository tracks them.
+    participants: [Component, Concrete component, Component repository, Component configurator]
+    benefits:
+      - Reconfiguration without restarting the process; services chosen late.
+    liabilities:
+      - Lifecycle protocol in every component; reconfiguring live state is hard to get right; dynamic linking risks.
+    use_when: Configuration changes at run time and must keep other services running.
+    avoid_when: A whole restart is cheap and acceptable to users.
+    cpp: Without dynamic linking — a generation of components rebuilt from settings is the coarse-grained form; per-component restart is the fine form.
+    related: [Reflection, Microkernel, Resource Lifecycle Manager]
+    here:
+      - src/app/app.cc — App::Run rebuilds a whole generation when a restart-applied setting or the network interfaces change; live-applied settings reconfigure components in place.
+
+  - name: Interceptor
+    category: service access and configuration
+    intent: Let services be added transparently to a framework and triggered automatically when certain events occur.
+    problem: Users of a framework need to hook into its processing (logging, metrics, security) without changing it.
+    solution: The framework defines interception points and a dispatcher that calls registered interceptors with a context object.
+    participants: [Concrete framework, Interceptor, Dispatcher, Context object, Application]
+    benefits:
+      - Extensible without changing the framework; cross-cutting concerns in one place.
+    liabilities:
+      - Hidden control flow; cost at every interception point; interceptors can break invariants.
+    use_when: A framework used by others that must stay closed.
+    avoid_when: You own the code; add the call where it is needed.
+    cpp: A vector of callbacks per event point.
+    related: [Decorator, Chain of Responsibility, Observer]
+    here: []
+
+  - name: Extension Interface
+    category: service access and configuration
+    intent: Let a component export several interfaces, so clients use only the role they need and new interfaces can be added without breaking clients.
+    problem: A component's single interface grows with every new client need, breaking old clients.
+    solution: Each role is a separate interface; a root interface lets clients query for the others.
+    participants: [Component, Extension interface, Root interface, Client, Factory]
+    benefits:
+      - Evolution without breaking clients; small interfaces.
+    liabilities:
+      - Querying adds cost and complexity.
+    use_when: Binary component models (COM-style) with independent evolution.
+    avoid_when: Compiled together from one source tree; refactor the interface instead.
+    cpp: dynamic_cast to role interfaces, or a std::variant of capabilities.
+    related: [Bridge, Adapter]
+    here: []
+
+  # ---------------------------------------------------------------- event handling
+  - name: Reactor
+    category: event handling
+    intent: Demultiplex and dispatch service requests that arrive concurrently from many sources, by waiting for readiness events and calling registered handlers.
+    problem: A server waits on many handles at once; a thread per handle is costly; handlers must not block each other.
+    solution: A synchronous event demultiplexer (select, epoll, kqueue) reports ready handles; the reactor calls the registered handler, which does non-blocking I/O.
+    participants: [Handle, Synchronous event demultiplexer, Reactor, Event handler, Concrete event handler]
+    benefits:
+      - Many handles on few threads; handler code is simple and sequential.
+    liabilities:
+      - A handler that blocks stalls all; long handlers hurt latency; hard to debug inverted control.
+    use_when: Many connections with short handlers.
+    avoid_when: Handlers do long blocking work; hand it to a sync layer (Half-Sync/Half-Async).
+    cpp: Asio's reactor on POSIX underlies its proactor-style API; DeadlineTimer and steady_timer are timer events.
+    related: [Proactor, Acceptor-Connector, Half-Sync/Half-Async, Leader/Followers]
+    here:
+      - libwsc_server/ws_server.h — libdatachannel's own event loop delivers WebSocket and data channel events to callbacks.
+      - src/platform/deadline_timer.h — timer events on a strand.
+
+  - name: Proactor
+    category: event handling
+    intent: Demultiplex and dispatch the completion of asynchronous operations to handlers.
+    problem: Like Reactor, but the OS (or a library) performs the I/O asynchronously and the application only handles completions.
+    solution: An initiator starts an asynchronous operation with a completion handler; an async operation processor runs it; a proactor dispatches the completion event to the handler.
+    participants: [Asynchronous operation, Asynchronous operation processor, Completion handler, Proactor, Initiator, Completion event queue]
+    benefits:
+      - No thread blocks on I/O; concurrency without explicit threading in handlers.
+    liabilities:
+      - Ownership of buffers and handlers during the operation; inverted, harder-to-follow control flow; cancellation is subtle.
+    use_when: High-throughput network I/O.
+    avoid_when: A short blocking call on a dedicated thread is simpler and nothing else waits on it.
+    cpp: Asio's async_* functions with completion handlers; keep buffers and handlers alive until the completion runs; a strand serialises handlers of one object.
+    related: [Reactor, Asynchronous Completion Token, Active Object]
+    here:
+      - src/app/app.cc — the io_context run by ThreadCount() threads; UDP sockets, timers and adapters' strands.
+      - src/outputs/udp_sender.h — sends on Asio sockets.
+
+  - name: Asynchronous Completion Token
+    category: event handling
+    intent: Let an application efficiently demultiplex and process the responses of asynchronous operations it invoked.
+    problem: When a reply arrives, the initiator must find the state and the action that belong to it.
+    solution: The initiator passes a token with the request; the service returns it unchanged with the reply; the token identifies the completion handler and its state.
+    participants: [Service, Initiator, Asynchronous completion token, Completion handler]
+    benefits:
+      - No lookup tables on the initiator's side; the service stays ignorant of the initiator.
+    liabilities:
+      - Token lifetime and validity must be managed (a token to a dead initiator).
+    use_when: Replies must reach the right waiting party (sessions waiting for adapter results).
+    avoid_when: Calls are synchronous.
+    cpp: A shared_ptr or weak_ptr to the reply sink travels with the request; a request id when crossing the network.
+    related: [Proactor, Active Object]
+    here:
+      - src/routing/message.h — each Message carries its ReplySink (and keep_reply), so an adapter's result goes back to the session that sent the packet.
+      - src/routing/fan_in.h — a token that counts the replies of several adapters.
+
+  - name: Acceptor-Connector
+    category: event handling
+    intent: Decouple connecting and initialising cooperating peers from the processing they do once connected.
+    problem: Connection setup (passive accept, active connect, retries, handshakes) is tangled with service code.
+    solution: An acceptor passively waits and creates a service handler per connection; a connector actively establishes connections and initialises handlers; service handlers only process data.
+    participants: [Transport endpoint, Service handler, Acceptor, Connector, Dispatcher]
+    benefits:
+      - Connection roles are reusable; service code does not care who connected.
+    liabilities:
+      - Extra classes; asynchronous connect adds state.
+    use_when: Network servers and clients that connect to other servers.
+    avoid_when: Connectionless protocols.
+    cpp: Acceptor creates a Session per connection through the handler factory; connector keeps retry state per destination.
+    related: [Reactor, Proactor, Abstract Factory]
+    here:
+      - libwsc_server/ws_server.h — acceptor; one Session and one PacketHandler per accepted WebSocket.
+      - src/outputs/wsc/wsc_link.h — connector, with retry and backoff, to the next hop or a peer.
+
+  # --------------------------------------------------------------- synchronization
+  - name: Scoped Locking
+    category: synchronization
+    intent: Acquire a lock when control enters a scope and release it automatically when control leaves, by any path.
+    problem: Locks left held after an early return or an exception.
+    solution: A guard object locks in its constructor and unlocks in its destructor.
+    participants: [Guard, Lock]
+    benefits:
+      - No leaked locks; shorter code.
+    liabilities:
+      - Lock held for the whole scope unless a nested scope narrows it; recursive locking deadlocks.
+    use_when: Always, for every lock.
+    avoid_when: Never take a lock by hand.
+    cpp: absl::MutexLock (house choice), std::scoped_lock, std::unique_lock for condition variables; annotate with ABSL_GUARDED_BY.
+    related: [Strategized Locking, Thread-Safe Interface]
+    here:
+      - src/peers/peer_directory.cc, src/midi_ports/midi_ports.h, src/usb_dmx/usb_dmx_service.h — absl::MutexLock with ABSL_GUARDED_BY members.
+
+  - name: Strategized Locking
+    category: synchronization
+    intent: Parameterise a component's synchronisation so it can use different locks (none, mutex, readers-writer) without changing its code.
+    problem: The same component is used single-threaded and multi-threaded.
+    solution: The lock type is a template parameter or a polymorphic lock; a null mutex for single-threaded use.
+    participants: [Component, Lock strategy, Guard]
+    benefits:
+      - One implementation for all contexts.
+    liabilities:
+      - Template bloat; the wrong lock chosen silently.
+    use_when: A library used in both contexts.
+    avoid_when: The component's threading is fixed; confine it to a strand instead.
+    cpp: template <typename Mutex>; often unnecessary once state is confined to a strand.
+    related: [Scoped Locking, Strategy]
+    here: []
+
+  - name: Thread-Safe Interface
+    category: synchronization
+    intent: Minimise locking overhead and prevent self-deadlock in components whose methods call each other.
+    problem: A public method takes the lock, then calls another public method that takes it again.
+    solution: Public methods only lock and call private implementation methods, which assume the lock is held and never lock.
+    participants: [Interface methods, Implementation methods]
+    benefits:
+      - No self-deadlock; locking in one place per entry.
+    liabilities:
+      - Twice the methods; the convention must be kept.
+    use_when: A lock-protected class with internal calls.
+    avoid_when: The class is confined to one strand.
+    cpp: Mark the private ones ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) so the compiler checks the convention.
+    related: [Scoped Locking, Monitor Object]
+    here:
+      - src/peers/peer_directory.h — LinkTo() requires mutex_ (ABSL_EXCLUSIVE_LOCKS_REQUIRED), Addresses() excludes it.
+
+  - name: Double-Checked Locking Optimization
+    category: synchronization
+    intent: Reduce the cost of acquiring a lock for one-time initialisation by testing a flag before and after locking.
+    problem: Lazy initialisation under a lock costs on every access.
+    solution: Check without the lock; if not initialised, lock, check again, initialise.
+    participants: [Flag, Lock, Shared data]
+    benefits:
+      - Lock only on first use.
+    liabilities:
+      - Broken without proper memory ordering; easy to get wrong.
+    use_when: Never by hand in modern C++.
+    avoid_when: Always; use std::call_once, absl::call_once or a function-local static.
+    cpp: Function-local statics are thread-safe since C++11.
+    related: [Singleton, Lazy Acquisition]
+    here: []
+
+  # ------------------------------------------------------------------- concurrency
+  - name: Active Object
+    category: concurrency
+    intent: Decouple method execution from method invocation; each object runs its methods in its own thread of control, so callers never block on it.
+    problem: Clients on many threads call an object whose state must be accessed by one thread at a time, and callers must not wait.
+    solution: A proxy turns calls into method requests on an activation list; a scheduler runs them on the object's thread; results come back by future or callback.
+    participants: [Proxy, Method request, Activation list, Scheduler, Servant, Future]
+    benefits:
+      - No locks in the servant; callers never block; ordering per object.
+    liabilities:
+      - Queueing latency; unbounded queues hide overload; debugging across threads.
+    use_when: Stateful objects called from many threads (each output adapter).
+    avoid_when: Calls are rare and short; a mutex is simpler.
+    cpp: An asio::strand is the activation list and scheduler; post a lambda as the method request; ReplySink or a callback as the future.
+    related: [Monitor Object, Command, Proactor, Half-Sync/Half-Async]
+    here:
+      - src/outputs/streams_adapter.h — each adapter's Submit, Post and RemoveSource post to its strand.
+      - src/feedback/feedback_router.h — runs on its own strand.
+      - src/usb_dmx/port_driver.h — a thread per open device owns its serial port.
+
+  - name: Monitor Object
+    category: concurrency
+    intent: Synchronise concurrent method execution so only one method runs at a time in an object, and let methods wait cooperatively on conditions.
+    problem: Shared objects used by many threads, where callers may need to wait for a state.
+    solution: Every method takes the object's monitor lock; condition variables let a method wait and release the lock.
+    participants: [Monitor object, Synchronized methods, Monitor lock, Monitor condition]
+    benefits:
+      - Simple synchronous interface; state protected in one place.
+    liabilities:
+      - Callers block; nested monitor lockout; contention.
+    use_when: Small shared objects with short methods (directories, tables).
+    avoid_when: Long methods or callbacks that call out while locked.
+    cpp: absl::Mutex with Await/AwaitWithTimeout or LockWhen instead of a separate condition variable.
+    related: [Active Object, Thread-Safe Interface, Scoped Locking]
+    here:
+      - src/midi_ports/midi_ports.h, src/usb_dmx/usb_dmx_service.h (Find under mu_), src/config/live_tree.h (reader lock).
+
+  - name: Half-Sync/Half-Async
+    category: concurrency
+    intent: Decouple asynchronous and synchronous processing so that simple blocking code and efficient asynchronous code can both be used, connected by a queue.
+    problem: Some work is naturally blocking (serial ports, C libraries, HTTP polls), but the event loop must never block.
+    solution: An asynchronous layer handles events; a synchronous layer runs blocking work on its own threads; a queueing layer passes messages between them. Neither layer blocks the other.
+    participants: [Synchronous service layer, Queueing layer, Asynchronous service layer, External event source]
+    benefits:
+      - Blocking code stays simple; the event loop stays responsive.
+    liabilities:
+      - Crossing the boundary costs a copy and a context switch; the async layer must never wait for the sync layer (no join, no blocking get).
+    use_when: Integrating blocking APIs into an Asio server.
+    avoid_when: An asynchronous API for the same thing exists.
+    cpp: Sync thread posts results to a strand (asio::post); async side hands work over without waiting; never join a worker on an io thread.
+    related: [Active Object, Reactor, Proactor, Leader/Followers]
+    here:
+      - src/usb_dmx/usb_dmx_service.h — scans and opens on the strand; probes on short-lived threads that post their result back; a replaced probe is kept (replaced_probes_) until its result comes, never joined on the strand.
+      - src/peers/peer_directory.h — a polling thread reads all peers at once (one blocking HTTP fetch each) and publishes a table under a lock; its mDNS browse runs on a strand.
+      - src/discovery/mdns_announcer.h, src/discovery/mdns_browser.h — DNS-SD on threads of their own.
+
+  - name: Leader/Followers
+    category: concurrency
+    intent: Several threads take turns sharing a set of event sources; one leader waits for an event, then promotes a follower before processing it.
+    problem: A thread pool must demultiplex events without a queue hand-off between a listener thread and workers.
+    solution: The leader waits on the handle set; on an event it promotes a new leader and processes the event itself, then rejoins as a follower.
+    participants: [Handles, Handle set, Event handler, Thread pool]
+    benefits:
+      - No hand-off queue or context switch per event; good cache locality.
+    liabilities:
+      - Ordering between events is lost unless serialised (strands); harder to implement than a queue.
+    use_when: High event rates on a pool of threads.
+    avoid_when: One thread is enough.
+    cpp: Several threads calling io_context::run() behave this way; strands restore per-object order.
+    related: [Half-Sync/Half-Async, Reactor, Proactor]
+    here:
+      - src/app/app.cc — ThreadCount() threads (2 to 4) run the same io_context.
+
+  - name: Thread-Specific Storage
+    category: concurrency
+    intent: Let several threads use one logically global access point to retrieve an object local to each thread, without locking.
+    problem: Per-thread state (error codes, caches, allocators) accessed often, where locking would cost.
+    solution: A key per object; each thread gets its own instance through the same accessor.
+    participants: [Thread-specific object proxy, Key factory, Thread-specific object set]
+    benefits:
+      - No locks; looks global.
+    liabilities:
+      - Hidden state; with thread pools and strands the "current thread" is not the logical actor.
+    use_when: Per-thread caches or allocators.
+    avoid_when: Code on strands and thread pools, where work moves between threads.
+    cpp: thread_local; avoid in strand-based code.
+    related: [Singleton]
+    here: []

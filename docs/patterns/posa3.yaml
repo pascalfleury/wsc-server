@@ -1,0 +1,189 @@
+# Patterns from Kircher and Jain, "Pattern-Oriented Software Architecture,
+# Volume 3: Patterns for Resource Management" (Wiley, 2004). Summaries in
+# our own words. Schema: docs/patterns/README.org.
+book:
+  key: posa3
+  title: "Pattern-Oriented Software Architecture, Volume 3: Patterns for Resource Management"
+  authors: [Michael Kircher, Prashant Jain]
+  year: 2004
+patterns:
+  # ---------------------------------------------------------- resource acquisition
+  - name: Lookup
+    category: resource acquisition
+    intent: Find and access resources through a lookup service, without knowing where they are.
+    problem: Resources appear and disappear; clients need them by name or kind.
+    solution: Providers register resources with a lookup service; clients query it and get a reference.
+    participants: [Resource user, Resource provider, Resource, Lookup service]
+    benefits:
+      - Location independence; late binding.
+    liabilities:
+      - Stale entries; the lookup service must itself be found (bootstrapping).
+    use_when: Devices and servers found on the network or the bus.
+    avoid_when: Fixed addresses in configuration suffice.
+    cpp: mDNS/DNS-SD; a table keyed by name with removal on goodbye or timeout.
+    related: [Client-Dispatcher-Server, Leasing]
+    here:
+      - src/discovery/mdns_browser.h — MdnsServiceTable of services found.
+      - src/rdmnet/broker_finder.h — finds RDMnet brokers.
+      - src/usb_dmx/usb_dmx_service.h — DmxPortDirectory looks ports up by universe.
+
+  - name: Lazy Acquisition
+    category: resource acquisition
+    intent: Defer acquiring a resource until the latest possible moment.
+    problem: Acquiring everything up front costs time and memory for resources that may never be used.
+    solution: A proxy or accessor acquires the resource on first use.
+    participants: [Resource user, Resource proxy, Resource provider, Resource]
+    benefits:
+      - Fast start; fewer resources held.
+    liabilities:
+      - First-use latency at an unpredictable time; failure at first use, not at start.
+    use_when: Optional resources, such as a link to a peer only used when a packet needs it.
+    avoid_when: The first use is time-critical (show output).
+    cpp: Create on first call under the owner's strand or lock.
+    related: [Eager Acquisition, Proxy, Double-Checked Locking Optimization]
+    here:
+      - src/peers/peer_directory.cc — LinkTo() makes a WscLink the first time a peer is found.
+      - src/outputs/wsc/wsc_link.h — connects per source when the first packet comes.
+
+  - name: Eager Acquisition
+    category: resource acquisition
+    intent: Acquire resources before they are used, so that use is fast and predictable.
+    problem: Acquisition at use time is too slow or may fail at a bad moment.
+    solution: Acquire at start or ahead of need; hold them ready.
+    participants: [Resource user, Provider, Resource, Eager acquirer]
+    benefits:
+      - Predictable latency; failures surface at start.
+    liabilities:
+      - Start-up cost; resources held unused.
+    use_when: Sockets and buffers on the real-time path.
+    avoid_when: The resource is optional.
+    cpp: Open sockets in Create(); pre-size pools.
+    related: [Lazy Acquisition, Pooling]
+    here:
+      - src/app/app.cc — sockets, listeners and adapters are made when a generation starts; a port that cannot open fails the generation and falls back.
+
+  - name: Partial Acquisition
+    category: resource acquisition
+    intent: Acquire a resource in steps, so the user can start before all of it is there.
+    problem: A large or slowly arriving resource delays its user.
+    solution: Acquire an initial part, start using it, acquire the rest in the background.
+    participants: [Resource user, Resource provider, Resource]
+    benefits:
+      - Earlier start.
+    liabilities:
+      - The user must handle an incomplete resource.
+    use_when: Streams, large tables arriving in parts.
+    avoid_when: Small resources.
+    cpp: Incremental parsers; partial tables.
+    related: [Lazy Acquisition]
+    here:
+      - src/artnet/artnet.h — TodData arrives in parts per port; the table grows as parts come.
+
+  # ------------------------------------------------------------ resource lifecycle
+  - name: Caching
+    category: resource lifecycle
+    intent: Avoid re-acquiring a resource by keeping it after use for later reuse.
+    problem: Acquisition is costly and the same resource is needed again.
+    solution: Release into a cache instead of freeing; look up the cache before acquiring.
+    participants: [Resource user, Resource, Cache, Resource provider]
+    benefits:
+      - Speed; less load on the provider.
+    liabilities:
+      - Staleness; memory; the need for an eviction strategy.
+    use_when: Expensive lookups or connections reused often.
+    avoid_when: The data changes faster than it is reused.
+    cpp: Keep immutable snapshots (shared_ptr<const T>) and replace them whole.
+    related: [Pooling, Evictor]
+    here:
+      - src/peers/peer_directory.h — known_ is a snapshot of what peers reach, replaced each poll, read without copying.
+
+  - name: Pooling
+    category: resource lifecycle
+    intent: Recycle resources instead of acquiring and releasing them each time.
+    problem: Frequent allocation and release costs time and fragments memory, on the hot path.
+    solution: A pool holds released resources and hands them out again; it grows to a limit and shrinks when idle.
+    participants: [Resource user, Resource pool, Resource, Resource provider]
+    benefits:
+      - No allocation in steady state; bounded memory.
+    liabilities:
+      - Resources must be reset; pool sizing; contention on the pool.
+    use_when: Buffers for every received packet.
+    avoid_when: Allocation is rare.
+    cpp: A pool of shared_ptr whose free test is use_count() == 1, with an acquire fence before reuse.
+    related: [Caching, Evictor, Counted Pointer, Flyweight]
+    here:
+      - src/memory/frame_pool.h — reuses Frames (D-26), sweeps idle slots (src/app/app.cc SweepPeriodically); FramePoolTest.SteadyTrafficDoesNotAllocate.
+
+  - name: Coordinator
+    category: resource lifecycle
+    intent: Keep the system consistent when a task spans several participants, by coordinating their updates (all or none).
+    problem: A change touches several components; a failure in one leaves the others inconsistent.
+    solution: A coordinator asks every participant to prepare, then commits or aborts them all.
+    participants: [Task, Participant, Coordinator, Client]
+    benefits:
+      - Consistency across components.
+    liabilities:
+      - Latency; blocking when the coordinator fails.
+    use_when: A settings change that must apply to all components or none.
+    avoid_when: Components can be rebuilt from scratch instead.
+    cpp: Build the new set beside the old; switch only if all built (generation swap).
+    related: [Resource Lifecycle Manager, Component Configurator]
+    here:
+      - src/app/app.cc — a new generation that cannot start falls back to the last settings that worked, so the server is never half-configured.
+      - src/core/atomic_file.h — a settings file is replaced whole or not at all.
+
+  - name: Resource Lifecycle Manager
+    category: resource lifecycle
+    intent: Decouple the management of resources' lifecycles from their use, with a manager that creates, tracks and releases them.
+    problem: Many resources with dependencies between them; every user managing lifetimes leads to leaks and use-after-free.
+    solution: A central manager owns resources and their dependencies and releases them in the right order.
+    participants: [Resource user, Resource, Resource lifecycle manager, Resource provider]
+    benefits:
+      - One place for order of creation and destruction; leaks and dangling references are avoided.
+    liabilities:
+      - A central component to maintain.
+    use_when: Components that reference each other across threads.
+    avoid_when: Simple ownership trees.
+    cpp: The composition root owns everything; declaration order is reverse destruction order; stop threads before destroying what their work refers to.
+    related: [Coordinator, Whole-Part, Component Configurator]
+    here:
+      - src/app/app.cc — RunGeneration owns a generation; stop_threads joins the io threads, then polls what stop() left queued while components still exist.
+
+  # -------------------------------------------------------------- resource release
+  - name: Leasing
+    category: resource release
+    intent: Grant a resource for a limited time; it is released unless the lease is renewed.
+    problem: Users that vanish (crash, unplug, network loss) never release what they hold.
+    solution: The provider grants a lease with a duration; the user renews; expiry releases.
+    participants: [Resource user, Resource, Lease, Lease holder, Grantor]
+    benefits:
+      - Self-cleaning; robust against vanished users.
+    liabilities:
+      - Renewal traffic; choosing durations; clock assumptions.
+    use_when: Sessions and sources over a network.
+    avoid_when: Users always release explicitly and cannot vanish.
+    cpp: A deadline per holder on a monotonic Clock; renewal moves it.
+    related: [Evictor, Lookup]
+    here:
+      - src/translators/sacn/sacn_input.h — a silent console is lost by its timer (SacnInputTest.LosesASilentConsoleByItsTimer).
+      - src/outputs/wsc/wsc_link.h — gives up on a silent next hop.
+      - libwsc_server/session.h — keepalives.
+
+  - name: Evictor
+    category: resource release
+    intent: Release resources that are no longer, or least, used, to bound memory and handles.
+    problem: Caches and pools only grow; long-running servers run out.
+    solution: An evictor tracks use and, by a strategy (LRU, idle time), releases resources.
+    participants: [Resource user, Resource, Evictor, Eviction strategy]
+    benefits:
+      - Bounded resource use.
+    liabilities:
+      - Cost of tracking use; evicting something about to be used.
+    use_when: Any table keyed by something that appears over time (addresses, ids, URLs).
+    avoid_when: The key set is fixed.
+    cpp: Store last-used time; sweep on a timer.
+    related: [Caching, Pooling, Leasing]
+    here:
+      - src/memory/frame_pool.h — idle slots age out (slot_idle_timeout).
+      - src/outputs/rdm/rdm_transactions.h — without_queue_ and turns_ are pruned to present devices.
+      - "src/peers/peer_directory.h — not applied: links_ keeps a WscLink per peer URL ever seen, because a link must outlive the io_context's run and Choose() hands out raw pointers. Bounded by the peer URLs; revisit if addresses churn."

@@ -1,0 +1,67 @@
+#+title: Design patterns
+
+A catalog of the design patterns the server's design is checked against,
+as data: one YAML file per book.
+
+| File         | Book                                                                    |
+|--------------+-------------------------------------------------------------------------|
+| =gof.yaml=   | Gamma et al., /Design Patterns/ (1994)                                   |
+| =posa1.yaml= | Buschmann et al., /POSA 1: A System of Patterns/ (1996)                 |
+| =posa2.yaml= | Schmidt et al., /POSA 2: Patterns for Concurrent and Networked Objects/ (2000) |
+| =posa3.yaml= | Kircher, Jain, /POSA 3: Patterns for Resource Management/ (2004)        |
+
+The entries summarise each pattern in our own words; read the books for the
+full descriptions.
+
+* Schema
+
+Each file has a =book= (=key=, =title=, =authors=, =year=) and a list of
+=patterns=. Each pattern has:
+
+- =name=, =category= :: as the book groups it
+- =intent= :: the pattern in one sentence
+- =problem= :: when the need arises
+- =solution= :: the structure that answers it
+- =participants= :: the roles in the structure
+- =benefits=, =liabilities= :: the consequences, both ways
+- =use_when=, =avoid_when= :: when to choose it, and when not
+- =cpp= :: how it is written in modern C++ with Asio and Abseil
+- =related= :: patterns that combine with it or compete with it
+- =here= :: where the server uses it, as =path — how=; empty when it does not
+
+* Use
+
+When designing a component, name the patterns it applies and the liability
+of each that matters here. Prefer the form a pattern already has in the
+code, such as a strand for Active Object or =Create()= for a fallible
+constructor. Keep =here= current when the code changes.
+
+* House rules
+
+What the catalog means for this code, from the critique of the server:
+
+- Half-Sync/Half-Async :: the asynchronous side (a strand, an io thread)
+  never waits for the synchronous side: no join, no blocking get, no
+  destroying a running =std::jthread= on a strand. Keep a replaced worker
+  until it reports, then drop it.
+- Half-Sync/Half-Async :: blocking calls to several remote parties run at
+  once, so one that does not answer costs its timeout once.
+- Active Object :: an executor documented as "runs one thread" may be given
+  a strand; never the bare executor of the io_context, which runs several.
+- Template Method :: an output whose shape is "streams of a protocol on a
+  strand, sent when due" is a =StreamsAdapter<Streams>=, not a copy of its
+  skeleton.
+- Counted Pointer :: reuse on =use_count() == 1= needs an acquire fence.
+
+* Decisions not to apply a pattern
+
+- Evictor for =PeerDirectory::links_= :: see =posa3.yaml=, Evictor.
+- One DNS-SD thread for the announcer, the peer browse and the broker
+  finder (Half-Sync/Half-Async) :: their first libdbus connections race
+  inside libdbus, which TSan cannot see into (=tools/tsan.supp=). One
+  thread would remove the race but needs the announcer and the browser to
+  be deleted on a shared thread; not worth it for a race in libdbus's own
+  lazy setup.
+- Splitting =App::RunGeneration()= into per-protocol units :: deferred to
+  the first new protocol (PLAN.org, phase 13), when the shape of a unit is
+  known.

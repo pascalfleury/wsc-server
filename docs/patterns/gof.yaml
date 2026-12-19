@@ -1,0 +1,420 @@
+# Design patterns from Gamma, Helm, Johnson and Vlissides, "Design Patterns:
+# Elements of Reusable Object-Oriented Software" (Addison-Wesley, 1994), the
+# "Gang of Four" book. Each entry is a summary in our own words, not the
+# book's text. `here` names where the pattern appears in this server; an
+# empty list means it is not used. Schema: docs/patterns/README.org.
+book:
+  key: gof
+  title: "Design Patterns: Elements of Reusable Object-Oriented Software"
+  authors: [Erich Gamma, Richard Helm, Ralph Johnson, John Vlissides]
+  year: 1994
+patterns:
+  # ---------------------------------------------------------------- creational
+  - name: Abstract Factory
+    category: creational
+    intent: Create families of related objects through one interface, without naming their concrete classes.
+    problem: Code must work with several interchangeable families (a platform, a backend, a test double) and must not mix members of different families.
+    solution: An interface with one creation method per product; one concrete factory per family. Clients receive a factory and ask it for products.
+    participants: [AbstractFactory, ConcreteFactory, AbstractProduct, ConcreteProduct, Client]
+    benefits:
+      - Swapping a whole family is one change at the composition root.
+      - Products of one family stay consistent with each other.
+    liabilities:
+      - Adding a new kind of product changes every factory.
+      - One more indirection for readers when there is only one family.
+    use_when: There are at least two real families today, such as production and test, or one OS backend per platform.
+    avoid_when: There is one family and a test can inject the single product directly.
+    cpp: Often a std::function or absl::AnyInvocable that returns a std::unique_ptr, instead of a class hierarchy. Pass it in; never reach it through a global.
+    related: [Factory Method, Prototype, Singleton]
+    here:
+      - libwsc_server/ws_server.h — the server takes a factory that makes one PacketHandler per session; tests pass FakePacketHandler.
+      - libwsc_server/frame.h — FrameSource chooses how a session's buffers are made (FramePool in production, HeapFrameSource in tests).
+
+  - name: Builder
+    category: creational
+    intent: Separate the step-by-step construction of a complex object from its representation.
+    problem: An object needs many optional parts or an ordered assembly, and a constructor with many parameters is unreadable and error-prone.
+    solution: A builder object collects the parts through named steps, then produces the finished object; a director may fix the order of steps.
+    participants: [Builder, ConcreteBuilder, Director, Product]
+    benefits:
+      - Construction reads as named steps.
+      - The finished object can be immutable and always valid.
+    liabilities:
+      - Extra class per product.
+      - Validation moves to the final build step, so errors appear late.
+    use_when: Construction has many optional parts or ordering constraints, or the same steps build different representations.
+    avoid_when: A struct with designated initializers (C++20) already names every field.
+    cpp: Prefer an options struct with designated initializers and defaults; use a builder only when steps must run in order or validate across fields.
+    related: [Abstract Factory, Composite]
+    here:
+      - src/app/app.cc — RunGeneration assembles one generation of components in order; it is the director and builder in one function.
+
+  - name: Factory Method
+    category: creational
+    intent: Let a subclass or a supplied function decide which class to instantiate.
+    problem: A framework knows when to create an object but not which concrete class the application needs.
+    solution: The framework calls an overridable creation method (or a stored callable); the application provides the concrete product.
+    participants: [Creator, ConcreteCreator, Product, ConcreteProduct]
+    benefits:
+      - The framework stays independent of concrete products.
+    liabilities:
+      - With inheritance, a subclass only to pick a product.
+    use_when: A reusable component must create objects whose type the user decides.
+    avoid_when: The caller can just construct the object and pass it in.
+    cpp: A static Create() returning absl::StatusOr<std::unique_ptr<T>> is the house form of a fallible constructor, a named factory function, not this pattern in the strict sense.
+    related: [Abstract Factory, Template Method]
+    here:
+      - libwsc_server/ws_server.h — the per-session handler factory.
+      - "src/app/app.cc — App::Create, UdpSender::Create, ArtNetListener::Create: named constructors that can fail."
+
+  - name: Prototype
+    category: creational
+    intent: Create new objects by copying a configured instance.
+    problem: Objects are costly to configure, or their exact type is only known at run time, and must be duplicated.
+    solution: Each product implements clone(); clients copy a registered prototype instead of constructing.
+    participants: [Prototype, ConcretePrototype, Client]
+    benefits:
+      - New variants are configured instances, not new classes.
+    liabilities:
+      - Deep versus shallow copy must be decided for every member.
+    use_when: Run-time configured objects are duplicated often.
+    avoid_when: Value types already copy correctly; C++ copy constructors are the prototype mechanism.
+    cpp: Value semantics make this mostly unnecessary; a virtual clone() is needed only for polymorphic copies.
+    related: [Abstract Factory, Composite, Decorator]
+    here: []
+
+  - name: Singleton
+    category: creational
+    intent: Ensure a class has one instance and give a global point of access to it.
+    problem: Exactly one instance of something must exist (a registry, a device), and many parts need it.
+    solution: The class hides its constructor and hands out its single instance through a static accessor.
+    participants: [Singleton]
+    benefits:
+      - One instance, lazily created.
+    liabilities:
+      - Hidden global state, so tests interfere with each other.
+      - Hidden dependencies; order of construction and destruction is hard to control.
+    use_when: Almost never in application code; only for process-wide facts the OS also treats as global.
+    avoid_when: The object can be created at the composition root and passed in, which is nearly always.
+    cpp: If unavoidable, a function-local static (thread-safe since C++11). Prefer dependency injection.
+    related: [Abstract Factory, Thread-Specific Storage]
+    here: []
+
+  # ---------------------------------------------------------------- structural
+  - name: Adapter
+    category: structural
+    intent: Convert the interface of a class into the interface clients expect.
+    problem: An existing component has the right behaviour but the wrong interface.
+    solution: A wrapper implements the expected interface and translates each call to the adaptee.
+    participants: [Target, Adapter, Adaptee, Client]
+    benefits:
+      - Reuse a component without changing it or its clients.
+    liabilities:
+      - Translation can hide costs or mismatched semantics.
+    use_when: Integrating a library or protocol whose interface differs from the one the system defines.
+    avoid_when: You own both sides and can change one.
+    cpp: Usually composition (hold the adaptee), rarely private inheritance.
+    related: [Bridge, Decorator, Proxy, Facade, Wrapper Facade]
+    here:
+      - src/routing/output_adapter.h — every downstream protocol is adapted to OutputAdapter (Place, Submit, RemoveSource).
+      - src/rdmnet/link.h — wraps ETC's RDMnet library for the server.
+
+  - name: Bridge
+    category: structural
+    intent: Decouple an abstraction from its implementation so both can vary independently.
+    problem: An abstraction has several variants and several implementations, and subclassing every combination explodes.
+    solution: The abstraction holds a reference to an implementor interface and forwards the implementation-specific work to it.
+    participants: [Abstraction, RefinedAbstraction, Implementor, ConcreteImplementor]
+    benefits:
+      - Abstraction and implementation change and are tested separately.
+    liabilities:
+      - An extra interface and indirection.
+    use_when: Two dimensions of variation, such as what a session does and what it talks over.
+    avoid_when: Only one dimension varies.
+    cpp: Pimpl is a degenerate Bridge used for compile-time isolation.
+    related: [Adapter, Abstract Factory, Strategy]
+    here:
+      - libwsc_server/session.h — Session (decoding, keepalives) over SessionTransport; libwsc_server/rtc_transports.h gives WebSocketTransport and PeerTransport.
+
+  - name: Composite
+    category: structural
+    intent: Compose objects into trees and treat single objects and groups the same way.
+    problem: Clients must handle part-whole hierarchies without telling leaves from containers.
+    solution: Leaf and container implement one component interface; a container forwards operations to its children.
+    participants: [Component, Leaf, Composite, Client]
+    benefits:
+      - Uniform client code; new kinds of node fit in.
+    liabilities:
+      - The shared interface can be too general, allowing meaningless operations on leaves.
+    use_when: The domain is really a tree.
+    avoid_when: The structure is flat; a vector is enough.
+    cpp: std::variant of node kinds plus std::visit when the node set is closed.
+    related: [Decorator, Iterator, Visitor, Whole-Part]
+    here:
+      - src/config/config_store.h — the cfg tree of per-component nodes.
+      - src/config/live_tree.h — state and info trees whose nodes are read from their owners.
+      - src/routing/fan_in.h — FanIn makes several adapters' replies look like one ReplySink.
+
+  - name: Decorator
+    category: structural
+    intent: Attach responsibilities to an object dynamically by wrapping it in an object with the same interface.
+    problem: Extra behaviour is needed on some objects, in combinations, without a subclass per combination.
+    solution: A decorator implements the component interface, holds a component, and adds behaviour before or after forwarding.
+    participants: [Component, ConcreteComponent, Decorator, ConcreteDecorator]
+    benefits:
+      - Responsibilities combine at run time.
+    liabilities:
+      - Many small objects; identity checks see the wrapper, not the core.
+    use_when: Orthogonal additions (counting, feedback, logging) on an interface.
+    avoid_when: The addition is always present; put it in the class.
+    cpp: Hold the wrapped object by std::unique_ptr when the decorator owns it.
+    related: [Adapter, Composite, Strategy, Interceptor]
+    here:
+      - src/feedback/feedback_session.h — FeedbackSession wraps RoutedSession (src/routing/routed_session.h) and adds the session's feedback subscription.
+
+  - name: Facade
+    category: structural
+    intent: Provide one simple interface to a subsystem.
+    problem: A subsystem has many classes, and most clients need only a few common operations.
+    solution: A facade class offers those operations and coordinates the subsystem's classes.
+    participants: [Facade, Subsystem classes]
+    benefits:
+      - Clients depend on fewer things; the subsystem can change behind it.
+    liabilities:
+      - It can grow into a god object.
+    use_when: A layer boundary needs a narrow entry.
+    avoid_when: It would only pass calls through one to one.
+    cpp: Often a class that owns the subsystem's objects and exposes a few methods.
+    related: [Mediator, Wrapper Facade, Layers]
+    here:
+      - src/usb_dmx/usb_dmx_service.h — UsbDmxService hides scanning, probing and drivers behind DmxPortDirectory.
+      - src/api/api_server.h — the HTTP API over cfg, state and info trees.
+
+  - name: Flyweight
+    category: structural
+    intent: Share fine-grained objects to support large numbers of them efficiently.
+    problem: Many objects hold the same intrinsic data, and copies cost too much memory or time.
+    solution: Shared immutable flyweights hold the intrinsic state; clients pass the extrinsic state with each call.
+    participants: [Flyweight, FlyweightFactory, Client]
+    benefits:
+      - Memory and copying drop sharply.
+    liabilities:
+      - The state must be split into shared and per-use parts; sharing needs immutability.
+    use_when: The same immutable data is referenced from many places.
+    avoid_when: The objects are few or mutable.
+    cpp: std::shared_ptr<const T> as the shared intrinsic state.
+    related: [Composite, Counted Pointer, Pooling]
+    here:
+      - libwsc_server/frame.h — one received Frame is shared read-only (shared_ptr<const Frame>) by every adapter a packet fans out to; src/routing/message.h copies share it (N-02).
+
+  - name: Proxy
+    category: structural
+    intent: Provide a surrogate for another object to control access to it.
+    problem: Access to an object must be remote, lazy, guarded or counted, without clients knowing.
+    solution: The proxy implements the subject's interface and forwards to the real subject, adding its control.
+    participants: [Subject, RealSubject, Proxy]
+    benefits:
+      - Distribution, laziness and protection are invisible to clients.
+    liabilities:
+      - Hidden latency and failure modes (a remote proxy can fail where a local call cannot).
+    use_when: The real object is remote, costly, or needs guarding.
+    avoid_when: The control can be explicit at the call site.
+    cpp: Smart pointers are proxies; so is any class forwarding to a remote endpoint.
+    related: [Adapter, Decorator, POSA1 Proxy, Forwarder-Receiver]
+    here:
+      - src/outputs/wsc/wsc_link.h — WscLink is an OutputAdapter that stands for the adapters of another server (remote proxy).
+
+  # ---------------------------------------------------------------- behavioural
+  - name: Chain of Responsibility
+    category: behavioral
+    intent: Pass a request along a chain of handlers until one handles it.
+    problem: The sender must not know which of several receivers handles a request.
+    solution: Each handler either handles the request or passes it to its successor.
+    participants: [Handler, ConcreteHandler, Client]
+    benefits:
+      - Loose coupling between sender and receivers; the chain is configurable.
+    liabilities:
+      - A request may go unhandled; tracing who handled it is harder.
+    use_when: An ordered set of fallbacks, such as here, then a peer, then a next hop.
+    avoid_when: One lookup decides the receiver; use a map.
+    cpp: A vector of handlers tried in order is usually clearer than linked objects.
+    related: [Composite, Command, Interceptor]
+    here:
+      - src/routing/router.cc — Route tries the local adapter (by Placement), then the peers, then the next hop; it is written as one function, not a chain of objects.
+
+  - name: Command
+    category: behavioral
+    intent: Encapsulate a request as an object so it can be queued, logged, undone or passed around.
+    problem: Requests must be issued without knowing the receiver or must be deferred.
+    solution: A command object holds the receiver and arguments and exposes execute().
+    participants: [Command, ConcreteCommand, Invoker, Receiver, Client]
+    benefits:
+      - Queuing, deferral and undo become possible.
+    liabilities:
+      - Many small classes, unless callables are used.
+    use_when: Work must cross a thread or strand, or be queued and retried.
+    avoid_when: A direct call works.
+    cpp: A lambda posted to an executor is a command; absl::AnyInvocable for move-only captures.
+    related: [Command Processor, Memento, Active Object]
+    here:
+      - src/outputs/streams_adapter.h — Submit and Post post lambdas to the adapter's strand.
+      - src/usb_dmx/device_monitor.h — DeviceMonitor returns Actions (close, probe, open) that the service executes.
+
+  - name: Interpreter
+    category: behavioral
+    intent: Represent a grammar as classes and interpret sentences with them.
+    problem: A small language recurs and must be evaluated.
+    solution: One class per grammar rule; an abstract syntax tree evaluates itself.
+    participants: [AbstractExpression, TerminalExpression, NonterminalExpression, Context]
+    benefits:
+      - Grammar is easy to extend for small languages.
+    liabilities:
+      - Does not scale to large grammars; slow.
+    use_when: A tiny language such as address patterns.
+    avoid_when: A parser library or regular expression already fits.
+    cpp: A compiled matcher (precomputed segments) beats walking a tree per call.
+    related: [Composite, Visitor]
+    here:
+      - src/common/address_pattern.h — OSC-style address patterns compiled to segments and matched.
+
+  - name: Iterator
+    category: behavioral
+    intent: Access the elements of an aggregate sequentially without exposing its representation.
+    problem: Clients must traverse different containers in one way.
+    solution: An iterator object keeps the traversal position.
+    participants: [Iterator, Aggregate]
+    benefits:
+      - Uniform traversal; several traversals at once.
+    liabilities:
+      - Invalidation when the aggregate changes.
+    use_when: Always, through the standard library.
+    avoid_when: Never hand-roll one when a range or span works.
+    cpp: Ranges, std::span, begin/end. Expose std::span<const T> instead of the container.
+    related: [Composite, Visitor]
+    here:
+      - src/outputs/streams_adapter.h — WithStreams hands out std::span<const NamedStream>.
+
+  - name: Mediator
+    category: behavioral
+    intent: Define an object that encapsulates how a set of objects interact.
+    problem: Many objects refer to each other directly, and the web of references is hard to change.
+    solution: Colleagues talk only to the mediator, which coordinates them.
+    participants: [Mediator, ConcreteMediator, Colleague]
+    benefits:
+      - Colleagues stay decoupled; interaction lives in one place.
+    liabilities:
+      - The mediator can become a monolith.
+    use_when: Many-to-many interaction among components.
+    avoid_when: Two objects talk one way.
+    cpp: Often a stateless object holding references, called from many threads.
+    related: [Facade, Observer, Broker]
+    here:
+      - src/routing/router.h — sessions and inputs never know the adapters; the Router connects them.
+      - src/feedback/feedback_router.h — devices never know the sessions.
+
+  - name: Memento
+    category: behavioral
+    intent: Capture an object's state externally so it can be restored later, without breaking encapsulation.
+    problem: Undo or fallback needs earlier state that the object must not expose.
+    solution: The originator writes an opaque memento; a caretaker stores it and hands it back.
+    participants: [Originator, Memento, Caretaker]
+    benefits:
+      - Restore points without exposing internals.
+    liabilities:
+      - Memory for snapshots; versioning of stored state.
+    use_when: Fallback to a last known good state.
+    avoid_when: The state is already a public value type.
+    cpp: The snapshot is usually a value (a JSON document, a struct).
+    related: [Command, State]
+    here:
+      - src/app/app.cc — settings that cannot start fall back to the last settings that worked (AppTest.SettingsThatCannotStartFallBackToTheLastThatWorked).
+
+  - name: Observer
+    category: behavioral
+    intent: When one object changes state, notify its dependents automatically.
+    problem: Objects must react to another object's changes without tight coupling.
+    solution: Observers register with a subject; the subject notifies them on change.
+    participants: [Subject, Observer, ConcreteSubject, ConcreteObserver]
+    benefits:
+      - Subjects do not know concrete observers.
+    liabilities:
+      - Notification order and re-entrancy surprises; dangling observers; cost of notifying many.
+    use_when: Several independent consumers of one change.
+    avoid_when: One consumer; a direct call or a returned value is clearer.
+    cpp: Return a registration handle and unregister in the destructor; never notify while holding the subject's lock if observers can call back.
+    related: [Publisher-Subscriber, Mediator]
+    here:
+      - src/config/config_store.h — OnChange / RemoveOnChange listeners.
+      - libwsc_server/packet_handler.h — ReplySink and FeedbackSink receive results and feedback.
+
+  - name: State
+    category: behavioral
+    intent: Let an object change its behaviour when its internal state changes, as if it changed class.
+    problem: Behaviour depends on state, and conditionals on the state spread across methods.
+    solution: One object per state; the context delegates to its current state object.
+    participants: [Context, State, ConcreteState]
+    benefits:
+      - State-specific behaviour is local; transitions are explicit.
+    liabilities:
+      - Many classes for small machines.
+    use_when: A protocol or lifecycle with several states and many events.
+    avoid_when: Two or three states; an enum and a switch read better.
+    cpp: std::variant of state structs plus std::visit makes illegal states unrepresentable.
+    related: [Strategy, Flyweight]
+    here:
+      - src/outputs/wsc/wsc_link.h — per-source session, retry_after and backoff form a connection state machine.
+      - src/shaping/universe_merge.h — LockedRange is the locked state of an exclusive range.
+
+  - name: Strategy
+    category: behavioral
+    intent: Define a family of algorithms, make them interchangeable, and let the client choose.
+    problem: One algorithm is hard-coded where several are needed, or tests need a replacement.
+    solution: An interface for the algorithm; the context holds one and delegates to it.
+    participants: [Strategy, ConcreteStrategy, Context]
+    benefits:
+      - Algorithms vary independently from their users; easy test doubles.
+    liabilities:
+      - Clients must know which strategy to pick.
+    use_when: Interchangeable behaviour chosen at construction (time source, sender, merge policy).
+    avoid_when: Only one algorithm exists and no test needs another.
+    cpp: Static strategy via a template parameter (policy-based design) when chosen at compile time; virtual interface or std::function at run time.
+    related: [State, Template Method, Bridge, Strategized Locking]
+    here:
+      - libwsc_server/clock.h — Clock (SystemClock, FakeClock).
+      - src/outputs/datagram_sender.h — DatagramSender (UdpSender, fakes).
+      - src/midi/midi_sender.h and src/midi_ports/midi_system.h — MIDI output and OS MIDI behind interfaces.
+      - src/outputs/streams_adapter.h — StreamsAdapter<Streams>, a compile-time strategy for each protocol's logic (sACN, Art-Net, OSC, MIDI, DMX512).
+
+  - name: Template Method
+    category: behavioral
+    intent: Define an algorithm's skeleton and let subclasses fill in steps.
+    problem: Several classes share an algorithm and differ in steps.
+    solution: A base class method calls abstract or hook steps that subclasses override.
+    participants: [AbstractClass, ConcreteClass]
+    benefits:
+      - The shared algorithm is written once.
+    liabilities:
+      - Inheritance couples subclasses to the base's order; hard to follow across files.
+    use_when: An invariant sequence with a few varying steps.
+    avoid_when: Composition (a strategy object or template parameter) works.
+    cpp: The template-parameter form (StreamsAdapter calls Streams::Apply, Tick, Remove) avoids virtual inheritance.
+    related: [Strategy, Factory Method]
+    here:
+      - src/outputs/streams_adapter.h — the strand, timer, counting and reporting skeleton is shared; each protocol supplies Apply, Remove, Tick, Named and an optional Reaches. RdmAdapter and WscLink have their own, for transactions and connections.
+
+  - name: Visitor
+    category: behavioral
+    intent: Add operations over an object structure without changing its classes.
+    problem: Many unrelated operations over a stable set of node types.
+    solution: Each node accepts a visitor; the visitor has one method per node type (double dispatch).
+    participants: [Visitor, ConcreteVisitor, Element, ConcreteElement, ObjectStructure]
+    benefits:
+      - New operations without touching the nodes.
+    liabilities:
+      - Adding a node type changes every visitor.
+    use_when: Closed set of types, open set of operations.
+    avoid_when: The type set changes often.
+    cpp: std::variant plus std::visit with an overload set; the compiler checks every alternative is handled.
+    related: [Composite, Interpreter]
+    here:
+      - libwsc/packet.h — Packet::body is a std::variant of the packet types, handled with std::visit and std::holds_alternative.

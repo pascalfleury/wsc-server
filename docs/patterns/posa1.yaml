@@ -1,0 +1,308 @@
+# Patterns from Buschmann, Meunier, Rohnert, Sommerlad and Stal,
+# "Pattern-Oriented Software Architecture, Volume 1: A System of Patterns"
+# (Wiley, 1996). Summaries in our own words. Schema: docs/patterns/README.org.
+book:
+  key: posa1
+  title: "Pattern-Oriented Software Architecture, Volume 1: A System of Patterns"
+  authors: [Frank Buschmann, Regine Meunier, Hans Rohnert, Peter Sommerlad, Michael Stal]
+  year: 1996
+patterns:
+  # ------------------------------------------- architectural: from mud to structure
+  - name: Layers
+    category: architectural / from mud to structure
+    intent: Structure a system as groups of subtasks at different levels of abstraction, each using only the levels below.
+    problem: A large system mixes low-level and high-level concerns, so changes ripple everywhere and parts cannot be reused or tested alone.
+    solution: Order the parts into layers; layer N offers services to N+1 and uses only N and below. Strict layering allows only N-1.
+    participants: [Layer, Service interface]
+    benefits:
+      - Lower layers are reusable and testable alone.
+      - Dependencies point one way, so a layer can be replaced.
+    liabilities:
+      - Cascades of pass-through calls if layers are too thin.
+      - The right number of layers is hard to choose; changing it later is costly.
+    use_when: The system has clear levels (wire codec, protocol, engine, control, process).
+    avoid_when: The parts are peers with no ordering.
+    cpp: Enforce with build targets and a dependency checker; a lower target must not link a higher one.
+    related: [Microkernel, Pipes and Filters, Facade]
+    here:
+      - tools/check_deps.py — foundation, protocols, engine, control and integration; the build fails on an upward edge or a cycle (D-32).
+
+  - name: Pipes and Filters
+    category: architectural / from mud to structure
+    intent: Process a stream of data through a sequence of independent steps connected by channels.
+    problem: Data passes through several transformations that should be reorderable, replaceable and possibly concurrent.
+    solution: Each filter reads input, transforms it and writes output; pipes connect filters and may buffer.
+    participants: [Filter, Pipe, Data source, Data sink]
+    benefits:
+      - Filters are reusable and testable alone; stages can run concurrently.
+    liabilities:
+      - Shared state between filters breaks the model; error handling across the pipe is hard; copying between stages costs.
+    use_when: A clear data flow such as decode, route, merge, shape, encode, send.
+    avoid_when: Steps need lots of shared state or interaction.
+    cpp: Zero-copy hand-over with shared immutable buffers; strands as the pipe between stages.
+    related: [Layers, Active Object]
+    here:
+      - "src/routing/router.h, src/shaping/universe_merge.h, src/shaping/stream_slot.h — decoded packet, route, merge of sources, latest-value slot, protocol encoder, sender (DATAPATH.org)."
+      - src/translators/sacn/sacn_input.h — input translators are sources that feed the same pipe.
+
+  - name: Blackboard
+    category: architectural / from mud to structure
+    intent: Let several specialised components cooperate on a problem with no deterministic solution by sharing a common data store.
+    problem: No known algorithm solves the problem; partial solutions from different experts must be combined.
+    solution: Knowledge sources read and write a shared blackboard; a control component chooses which source runs next.
+    participants: [Blackboard, Knowledge source, Control]
+    benefits:
+      - Experiments with strategies are easy.
+    liabilities:
+      - Hard to test, non-deterministic, slow.
+    use_when: Speech recognition, sensor fusion, and similar open problems.
+    avoid_when: The algorithm is known, as in this server.
+    cpp: Rare in systems code.
+    related: [Publisher-Subscriber]
+    here: []
+
+  # ------------------------------------------------- architectural: distributed
+  - name: Broker
+    category: architectural / distributed systems
+    intent: Structure distributed components that interact by remote calls through an intermediary that locates servers and forwards requests.
+    problem: Clients must reach services without knowing where they run or how to reach them.
+    solution: Servers register with the broker; clients send requests to it; it forwards and returns the replies. Proxies hide the broker on both sides.
+    participants: [Client, Server, Broker, Client-side proxy, Server-side proxy, Bridge]
+    benefits:
+      - Location transparency; servers can move or be added.
+    liabilities:
+      - Extra hop of latency; the broker is a single point of failure.
+    use_when: Many clients and services across machines.
+    avoid_when: One hop with known addresses suffices.
+    cpp: Usually a protocol and a directory rather than one central process.
+    related: [Proxy, Forwarder-Receiver, Client-Dispatcher-Server, Mediator]
+    here:
+      - src/routing/router.h with src/routing/peers.h — a server forwards a packet it cannot output to the peer that can, found by name (D-46); there is no central broker, each server is one.
+
+  # ------------------------------------------------- architectural: interactive
+  - name: Model-View-Controller
+    category: architectural / interactive systems
+    intent: Divide an interactive application into model (data and logic), views (display) and controllers (input).
+    problem: The same data needs several presentations that stay consistent, and the user interface changes more often than the logic.
+    solution: Views observe the model; controllers turn input into model changes.
+    participants: [Model, View, Controller]
+    benefits:
+      - Several synchronised views; UI changes do not touch the model.
+    liabilities:
+      - Complexity for simple UIs; chatty updates.
+    use_when: A UI with several views of one model.
+    avoid_when: A headless server.
+    cpp: The server's HTTP API plays the model's role for an external UI.
+    related: [Observer, Presentation-Abstraction-Control]
+    here: []
+
+  - name: Presentation-Abstraction-Control
+    category: architectural / interactive systems
+    intent: Build an interactive system as a hierarchy of cooperating agents, each with its own presentation, abstraction and control.
+    problem: An interactive system has semi-independent parts with their own UI and data.
+    solution: A tree of PAC agents; control parts talk to parent and child agents.
+    participants: [Top-level agent, Intermediate agent, Bottom-level agent]
+    benefits:
+      - Separation of concerns per agent; supports distribution.
+    liabilities:
+      - Many agents and much communication.
+    use_when: Large interactive systems with independent parts.
+    avoid_when: A headless server.
+    cpp: Rare.
+    related: [Model-View-Controller]
+    here: []
+
+  # ------------------------------------------------- architectural: adaptable
+  - name: Microkernel
+    category: architectural / adaptable systems
+    intent: Separate a minimal functional core from extended functionality and customer-specific parts.
+    problem: A system must adapt to changing requirements and run on several platforms, with several views of the same core.
+    solution: A microkernel offers core services; internal servers extend it; external servers offer views; adapters hide the kernel from clients.
+    participants: [Microkernel, Internal server, External server, Adapter, Client]
+    benefits:
+      - Portability and extensibility.
+    liabilities:
+      - Performance cost of indirection; designing the kernel's interface is hard.
+    use_when: A platform with many plug-ins.
+    avoid_when: The feature set is known and compiled in.
+    cpp: The router plus OutputAdapter registration is a light form (core routes; protocols plug in).
+    related: [Layers, Broker, Reflection, Component Configurator]
+    here:
+      - src/routing/router.h — the core knows only OutputAdapter; protocol adapters register by (protocol, iface).
+
+  - name: Reflection
+    category: architectural / adaptable systems
+    intent: Change a system's structure and behaviour at run time through a meta level that describes it.
+    problem: Software must change without recompiling, and its own structure must be inspectable.
+    solution: A meta level holds self-description (types, configuration); the base level uses it; a meta-object protocol changes it.
+    participants: [Base level, Meta level, Metaobject protocol]
+    benefits:
+      - Run-time adaptability; self-description for tools.
+    liabilities:
+      - Harder to reason about; errors move to run time.
+    use_when: Configuration-driven behaviour with schemas.
+    avoid_when: A compiled-in choice is enough.
+    cpp: JSON schemas and a config tree that components read at start are a limited meta level.
+    related: [Microkernel, Component Configurator]
+    here:
+      - src/config/config_store.h and src/api/api_server.h — each node has a schema served by the API; values validated against it at the boundary.
+
+  # ---------------------------------------------- design: structural decomposition
+  - name: Whole-Part
+    category: design / structural decomposition
+    intent: Aggregate components that together form a semantic unit; the whole encapsulates its parts.
+    problem: A complex object is built from parts that clients must not reach directly.
+    solution: The whole owns its parts, controls their lifetime and exposes an interface; parts are hidden.
+    participants: [Whole, Part]
+    benefits:
+      - Encapsulation; parts can change.
+    liabilities:
+      - Indirection when clients need part-level operations.
+    use_when: An object owns sub-objects whose lifetime it controls.
+    avoid_when: The parts are shared and independent.
+    cpp: Members by value or std::unique_ptr; declaration order sets destruction order.
+    related: [Composite, Facade]
+    here:
+      - src/app/app.cc — RunGeneration owns every component of a generation; declaration order is reverse teardown order.
+
+  # ----------------------------------------------- design: organisation of work
+  - name: Master-Slave
+    category: design / organisation of work
+    intent: A master splits work among identical slaves and combines their results.
+    problem: Work divides into identical independent subtasks; for speed, fault tolerance or accuracy.
+    solution: The master partitions, distributes, waits and combines.
+    participants: [Master, Slave, Client]
+    benefits:
+      - Parallelism; exchangeable slaves.
+    liabilities:
+      - Only for divisible work; the master is a bottleneck.
+    use_when: Divisible batch computation.
+    avoid_when: Event-driven servers.
+    cpp: Thread pools with futures.
+    related: [Leader/Followers]
+    here: []
+
+  # ------------------------------------------------------ design: access control
+  - name: Proxy
+    category: design / access control
+    intent: Clients talk to a representative of a component rather than to the component itself (POSA1's version of GoF Proxy, with variants).
+    problem: Direct access is inefficient, unsafe or impossible (remote, costly, shared).
+    solution: Variants are remote, protection, cache, synchronisation, counting, virtual and firewall proxies.
+    participants: [Client, Abstract original, Proxy, Original]
+    benefits:
+      - Efficiency and safety without changing clients.
+    liabilities:
+      - Indirection; the proxy can hide failure modes.
+    use_when: A remote or costly component.
+    avoid_when: The client should see the cost explicitly.
+    cpp: See GoF Proxy.
+    related: [GoF Proxy, Broker, Forwarder-Receiver]
+    here:
+      - src/outputs/wsc/wsc_link.h — remote proxy for another server's adapters.
+
+  # ------------------------------------------------------------- design: management
+  - name: Command Processor
+    category: design / management
+    intent: Separate the request for a service from its execution; a processor manages command objects, schedules them, stores them for undo.
+    problem: Requests must be queued, scheduled, retried, logged or undone.
+    solution: Controllers create command objects; a command processor executes and keeps them.
+    participants: [Abstract command, Command, Controller, Command processor, Supplier]
+    benefits:
+      - Flexible scheduling; undo and retry; logging.
+    liabilities:
+      - Many command classes; indirection.
+    use_when: Requests with policy around them (one at a time, timeouts, retries).
+    avoid_when: Calls complete synchronously with no policy.
+    cpp: A queue of structs plus a state machine for the one in flight.
+    related: [Command, Active Object]
+    here:
+      - src/outputs/rdm/rdm_transactions.h — queues RDM requests per port, one in flight, with timeouts, background polling and QUEUED_MESSAGE follow-up.
+
+  - name: View Handler
+    category: design / management
+    intent: Manage all the views a system offers; open, close, coordinate and update them.
+    problem: Applications with many views must keep them consistent.
+    solution: A view handler creates views and coordinates their updates.
+    participants: [View handler, Abstract view, Specific view, Supplier]
+    benefits:
+      - Uniform view management.
+    liabilities:
+      - Indirection; performance with many views.
+    use_when: A desktop UI.
+    avoid_when: A headless server.
+    cpp: Not applicable here.
+    related: [Model-View-Controller]
+    here: []
+
+  # ------------------------------------------------------- design: communication
+  - name: Forwarder-Receiver
+    category: design / communication
+    intent: Make inter-process communication transparent by encapsulating it in forwarders and receivers.
+    problem: Peers communicate, and the transport mechanism must be replaceable without changing them.
+    solution: A forwarder marshals and sends messages; a receiver receives and unmarshals them; peers know only names.
+    participants: [Peer, Forwarder, Receiver]
+    benefits:
+      - Transport is exchangeable; peers stay simple.
+    liabilities:
+      - No location transparency on its own; needs a name service.
+    use_when: Peer-to-peer messaging between processes.
+    avoid_when: In-process calls.
+    cpp: Session (receiver) and WscLink (forwarder) over the WSC codec.
+    related: [Client-Dispatcher-Server, Broker, Proxy]
+    here:
+      - src/outputs/wsc/wsc_link.h — forwards WSC packets to another server.
+      - libwsc_server/session.h — receives and decodes them.
+
+  - name: Client-Dispatcher-Server
+    category: design / communication
+    intent: A dispatcher between clients and servers provides location transparency through a name service, then steps out of the way.
+    problem: Clients need services whose location they do not know.
+    solution: Servers register with the dispatcher; a client asks it for a channel to a named server, then talks to the server directly.
+    participants: [Client, Dispatcher, Server]
+    benefits:
+      - Location transparency; servers can be replaced.
+    liabilities:
+      - Lookup cost; the dispatcher must be reachable.
+    use_when: Services found by name at run time.
+    avoid_when: Addresses are static.
+    cpp: mDNS/DNS-SD as the name service.
+    related: [Broker, Forwarder-Receiver, Lookup]
+    here:
+      - src/peers/peer_directory.h — finds peers by mDNS and by the cfg list, reads what each reaches, and hands out a link per peer.
+
+  - name: Publisher-Subscriber
+    category: design / communication
+    intent: Keep cooperating components synchronised by one-way change propagation; one publisher notifies any number of subscribers. (POSA1's Observer, with push and pull variants and an event-channel variant.)
+    problem: Several components depend on one source of changes and must not be coupled to it.
+    solution: Subscribers register; the publisher notifies; an event channel may decouple them further and buffer.
+    participants: [Publisher, Subscriber, Event channel]
+    benefits:
+      - Decoupling; dynamic subscription.
+    liabilities:
+      - Slow subscribers need flow control; notification storms.
+    use_when: Feedback and change streams to many sessions.
+    avoid_when: One consumer.
+    cpp: Per-subscriber bounded queues give flow control; never let one slow subscriber block the publisher.
+    related: [Observer, Mediator]
+    here:
+      - src/feedback/feedback_router.h — devices publish; each session has its own latest-value streams and event queue that waits while its client lags (F-41, F-44).
+      - src/api/api_server.h — the change stream (event channel) for API clients.
+
+  # ------------------------------------------------------------------- idioms
+  - name: Counted Pointer
+    category: idiom
+    intent: Manage dynamically allocated shared objects by counting references and deleting at zero.
+    problem: Several owners share an object, and none knows who is last.
+    solution: A handle counts references; the last handle deletes the body.
+    participants: [Handle, Body]
+    benefits:
+      - Safe sharing; no explicit ownership protocol.
+    liabilities:
+      - Cycles leak; atomic counting costs; use_count() is not a synchronisation point.
+    use_when: Shared immutable data, fan-out.
+    avoid_when: One owner; use std::unique_ptr.
+    cpp: std::shared_ptr; break cycles with std::weak_ptr; when reusing on use_count() == 1, add an acquire fence.
+    related: [Flyweight, Pooling]
+    here:
+      - libwsc_server/frame.h — shared Frames.
+      - src/memory/frame_pool.cc — a frame is free when the pool holds the only reference; an acquire fence orders reuse after the last owner's release.

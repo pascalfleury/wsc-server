@@ -149,3 +149,4 @@ Each step ends green before the next one starts.
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)
 - [ ] With the second transactional adapter: extract the transaction policy from the RDM module; with the second connection-based adapter: shared connection handling
 - [ ] Exclusive arbitration and safety rule (F-29) exercised by a machine protocol (Modbus first?)
+- [ ] With the first new protocol: its wiring as a unit of its own that =App= registers, so that =App::RunGeneration()= stops growing with each protocol (Abstract Factory, Component Configurator; =docs/patterns/=)
