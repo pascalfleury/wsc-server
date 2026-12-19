@@ -4,6 +4,7 @@
 #include <dns_sd.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -12,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -56,14 +58,12 @@ struct MdnsBrowse {
     std::unique_ptr<DnsSdOperation> operation;
   };
   // The resolve of one instance on one interface: the context of OnResolved.
-  // It runs as long as the instance is there, and so reports a changed port
-  // or TXT record.
-  // shortcut: Avahi opens a D-Bus connection for each, and D-Bus allows 256
-  // per user; resolve once and stop if a network has that many services.
+  // It runs as long as the instance is there, unless `once` (BrowseMdns()).
   struct Instance {
     MdnsBrowse* browse = nullptr;
     MdnsServiceKey key;
     uint32_t interface = 0;
+    bool once = false;
     std::unique_ptr<DnsSdOperation> operation;
   };
 
@@ -74,8 +74,14 @@ struct MdnsBrowse {
   void Add(const std::string& type, const char* name, const char* domain,
            uint32_t interface);
 
+  // Ends the resolve of an instance resolved once; posted, since the
+  // operation may not end inside its own callback.
+  void EndResolve(const Instance& instance);
+
   asio::any_io_executor executor;
   MdnsBrowseEvents events;
+  size_t max_resolves = 0;
+  std::shared_ptr<int> alive = std::make_shared<int>(0);  // see EndResolve()
   std::vector<std::unique_ptr<Type>> types;
   absl::btree_map<std::pair<MdnsServiceKey, uint32_t>,
                   std::unique_ptr<Instance>>
@@ -100,6 +106,7 @@ void DNSSD_API OnResolved(DNSServiceRef /*ref*/, DNSServiceFlags /*flags*/,
                             .host = std::string(absl::StripSuffix(host, ".")),
                             .port = ntohs(port),
                             .txt = DecodeTxt(txt_size, txt)});
+  if (instance->once) instance->browse->EndResolve(*instance);
 }
 
 void DNSSD_API OnBrowsed(DNSServiceRef /*ref*/, DNSServiceFlags flags,
@@ -124,13 +131,29 @@ void DNSSD_API OnBrowsed(DNSServiceRef /*ref*/, DNSServiceFlags flags,
 
 }  // namespace
 
+void MdnsBrowse::EndResolve(const Instance& instance) {
+  asio::post(executor, [this, token = std::weak_ptr<int>(alive),
+                        at = std::pair(instance.key, instance.interface)] {
+    if (token.expired()) return;
+    if (const auto it = instances.find(at); it != instances.end()) {
+      it->second->operation.reset();
+    }
+  });
+}
+
 void MdnsBrowse::Add(const std::string& type, const char* name,
                      const char* domain, uint32_t interface) {
   const MdnsServiceKey key = {.type = type, .name = name};
   // Avahi reports an instance once per address family.
   if (instances.contains({key, interface})) return;
-  auto instance = std::make_unique<Instance>(Instance{
-      .browse = this, .key = key, .interface = interface, .operation = {}});
+  const auto running = absl::c_count_if(
+      instances, [](const auto& entry) { return !entry.second->once; });
+  auto instance = std::make_unique<Instance>(
+      Instance{.browse = this,
+               .key = key,
+               .interface = interface,
+               .once = static_cast<size_t>(running) >= max_resolves,
+               .operation = {}});
   DNSServiceRef ref = nullptr;
   const DNSServiceErrorType error =
       DNSServiceResolve(&ref, 0, interface, name, type.c_str(), domain,
@@ -151,9 +174,11 @@ void MdnsBrowseDeleter::operator()(MdnsBrowse* browse) const {
 
 absl::StatusOr<MdnsBrowsePtr> BrowseMdns(const asio::any_io_executor& executor,
                                          std::span<const std::string> types,
-                                         MdnsBrowseEvents events) {
+                                         MdnsBrowseEvents events,
+                                         size_t max_resolves) {
   MdnsBrowsePtr browse(new MdnsBrowse{.executor = executor,
                                       .events = std::move(events),
+                                      .max_resolves = max_resolves,
                                       .types = {},
                                       .instances = {}});
   for (const std::string& name : types) {

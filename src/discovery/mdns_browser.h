@@ -2,6 +2,7 @@
 #define WSC_SERVER_SRC_DISCOVERY_MDNS_BROWSER_H_
 
 #include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -74,10 +75,14 @@ struct MdnsBrowseDeleter {
 using MdnsBrowsePtr = std::unique_ptr<MdnsBrowse, MdnsBrowseDeleter>;
 // unavailable when the OS service does not take it, e.g. when it does not
 // run. `executor` runs one thread; the browse is deleted on it, or once it
-// has stopped.
+// has stopped. An instance's resolve runs as long as the instance is there,
+// so a changed port or TXT record is reported, for at most `max_resolves`
+// instances at once; one more is resolved once. (Avahi opens a D-Bus
+// connection for each resolve, and D-Bus allows 256 per user.)
 absl::StatusOr<MdnsBrowsePtr> BrowseMdns(const asio::any_io_executor& executor,
                                          std::span<const std::string> types,
-                                         MdnsBrowseEvents events);
+                                         MdnsBrowseEvents events,
+                                         size_t max_resolves = 128);
 
 // Keeps the list of the services of some types on the local network, on a
 // thread of its own. While the OS service does not run the list is empty,

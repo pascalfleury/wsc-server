@@ -198,7 +198,8 @@ void MdnsBrowseDeleter::operator()(MdnsBrowse* browse) const {
 
 absl::StatusOr<MdnsBrowsePtr> BrowseMdns(const asio::any_io_executor& executor,
                                          std::span<const std::string> types,
-                                         MdnsBrowseEvents events) {
+                                         MdnsBrowseEvents events,
+                                         size_t /*max_resolves*/) {
   MdnsBrowsePtr browse(new MdnsBrowse(executor, std::move(events)));
   for (const std::string& name : types) {
     auto type = std::make_unique<TypeBrowse>();

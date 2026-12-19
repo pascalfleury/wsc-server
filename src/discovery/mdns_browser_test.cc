@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -137,6 +138,56 @@ TEST(MdnsBrowserOnTheOsTest, FollowsAServerFromAnnouncementToGoodbye) {
   EXPECT_TRUE(found.Wait(announcement.name, [](const MdnsService* service) {
     return service == nullptr;
   }));
+}
+
+// Past `max_resolves` running resolves (Avahi needs a D-Bus connection for
+// each), an instance is resolved once: it is still found, and still goes.
+TEST(MdnsBrowserOnTheOsTest, ResolvesOncePastTheLimit) {
+  if (!HasDnsSd()) GTEST_SKIP() << "no DNS-SD service";
+  const Announcement announcement = {
+      .name = absl::StrCat("wsc-once ", absl::ToUnixMicros(absl::Now())),
+      .id = "6ba7b810-9dad-11d1-80b4-00c04fd430c9",
+      .version = "1.1.0",
+      .outputs = {"sacn"},
+      .port = 47133,
+      .api_port = 47134,
+      .address = ""};
+  auto announcer = std::make_unique<MdnsAnnouncer>(announcement);
+
+  Found found;
+  MdnsServiceTable table;
+  asio::io_context io;
+  auto work = asio::make_work_guard(io);
+  const std::vector<std::string> types = {std::string(kWscServiceType)};
+  absl::StatusOr<MdnsBrowsePtr> browse = BrowseMdns(
+      io.get_executor(), types,
+      {.added =
+           [&](uint32_t interface_index, MdnsService service) {
+             if (table.Add(interface_index, std::move(service))) {
+               found.Set(table.Services());
+             }
+           },
+       .removed =
+           [&](uint32_t interface_index, const MdnsServiceKey& key) {
+             if (table.Remove(interface_index, key)) {
+               found.Set(table.Services());
+             }
+           },
+       .failed = [](const absl::Status& status) { ADD_FAILURE() << status; }},
+      /*max_resolves=*/0);
+  ASSERT_TRUE(browse.ok()) << browse.status();
+  std::thread runner([&io] { io.run(); });
+
+  EXPECT_TRUE(found.Wait(announcement.name, [](const MdnsService* service) {
+    return service != nullptr && service->port == 47133;
+  }));
+  announcer.reset();
+  EXPECT_TRUE(found.Wait(announcement.name, [](const MdnsService* service) {
+    return service == nullptr;
+  }));
+  asio::post(io, [&browse] { browse->reset(); });  // on its thread
+  work.reset();
+  runner.join();
 }
 
 }  // namespace
