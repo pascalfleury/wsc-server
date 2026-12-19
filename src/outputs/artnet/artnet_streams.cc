@@ -193,8 +193,8 @@ std::vector<NamedStream> ArtNetStreams::Named() {
 }
 
 StreamCounters ArtNetStreams::CountersFor(const Key& key) {
-  return metrics_.Stream({"outputs", std::string(kName), "streams",
-                          key.destination ? ToString(*key.destination) : "all",
+  return metrics_.Stream({"outputs", std::string(kName), "streams"},
+                         {key.destination ? ToString(*key.destination) : "all",
                           absl::StrCat(key.port_address)});
 }
 

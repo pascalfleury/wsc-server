@@ -2,9 +2,11 @@
 #define WSC_SERVER_SRC_METRICS_METRICS_H_
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -49,8 +51,13 @@ class Metrics {
   // The counter at `path`, created at 0. It lives as long as this object:
   // look it up once, then count without a lock.
   Counter& At(const Path& path) ABSL_LOCKS_EXCLUDED(mutex_);
-  // The counters updates, sent, repeats and coalesced under `path`.
-  StreamCounters Stream(const Path& path) ABSL_LOCKS_EXCLUDED(mutex_);
+  // The counters updates, sent, repeats and coalesced under `group` +
+  // `stream`. A stream new beyond the stream limit counts under `group` +
+  // "other" instead: the sets of streams that ended are kept.
+  StreamCounters Stream(const Path& group, const Path& stream = {})
+      ABSL_LOCKS_EXCLUDED(mutex_);
+  // How many streams (non-empty `stream` paths) get a set of their own.
+  void SetStreamLimit(size_t limit) ABSL_LOCKS_EXCLUDED(mutex_);
 
   // A restart: since_restart counts from 0 again.
   void Restarted() ABSL_LOCKS_EXCLUDED(mutex_);
@@ -64,10 +71,12 @@ class Metrics {
     uint64_t at_restart = 0;
   };
 
+  Counter& AtLocked(const Path& path) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+
   mutable absl::Mutex mutex_;
-  // shortcut: a stream's counters stay after the stream ends, one set per
-  // destination and universe ever used; prune them if that grows too big.
   std::map<Path, std::unique_ptr<Entry>> entries_ ABSL_GUARDED_BY(mutex_);
+  std::set<Path> streams_ ABSL_GUARDED_BY(mutex_);  // group + stream
+  size_t stream_limit_ ABSL_GUARDED_BY(mutex_) = 4096;
 };
 
 }  // namespace wsc_server

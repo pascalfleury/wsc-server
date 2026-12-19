@@ -137,9 +137,9 @@ std::vector<NamedStream> SacnStreams::Named() {
 }
 
 StreamCounters SacnStreams::CountersFor(const Key& key) {
-  return metrics_.Stream({"outputs", std::string(kName), "streams",
-                          ToString(key.destination),
-                          absl::StrCat(key.universe)});
+  return metrics_.Stream(
+      {"outputs", std::string(kName), "streams"},
+      {ToString(key.destination), absl::StrCat(key.universe)});
 }
 
 }  // namespace wsc_server

@@ -1,5 +1,6 @@
 #include "src/metrics/metrics.h"
 
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -9,21 +10,41 @@ namespace wsc_server {
 
 Counter& Metrics::At(const Path& path) {
   const absl::MutexLock lock(mutex_);
+  return AtLocked(path);
+}
+
+Counter& Metrics::AtLocked(const Path& path) {
   std::unique_ptr<Entry>& entry = entries_[path];
   if (entry == nullptr) entry = std::make_unique<Entry>();
   return entry->counter;
 }
 
-StreamCounters Metrics::Stream(const Path& path) {
+StreamCounters Metrics::Stream(const Path& group, const Path& stream) {
+  const absl::MutexLock lock(mutex_);
+  Path path = group;
+  path.insert(path.end(), stream.begin(), stream.end());
+  if (!stream.empty() && !streams_.contains(path)) {
+    if (streams_.size() < stream_limit_) {
+      streams_.insert(path);
+    } else {
+      path = group;
+      path.emplace_back("other");
+    }
+  }
   const auto at = [&](const char* name) {
     Path counter = path;
     counter.emplace_back(name);
-    return &At(counter);
+    return &AtLocked(counter);
   };
   return {.updates = at("updates"),
           .sent = at("sent"),
           .repeats = at("repeats"),
           .coalesced = at("coalesced")};
+}
+
+void Metrics::SetStreamLimit(size_t limit) {
+  const absl::MutexLock lock(mutex_);
+  stream_limit_ = limit;
 }
 
 void Metrics::Restarted() {

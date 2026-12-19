@@ -17,34 +17,34 @@ A component that changes a =cfg= value at runtime does not write =cfg=: =cfg= on
 * Node map
 The paths each component owns:
 
-| Tree    | Path                     | Keys                                                                                 | Owner           |
-|---------+--------------------------+--------------------------------------------------------------------------------------+-----------------|
-| =cfg=   | =/server=                | =name=, =port=, =api_port=, =bind_address=, =max_event_streams=                      | =App=           |
-| =cfg=   | =/outputs/sacn=          | =merge=, =loss_action=, =ranges=                                                     | sACN output     |
-| =cfg=   | =/outputs/artnet=        | =enabled=, =merge=, =loss_action=, =ranges=, =sync=, =strict=                        | Art-Net output  |
-| =cfg=   | =/outputs/dmx512=        | =ranges=                                                                             | DMX512 output   |
-| =cfg=   | =/outputs/osc=           | =map=                                                                                | OSC output      |
-| =cfg=   | =/outputs/midi=          | =ports=, =map=                                                                       | MIDI output     |
-| =cfg=   | =/outputs/wsc=           | =next=: the next hop, =ws://host:port=; =peers=: JSON APIs of peers, =host:port=; =find_peers= (D-46) | next hop, peers |
-| =cfg=   | =/outputs/rdm=           | =enabled=, =exclude=, =rdmnet_scope=, =rdmnet_broker=                                | RDM module      |
-| =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                                                | E1.31 input     |
-| =cfg=   | =/inputs/midi=           | =ports=                                                                              | MIDI input      |
-| =cfg=   | =/inputs/osc=            | =port=                                                                               | OSC input       |
-| =cfg=   | =/feedback=              | =routes=                                                                             | FeedbackRouter  |
-| =cfg=   | =/limits=                | =connections=, =idle_s=, =next_hop_silence_s=, =osc_path_bytes=, =streams=, =rdm_devices=                                                              | each limit, below |
-| =cfg=   | =/usb_dmx/devices/{key}= | =kind=, =universes=, =rdm=                                                           | USB DMX service |
-| =info=  | =/server=                | =id=, =name=, =version=, =port=, =api_port=, =generation=, =started=, =last_restart= | =App=           |
-| =info=  | =/config=                | =pending_restart=, =api_restart=                                                     | =ConfigStore=   |
-| =info=  | =/interfaces=            | per interface: name, address, netmask                                                | platform        |
-| =info=  | =/sessions=              | per session: transport (websocket, webrtc), peer address, since (UTC)                | WSC server      |
-| =info=  | =/usb_dmx=               | =devices= (the device table), =warnings= (=IdentityWarning=s)                        | USB DMX service |
-| =info=  | =/midi=                  | =outputs=, =inputs=: each the computer's =devices= and the configured =ports=        | MIDI            |
-| =info=  | =/artnet=                | =devices= (nodes heard in the last 5.5 s), =broadcast=                               | Art-Net output  |
-| =info=  | =/rdm=                   | =uid= (the server's), =rdmnet_broker= (connected to; null: none), =devices=: =uid=, =last_seen=, and =ip= and =port_address=, =usb_id= and =port_id=, or =gateway= and =endpoint= | RDM module      |
-| =info=  | =/placement=             | what this server reaches, for its peers: =id=, =port=, =outputs=, =networks=, =dongles= (D-46) | peers           |
-| =info=  | =/peers=                 | the peers that answered the last poll, each as its =/placement=                      | peers           |
-| =info=  | =/metrics=               | =since_start=, =since_restart=: the counters (below)                                 | =App=           |
-| =state= | =/outputs/{output}/locks= | the locked exclusive ranges of =sacn=, =artnet=, =dmx512=; =null= releases one       | each output     |
+| Tree    | Path                      | Keys                                                                                                                                                                              | Owner             |
+|---------+---------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-------------------|
+| =cfg=   | =/server=                 | =name=, =port=, =api_port=, =bind_address=, =max_event_streams=                                                                                                                   | =App=             |
+| =cfg=   | =/outputs/sacn=           | =merge=, =loss_action=, =ranges=                                                                                                                                                  | sACN output       |
+| =cfg=   | =/outputs/artnet=         | =enabled=, =merge=, =loss_action=, =ranges=, =sync=, =strict=                                                                                                                     | Art-Net output    |
+| =cfg=   | =/outputs/dmx512=         | =ranges=                                                                                                                                                                          | DMX512 output     |
+| =cfg=   | =/outputs/osc=            | =map=                                                                                                                                                                             | OSC output        |
+| =cfg=   | =/outputs/midi=           | =ports=, =map=                                                                                                                                                                    | MIDI output       |
+| =cfg=   | =/outputs/wsc=            | =next=: the next hop, =ws://host:port=; =peers=: JSON APIs of peers, =host:port=; =find_peers= (D-46)                                                                             | next hop, peers   |
+| =cfg=   | =/outputs/rdm=            | =enabled=, =exclude=, =rdmnet_scope=, =rdmnet_broker=                                                                                                                             | RDM module        |
+| =cfg=   | =/inputs/sacn=            | =routes=, =interface=                                                                                                                                                             | E1.31 input       |
+| =cfg=   | =/inputs/midi=            | =ports=                                                                                                                                                                           | MIDI input        |
+| =cfg=   | =/inputs/osc=             | =port=                                                                                                                                                                            | OSC input         |
+| =cfg=   | =/feedback=               | =routes=                                                                                                                                                                          | FeedbackRouter    |
+| =cfg=   | =/limits=                 | =connections=, =idle_s=, =next_hop_silence_s=, =osc_path_bytes=, =streams=, =rdm_devices=, =stream_counters=                                                                      | each limit, below |
+| =cfg=   | =/usb_dmx/devices/{key}=  | =kind=, =universes=, =rdm=                                                                                                                                                        | USB DMX service   |
+| =info=  | =/server=                 | =id=, =name=, =version=, =port=, =api_port=, =generation=, =started=, =last_restart=                                                                                              | =App=             |
+| =info=  | =/config=                 | =pending_restart=, =api_restart=                                                                                                                                                  | =ConfigStore=     |
+| =info=  | =/interfaces=             | per interface: name, address, netmask                                                                                                                                             | platform          |
+| =info=  | =/sessions=               | per session: transport (websocket, webrtc), peer address, since (UTC)                                                                                                             | WSC server        |
+| =info=  | =/usb_dmx=                | =devices= (the device table), =warnings= (=IdentityWarning=s)                                                                                                                     | USB DMX service   |
+| =info=  | =/midi=                   | =outputs=, =inputs=: each the computer's =devices= and the configured =ports=                                                                                                     | MIDI              |
+| =info=  | =/artnet=                 | =devices= (nodes heard in the last 5.5 s), =broadcast=                                                                                                                            | Art-Net output    |
+| =info=  | =/rdm=                    | =uid= (the server's), =rdmnet_broker= (connected to; null: none), =devices=: =uid=, =last_seen=, and =ip= and =port_address=, =usb_id= and =port_id=, or =gateway= and =endpoint= | RDM module        |
+| =info=  | =/placement=              | what this server reaches, for its peers: =id=, =port=, =outputs=, =networks=, =dongles= (D-46)                                                                                    | peers             |
+| =info=  | =/peers=                  | the peers that answered the last poll, each as its =/placement=                                                                                                                   | peers             |
+| =info=  | =/metrics=                | =since_start=, =since_restart=: the counters (below)                                                                                                                              | =App=             |
+| =state= | =/outputs/{output}/locks= | the locked exclusive ranges of =sacn=, =artnet=, =dmx512=; =null= releases one                                                                                                    | each output       |
 
 =ranges= holds each universe's channel range table (D-23, DATAPATH.org "Channel ranges"), keyed by the universe (sACN 1-63999, Art-Net port address 0-32767, DMX512 the WSC universe): an array of ={"first", "last", "merge", "on_loss", "safe_value"}=, where =merge= is =htp=, =ltp= or =exclusive=, =on_loss= is =hold= (default) or =safe_value=, and =safe_value= has one value per channel. Ranges do not overlap. An exclusive range without =on_loss= is rejected when saved (F-29), and so is one on an output whose =loss_action= is =release=. A lock is keyed =<universe>:<first>-<last>@<where>=, where =where= is the stream's destination (=all= for Art-Net to every node) or =port <id>= for DMX512; its value repeats those fields and =on_loss=.
 
@@ -116,14 +116,15 @@ The =cfg= tree is one JSON document held by the =ConfigStore=, under its lock; c
 
 * Limits
 =/limits= caps what clients and devices on the network can make the server hold. Each applies at the next restart.
-| Key                  | Default | What it caps                                                                                                                                                                        |
-|----------------------+---------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| =connections=        |     256 | WebSockets and WebRTC peer connections at once; one more is closed, an offer over it is ignored                                                                                     |
-| =idle_s=             |      10 | seconds a WebSocket without a session or peer, or a peer without a WSC data channel, stays open                                                                                     |
-| =next_hop_silence_s= |       5 | seconds the next hop may stay silent (no answer to the keepalives every second) before its link is closed, its packets get =NO_ROUTE=, and it reconnects                            |
-| =osc_path_bytes=     |     256 | bytes of the longest OSC path the OSC input takes as feedback; a longer one is dropped, since each path is kept per console                                                         |
-| =streams=            |    1024 | streams (destination and universe) of each of the sACN and Art-Net outputs at once; a held stream lives until its universe is released, and one more is refused with =CONFIG_ERROR= |
-| =rdm_devices=        |    4096 | RDM devices held from Art-Net gateways, and from RDMnet gateways; anybody on the network can list devices, and a table that would make more is dropped                              |
+| Key                  | Default | What it caps                                                                                                                                                                           |
+|----------------------+---------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| =connections=        |     256 | WebSockets and WebRTC peer connections at once; one more is closed, an offer over it is ignored                                                                                        |
+| =idle_s=             |      10 | seconds a WebSocket without a session or peer, or a peer without a WSC data channel, stays open                                                                                        |
+| =next_hop_silence_s= |       5 | seconds the next hop may stay silent (no answer to the keepalives every second) before its link is closed, its packets get =NO_ROUTE=, and it reconnects                               |
+| =osc_path_bytes=     |     256 | bytes of the longest OSC path the OSC input takes as feedback; a longer one is dropped, since each path is kept per console                                                            |
+| =streams=            |    1024 | streams (destination and universe) of each of the sACN and Art-Net outputs at once; a held stream lives until its universe is released, and one more is refused with =CONFIG_ERROR=    |
+| =rdm_devices=        |    4096 | RDM devices held from Art-Net gateways, and from RDMnet gateways; anybody on the network can list devices, and a table that would make more is dropped                                 |
+| =stream_counters=    |    4096 | output streams with counters of their own in =/info/metrics=, kept after the stream ends; a client chooses destinations and universes, so further streams count together under =other= |
 
 * Values from defaults, flags and the store
 Each =cfg= value comes from the first of these layers that sets it:

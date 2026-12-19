@@ -148,8 +148,8 @@ absl::Status Dmx512Adapter::Apply(const Message& message) {
     const bool inserted = it == streams_.end();
     if (inserted) {
       const StreamCounters counters = metrics_.Stream(
-          {"outputs", "dmx512", "streams", absl::StrCat(port->id()),
-           absl::StrCat(channels.universe)});
+          {"outputs", "dmx512", "streams"},
+          {absl::StrCat(port->id()), absl::StrCat(channels.universe)});
       it = streams_
                .try_emplace(port->id(),
                             Stream{.port = port,

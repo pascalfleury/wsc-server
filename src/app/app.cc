@@ -331,6 +331,8 @@ absl::Status App::Run(std::stop_token stop) {
 
 absl::StatusOr<App::Outcome> App::RunGeneration() {
   if (status_.generation() > 0) metrics_.Restarted();
+  metrics_.SetStreamLimit(
+      static_cast<size_t>(settings_.limits.stream_counters));
   // Declaration order is teardown order in reverse: the threads are joined
   // before the components their posted work refers to are destroyed.
   asio::io_context io;

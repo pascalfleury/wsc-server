@@ -37,6 +37,25 @@ TEST(MetricsTest, StreamCountersSitUnderTheStreamsPath) {
   EXPECT_EQ(metrics.Read().size(), 4u);
 }
 
+// A stream's counters outlive it, and clients choose the destinations and
+// universes: past the limit, a new stream counts with the others of its
+// output instead of in a set of its own.
+TEST(MetricsTest, CountsNewStreamsPastTheLimitTogether) {
+  Metrics metrics;
+  metrics.SetStreamLimit(2);
+  const Metrics::Path streams = {"outputs", "sacn", "streams"};
+  const StreamCounters first = metrics.Stream(streams, {"10.0.0.1", "1"});
+  metrics.Stream(streams, {"10.0.0.1", "2"});
+  const StreamCounters third = metrics.Stream(streams, {"10.0.0.1", "3"});
+  const StreamCounters fourth = metrics.Stream(streams, {"10.0.0.2", "1"});
+  EXPECT_EQ(third.sent, fourth.sent);
+  EXPECT_EQ(third.sent,
+            &metrics.At({"outputs", "sacn", "streams", "other", "sent"}));
+  // A stream that has its set keeps it.
+  EXPECT_EQ(metrics.Stream(streams, {"10.0.0.1", "1"}).sent, first.sent);
+  EXPECT_EQ(metrics.Read().size(), 3u * 4u);
+}
+
 TEST(MetricsTest, CountsFromManyThreads) {
   Metrics metrics;
   Counter& counter = metrics.At({"c"});

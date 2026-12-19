@@ -34,6 +34,7 @@ struct Limits {
   int osc_path_bytes = 256;    // longer OSC paths in are dropped
   int streams = 1024;          // per sACN and Art-Net output
   int rdm_devices = 4096;      // from Art-Net, and from RDMnet
+  int stream_counters = 4096;  // streams with counters of their own
 };
 
 struct Settings {

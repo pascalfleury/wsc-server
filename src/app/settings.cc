@@ -621,13 +621,19 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
             {"rdm_devices", Count(1, 65536,
                                   "RDM devices the server holds from Art-Net "
                                   "gateways, and from RDMnet gateways; a table "
-                                  "that would make more is dropped.")}}),
+                                  "that would make more is dropped.")},
+            {"stream_counters",
+             Count(1, 1048576,
+                   "Output streams with counters of their own in "
+                   "/info/metrics, kept after the stream ends; further "
+                   "streams count together under \"other\".")}}),
        .defaults = {{"connections", defaults.limits.connections},
                     {"idle_s", defaults.limits.idle_s},
                     {"next_hop_silence_s", defaults.limits.next_hop_silence_s},
                     {"osc_path_bytes", defaults.limits.osc_path_bytes},
                     {"streams", defaults.limits.streams},
-                    {"rdm_devices", defaults.limits.rdm_devices}},
+                    {"rdm_devices", defaults.limits.rdm_devices},
+                    {"stream_counters", defaults.limits.stream_counters}},
        .check = nullptr,
        .apply = nullptr},
       {.path = "/feedback",
@@ -693,7 +699,9 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
                      cfg["limits"]["next_hop_silence_s"].get<int>(),
                  .osc_path_bytes = cfg["limits"]["osc_path_bytes"].get<int>(),
                  .streams = cfg["limits"]["streams"].get<int>(),
-                 .rdm_devices = cfg["limits"]["rdm_devices"].get<int>()},
+                 .rdm_devices = cfg["limits"]["rdm_devices"].get<int>(),
+                 .stream_counters =
+                     cfg["limits"]["stream_counters"].get<int>()},
   };
   if (const std::string broker =
           cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>();
