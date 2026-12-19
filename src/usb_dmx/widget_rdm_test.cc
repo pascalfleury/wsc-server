@@ -1,6 +1,7 @@
 #include "src/usb_dmx/widget_rdm.h"
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -106,6 +107,24 @@ class WidgetRdmTest : public ::testing::Test {
   std::unique_ptr<FakeRdmWidget> widget_;
   std::unique_ptr<PortDriver> driver_;  // last: its thread uses the rest
 };
+
+// A request nobody answers holds the widget, and so the DMX output, for the
+// answer timeout; a site that measured its widgets can shorten it.
+TEST(WidgetRdmTimeoutTest, WaitsForAnAnswerAsLongAsConfigured) {
+  const auto line = std::make_shared<FakeSerialLine>();
+  FakeSerialPort port(line);
+  RdmHooks hooks{.controller = kServer,
+                 .on_message = [](size_t, const std::vector<uint8_t>&) {},
+                 .on_devices = [](size_t, const std::vector<rdm::Uid>&) {},
+                 .answer_timeout = std::chrono::milliseconds(10)};
+  const DeviceShape shape = DefaultShape(WidgetKind::kEnttecPro);  // held
+  WidgetRdm rdm(port, shape, hooks);
+  const absl::Time start = absl::Now();
+  EXPECT_TRUE(rdm.Request(0, Get(kDevice)).ok());
+  const absl::Duration waited = absl::Now() - start;
+  EXPECT_GE(waited, absl::Milliseconds(10));
+  EXPECT_LT(waited, absl::Milliseconds(90));
+}
 
 TEST_F(WidgetRdmTest, FindsDevicesAndCarriesAGet) {
   for (const uint16_t firmware : {uint16_t{0x0204}, uint16_t{0x040F}}) {

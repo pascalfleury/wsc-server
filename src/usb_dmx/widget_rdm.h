@@ -28,6 +28,10 @@ struct RdmHooks {
   // All the devices of the output, whenever they were checked.
   absl::AnyInvocable<void(size_t output, std::vector<rdm::Uid> devices)>
       on_devices;
+  // How long the widget may take to answer; DMX pauses as long on every
+  // question that no device answers. The default is a guess from the 16 ms
+  // that FTDI chips hold bytes back and the waits of OLA and QLC+.
+  std::chrono::milliseconds answer_timeout{100};
 };
 
 // RDM on the outputs of a widget with Pro framing (USB_DMX.org, "RDM"): finds
@@ -38,10 +42,6 @@ class WidgetRdm {
  public:
   using Clock = std::chrono::steady_clock;
 
-  // How long a widget may take to answer. shortcut: a guess from the 16 ms
-  // that FTDI chips hold bytes back and the waits of OLA and QLC+; measure it
-  // with each widget, since DMX pauses as long on every silent question.
-  static constexpr std::chrono::milliseconds kAnswerTimeout{100};
   // Between two questions to a line where nothing happens.
   static constexpr std::chrono::seconds kCheckInterval{2};
 

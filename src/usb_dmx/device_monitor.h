@@ -28,8 +28,9 @@ class DeviceMonitor {
     DeviceKey key;
     std::string port_path;
     DeviceShape shape;
-    std::vector<uint32_t> port_ids;  // one per output
-    bool rdm = true;                 // DeviceAssignment::rdm
+    std::vector<uint32_t> port_ids;              // one per output
+    bool rdm = true;                             // DeviceAssignment::rdm
+    std::chrono::milliseconds rdm_timeout{100};  // and its rdm_timeout
   };
   struct Actions {
     std::vector<KeyedDevice> probe;  // open, ProbeDmxKing(), OnProbed()

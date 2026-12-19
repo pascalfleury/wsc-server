@@ -339,7 +339,15 @@ Json UsbDmxDevicesSchema() {
               {"default", true},
               {"description",
                "Use RDM on the outputs when /outputs/rdm/enabled is set and "
-               "the widget can."}}}})}};
+               "the widget can."}}},
+            {"rdm_timeout_ms",
+             {{"type", "integer"},
+              {"minimum", 5},
+              {"maximum", 1000},
+              {"default", 100},
+              {"description",
+               "Milliseconds the widget may take to answer an RDM question; "
+               "DMX pauses as long on each question no device answers."}}}})}};
 }
 
 // The ValueErrors of a failed Register, for the command line.
@@ -718,7 +726,9 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
         {.device = key,
          .kind = kind == "auto" ? std::nullopt : usb_dmx::ParseWidgetKind(kind),
          .universes = device.value("universes", std::vector<uint16_t>{}),
-         .rdm = device.value("rdm", true)});
+         .rdm = device.value("rdm", true),
+         .rdm_timeout =
+             std::chrono::milliseconds(device.value("rdm_timeout_ms", 100))});
   }
   // The nodes' checks passed: these parse.
   std::vector<ValueError> errors;

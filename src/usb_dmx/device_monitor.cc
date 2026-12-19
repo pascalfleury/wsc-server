@@ -147,7 +147,8 @@ void DeviceMonitor::MaybeOpen(Tracked& tracked, Actions& actions) {
             .port_path = tracked.device.info.port_path,
             .shape = *tracked.shape,
             .port_ids = {},
-            .rdm = tracked.assignment->rdm};
+            .rdm = tracked.assignment->rdm,
+            .rdm_timeout = tracked.assignment->rdm_timeout};
   for (size_t i = 0; i < tracked.shape->outputs.size(); ++i) {
     open.port_ids.push_back(
         PortId(tracked.device.key, static_cast<uint8_t>(i)));

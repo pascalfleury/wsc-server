@@ -156,7 +156,7 @@ absl::StatusOr<std::vector<uint8_t>> WidgetRdm::Exchange(
 
   std::vector<uint8_t> answer;
   std::array<uint8_t, 600> chunk{};
-  const Clock::time_point deadline = Clock::now() + kAnswerTimeout;
+  const Clock::time_point deadline = Clock::now() + hooks_.answer_timeout;
   while (true) {
     while (const std::optional<pro::Message> reply = reader_.Next()) {
       if (reply->label == labels.timeout) return answer;

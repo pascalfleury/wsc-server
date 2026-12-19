@@ -162,7 +162,8 @@ void UsbDmxService::OpenDevice(const DeviceMonitor::Open& open) {
                  [this, ids = open.port_ids](size_t output,
                                              std::vector<rdm::Uid> devices) {
                    rdm_->on_devices(ids[output], std::move(devices));
-                 }};
+                 },
+             .answer_timeout = open.rdm_timeout};
   }
   const uint64_t generation = ++generation_;
   auto driver = std::make_unique<PortDriver>(

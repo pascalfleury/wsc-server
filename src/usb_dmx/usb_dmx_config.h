@@ -1,6 +1,7 @@
 #ifndef WSC_SERVER_SRC_USB_DMX_USB_DMX_CONFIG_H_
 #define WSC_SERVER_SRC_USB_DMX_USB_DMX_CONFIG_H_
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -21,6 +22,7 @@ struct DeviceAssignment {
   std::optional<WidgetKind> kind;   // nullopt: the detected kind ("auto")
   std::vector<uint16_t> universes;  // output n plays universes[n]
   bool rdm = true;                  // false: no RDM on its outputs
+  std::chrono::milliseconds rdm_timeout{100};  // RdmHooks::answer_timeout
   friend bool operator==(const DeviceAssignment&,
                          const DeviceAssignment&) = default;
 };
