@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- USB DMX: replugging a device while it is still being probed no longer stalls the server's network work.
 - The plan does hardening (load test, API authentication, packaging) before more protocols.
 - The Windows installer builds again: the state folder joins the installer's main feature.
 - Developer checks: the ThreadSanitizer suppression for libdbus also works where libdbus has no symbols, as on CI.

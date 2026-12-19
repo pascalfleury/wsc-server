@@ -201,6 +201,27 @@ TEST_F(UsbDmxServiceTest, AReplacedProbesAnswerIsIgnored) {
   EXPECT_TRUE(AwaitTable(PortReady));
 }
 
+TEST_F(UsbDmxServiceTest, AReplacedProbeThatHangsDoesNotStopTheScans) {
+  const UsbDeviceInfo first = Usb({.vendor = 0x1FC9, .product = 0x0094},
+                                  "ultraDMX MAX", "MAX1", "/dev/ttyACM0");
+  UsbDeviceInfo replugged = first;
+  replugged.port_path = "/dev/ttyACM1";
+  opener_.Line(first.port_path);
+  opener_.Line(replugged.port_path);
+  opener_.HoldOpens(true);
+  scanner_.Set({first});
+  Run({"MAX1=auto:1"});
+  ASSERT_TRUE(opener_.AwaitHeldOpen());
+
+  // The replug replaces the probe that hangs in its open; the scans go on.
+  scanner_.Set({replugged});
+  ASSERT_TRUE(scanner_.AwaitServed());
+  scanner_.Set({replugged});
+  const bool scanned = scanner_.AwaitServed();
+  opener_.HoldOpens(false);
+  EXPECT_TRUE(scanned);
+}
+
 TEST_F(UsbDmxServiceTest, AReplacedDriversErrorLeavesItsSuccessorAlone) {
   auto first = opener_.Line("/dev/ttyUSB0");
   scanner_.Set({kOpen});

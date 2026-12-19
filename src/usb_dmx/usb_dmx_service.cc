@@ -93,6 +93,7 @@ UsbDmxService::~UsbDmxService() {
   }
   drivers_.clear();  // stops the driver threads
   probes_.clear();   // joins the probes; their results are never handled
+  replaced_probes_.clear();
 }
 
 void UsbDmxService::Start() {
@@ -120,7 +121,13 @@ void UsbDmxService::Apply(const DeviceMonitor::Actions& actions) {
 }
 
 void UsbDmxService::Probe(const KeyedDevice& device) {
-  probes_.erase(device.key);  // a probe of an earlier plug-in: wait for it
+  // A probe of an earlier plug-in may still hang in its open: keep its
+  // thread until its result comes, never wait for it here, on the strand.
+  if (auto it = probes_.find(device.key); it != probes_.end()) {
+    replaced_probes_.emplace(it->second.generation,
+                             std::move(it->second.thread));
+    probes_.erase(it);
+  }
   const uint64_t generation = ++generation_;
   probes_[device.key] = {
       .generation = generation,
@@ -135,6 +142,7 @@ void UsbDmxService::Probe(const KeyedDevice& device) {
                              generation] {
           const auto it = probes_.find(key);
           if (it == probes_.end() || it->second.generation != generation) {
+            replaced_probes_.erase(generation);  // its thread is ending
             return;  // replaced by a replug's probe
           }
           probes_.erase(it);

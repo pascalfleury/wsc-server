@@ -386,7 +386,7 @@ The server makes the DMX signal itself: break (at least 92 µs; QLC+ uses 110), 
 * Runtime
 ** Threads and strands
 - =DeviceMonitor= runs on its own strand with a 1 s =steady_timer=. Each tick: =Scan()=, =Diff()= against the last scan, classify the added devices, start the probes, mark the removed ones =kGone=, bump =DeviceTable::version=, log each change at INFO ("USB DMX: Enttec DMX USB Pro (S/N 1234) on /dev/ttyUSB0, universe 1").
-- A probe opens the port, so it runs off the strand, on a short-lived =std::jthread= (100 ms timeout per label). Its result is posted back to the monitor's strand.
+- A probe opens the port, so it runs off the strand, on a short-lived =std::jthread= (100 ms timeout per label). Its result is posted back to the monitor's strand. A probe replaced by a replug's is kept until its result comes, so the strand never waits for one that hangs in its open.
 - =PortDriver=: one per opened device, one =std::jthread=, owning the =SerialPort=. The adapter calls =DmxPort::Send()=, which copies the slots into a mutex-guarded mailbox (=std::array<uint8_t, 512>= + size + sequence) and wakes the driver (=std::condition_variable_any= with the jthread's =stop_token=). No allocation per frame.
 - On a write error the driver closes the port, reports =kError=, and waits for the monitor. At each scan where the device is still there (a re-plug faster than a scan keeps its path), and when it reappears with the same =DeviceKey=, the monitor opens it again and the driver resends the last frame. A device that could not be opened (=kNoAccess=, a port that another program holds) is tried again at each scan too; its warning is logged once per error text.
 

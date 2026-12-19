@@ -103,6 +103,8 @@ class UsbDmxService final : public DmxPortDirectory {
     std::jthread thread;
   };
   std::map<DeviceKey, ProbeThread> probes_;
+  // Probes replaced by a replug's, by generation, until their result comes.
+  std::map<uint64_t, std::jthread> replaced_probes_;
 
   // What other threads see.
   mutable absl::Mutex mu_;
