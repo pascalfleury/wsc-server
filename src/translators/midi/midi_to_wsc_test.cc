@@ -10,10 +10,10 @@
 
 #include "gtest/gtest.h"
 #include "libwsc/types.h"
-#include "src/config/config_error.h"
+#include "src/common/address_pattern.h"
+#include "src/common/config_error.h"
 #include "src/feedback/feedback.h"
 #include "src/midi/midi.h"
-#include "src/outputs/address_pattern.h"
 #include "src/outputs/midi/midi_map.h"
 
 namespace wsc_server {

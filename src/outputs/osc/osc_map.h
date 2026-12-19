@@ -11,8 +11,8 @@
 #include "absl/status/statusor.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
+#include "src/common/address_pattern.h"
 #include "src/osc/osc.h"
-#include "src/outputs/address_pattern.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/shaping/param_streams.h"
 

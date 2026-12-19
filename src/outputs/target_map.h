@@ -10,7 +10,7 @@
 
 #include "libwsc/address.h"
 #include "libwsc/types.h"
-#include "src/outputs/address_pattern.h"
+#include "src/common/address_pattern.h"
 
 // What the target maps of the outputs (D-24) have in common.
 namespace wsc_server {

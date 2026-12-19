@@ -22,11 +22,11 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "src/config/config_error.h"
+#include "src/app/settings.h"
+#include "src/common/config_error.h"
+#include "src/common/json_text.h"
 #include "src/config/config_store.h"
-#include "src/config/json_text.h"
 #include "src/config/live_tree.h"
-#include "src/core/settings.h"
 
 namespace {
 

@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "nlohmann/json.hpp"
-#include "src/config/config_error.h"
+#include "src/common/config_error.h"
 #include "src/config/json_pointer.h"
 
 namespace wsc_server::config {

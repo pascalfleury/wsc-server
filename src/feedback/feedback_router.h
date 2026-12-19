@@ -16,9 +16,9 @@
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
 #include "libwsc_server/packet_handler.h"
+#include "src/common/address_pattern.h"
 #include "src/feedback/feedback.h"
 #include "src/metrics/metrics.h"
-#include "src/outputs/address_pattern.h"
 #include "src/platform/deadline_timer.h"
 #include "src/shaping/param_streams.h"
 

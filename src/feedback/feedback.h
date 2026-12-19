@@ -3,7 +3,7 @@
 
 #include <string>
 
-#include "src/config/config_error.h"
+#include "src/common/config_error.h"
 
 namespace wsc_server {
 

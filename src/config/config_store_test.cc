@@ -11,7 +11,7 @@
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "src/config/config_error.h"
+#include "src/common/config_error.h"
 
 namespace wsc_server::config {
 namespace {

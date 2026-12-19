@@ -7,7 +7,7 @@
 #include "src/usb_dmx/hal/serial_port.h"
 
 // The OS backend, one implementation per OS picked by CMake (D-33). Only the
-// composition roots (src/core/app.cc, tools/usb_dmx_list) call these.
+// composition roots (src/app/app.cc, tools/usb_dmx_list) call these.
 namespace wsc_server::usb_dmx {
 
 std::unique_ptr<DeviceScanner> MakeDeviceScanner();

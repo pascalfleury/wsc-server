@@ -16,10 +16,10 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "libwsc/types.h"
-#include "src/config/config_error.h"
+#include "src/common/address_pattern.h"
+#include "src/common/config_error.h"
 #include "src/feedback/feedback.h"
 #include "src/osc/osc.h"
-#include "src/outputs/address_pattern.h"
 #include "src/outputs/osc/osc_map.h"
 #include "src/outputs/target_map.h"
 

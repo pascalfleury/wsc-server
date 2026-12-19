@@ -49,7 +49,7 @@ The hardware abstraction layer (HAL) is the only code that talks to the OS: devi
 | =src/usb_dmx/codec/=      | =wsc_usb_dmx_codec=    | Enttec Pro framing, DMXKing probe replies, Open DMX frame; pure          | Abseil                              |
 | =src/usb_dmx/=            | =wsc_usb_dmx=          | detection rules, keys, scan diff, probes, monitor, port drivers, the service | =wsc_usb_dmx_api=, =wsc_usb_dmx_hal=, =wsc_usb_dmx_codec=, =wsc_asio=, =wsc_core=, Abseil |
 
-- =wsc_usb_dmx= never links =wsc_usb_dmx_backend=. The two meet only in the composition roots, =src/core/app.cc= and =tools/usb_dmx_list=, which create the backend and hand its =DeviceScanner= and =SerialPortOpener= to =UsbDmxService=. A call from the logic into the OS code fails to link.
+- =wsc_usb_dmx= never links =wsc_usb_dmx_backend=. The two meet only in the composition roots, =src/app/app.cc= and =tools/usb_dmx_list=, which create the backend and hand its =DeviceScanner= and =SerialPortOpener= to =UsbDmxService=. A call from the logic into the OS code fails to link.
 - Output adapters, the API and the app see only =wsc_usb_dmx_api=.
 - Nothing in the package depends on the rest of the server beyond =wsc_asio= and =wsc_core= (the clock), so it can later move out into a stand-alone library unchanged.
 

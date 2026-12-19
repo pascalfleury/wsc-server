@@ -1,0 +1,436 @@
+#include "src/app/app.h"
+
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "src/common/config_error.h"
+#include "src/config/config_store.h"
+#include "src/usb_dmx/usb_dmx_config.h"
+#include "src/usb_dmx/widget.h"
+
+namespace wsc_server {
+namespace {
+
+class AppTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    const auto* info = testing::UnitTest::GetInstance()->current_test_info();
+    options_.state_dir = std::filesystem::path(testing::TempDir()) /
+                         (std::string("wsc_app_") + info->name());
+    std::filesystem::remove_all(options_.state_dir, ignored_);
+    // Never clash with a running server.
+    options_.cfg_flags = {
+        {"server",
+         {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}}};
+  }
+  void TearDown() override {
+    std::filesystem::remove_all(options_.state_dir, ignored_);
+  }
+
+  App::Options options_;
+  std::error_code ignored_;
+};
+
+TEST_F(AppTest, KeepsItsServerIdAcrossRestarts) {
+  const auto first = App::Create(options_);
+  ASSERT_TRUE(first.ok()) << first.status();
+  const auto second = App::Create(options_);
+  ASSERT_TRUE(second.ok()) << second.status();
+  EXPECT_EQ((*second)->server_id(), (*first)->server_id());
+}
+
+TEST_F(AppTest, CreateFailsWhenStateDirCannotBeUsed) {
+  { std::ofstream touch(options_.state_dir); }  // a file, not a directory
+  EXPECT_FALSE(App::Create(options_).ok());
+}
+
+TEST_F(AppTest, RejectedFlagsNameTheValueAndTheReason) {
+  options_.cfg_flags["outputs"] = {{"artnet", {{"merge", "xtp"}}}};
+  const auto app = App::Create(options_);
+  ASSERT_FALSE(app.ok());
+  EXPECT_EQ(app.status().message(),
+            "rejected command line: /outputs/artnet/merge: \"xtp\" is not one "
+            "of htp, ltp");
+}
+
+TEST_F(AppTest, StoredConfigOverridesTheFlags) {
+  std::filesystem::create_directories(options_.state_dir);
+  std::ofstream(options_.state_dir / "config.json")
+      << R"({"inputs": {"sacn": {"routes": ["1:2"]}}})";
+  options_.cfg_flags["inputs"] = {{"sacn", {{"routes", {"5:6"}}}}};
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  ASSERT_EQ((*app)->settings().sacn_input.size(), 1u);
+  EXPECT_EQ((*app)->settings().sacn_input[0].input_universe, 1);
+}
+
+TEST_F(AppTest, UsbDmxDevicesComeFromTheFlagsAndTheStore) {
+  std::filesystem::create_directories(options_.state_dir);
+  std::ofstream(options_.state_dir / "config.json") << R"({"usb_dmx":
+      {"devices": {"@1-1.2": {"kind": "open-dmx", "universes": [5]}}}})";
+  options_.cfg_flags["usb_dmx"] = {
+      {"devices", {{"EN1", {{"kind", "auto"}, {"universes", {3, 4}}}}}}};
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  EXPECT_THAT(
+      (*app)->settings().usb_dmx.devices,
+      testing::ElementsAre(
+          usb_dmx::DeviceAssignment{.device = "@1-1.2",
+                                    .kind = usb_dmx::WidgetKind::kOpenDmx,
+                                    .universes = {5}},
+          usb_dmx::DeviceAssignment{
+              .device = "EN1", .kind = std::nullopt, .universes = {3, 4}}));
+}
+
+TEST_F(AppTest, UsbDmxDevicesAreCheckedAndApplyAtTheNextRestart) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  EXPECT_EQ(store.Schema("/usb_dmx/devices/EN1/universes").value()["type"],
+            "array");
+
+  const absl::Status bad_kind =
+      store.Patch("/usb_dmx/devices", {{"EN1", {{"kind", "dmx-9000"}}}})
+          .status();
+  EXPECT_EQ(config::ErrorDocument(bad_kind)["error"]["details"][0]["path"],
+            "/usb_dmx/devices/EN1/kind");
+  const absl::Status no_device =
+      store.Patch("/usb_dmx/devices", {{"@", {{"universes", {1}}}}}).status();
+  EXPECT_EQ(config::ErrorDocument(no_device)["error"]["details"][0]["code"],
+            "bad_device");
+
+  ASSERT_TRUE(store.Patch("/usb_dmx/devices/EN1", {{"universes", {7}}}).ok());
+  const config::Json pending = store.PendingRestart();
+  ASSERT_EQ(pending.size(), 1u);
+  EXPECT_EQ(pending[0]["path"], "/usb_dmx/devices");
+}
+
+// The details' codes of a rejected patch.
+std::vector<std::string> Codes(const absl::Status& status) {
+  std::vector<std::string> codes;
+  if (status.ok()) return codes;
+  const config::Json error = config::ErrorDocument(status);
+  for (const config::Json& detail : error["error"]["details"]) {
+    codes.push_back(detail["code"].get<std::string>());
+  }
+  return codes;
+}
+
+TEST_F(AppTest, RangeTablesAreCheckedWhenSaved) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  const auto patch = [&store](std::string_view path,
+                              const config::Json& value) {
+    return store.Patch(path, value).status();
+  };
+  const config::Json fog = {
+      {"first", 10}, {"last", 11}, {"merge", "exclusive"}};
+
+  // F-29: an exclusive range has no default loss action.
+  EXPECT_THAT(Codes(patch("/outputs/sacn/ranges", {{"1", {fog}}})),
+              testing::ElementsAre("no_loss_action"));
+  config::Json safe = fog;
+  safe["on_loss"] = "safe_value";
+  EXPECT_THAT(Codes(patch("/outputs/sacn/ranges", {{"1", {safe}}})),
+              testing::ElementsAre("bad_safe_value"));
+  safe["safe_value"] = {0, 0};
+  const config::Json lights = {{"first", 1}, {"last", 10}, {"merge", "htp"}};
+  EXPECT_THAT(Codes(patch("/outputs/sacn/ranges", {{"1", {safe, lights}}})),
+              testing::ElementsAre("bad_range"));
+  EXPECT_THAT(Codes(patch("/outputs/sacn/ranges", {{"64000", {safe}}})),
+              testing::ElementsAre("bad_universe"));
+  EXPECT_THAT(Codes(patch("/outputs/sacn/ranges", {{"0", {safe}}})),
+              testing::ElementsAre("bad_universe"));
+  EXPECT_THAT(Codes(patch("/outputs/dmx512/ranges", {{"-1", {safe}}})),
+              testing::ElementsAre("bad_universe"));
+  EXPECT_THAT(Codes(patch("/outputs/artnet", {{"loss_action", "release"},
+                                              {"ranges", {{"0", {safe}}}}})),
+              testing::ElementsAre("release_with_exclusive"));
+
+  ASSERT_TRUE(patch("/outputs/sacn/ranges", {{"1", {safe}}}).ok());
+  ASSERT_TRUE(patch("/outputs/dmx512/ranges", {{"7", {safe}}}).ok());
+}
+
+TEST_F(AppTest, OscMapIsCheckedWhenSaved) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  const auto codes = [&store](const config::Json& changes) {
+    config::Json entry = {{"address", "env.zone.INDEX.density"},
+                          {"message", "param"},
+                          {"path", "/fog/{index}"},
+                          {"type", "float32"},
+                          {"on_loss", "safe_value"},
+                          {"safe_value", 0}};
+    entry.merge_patch(changes);
+    return Codes(
+        store.Patch("/outputs/osc/map", config::Json::array({entry})).status());
+  };
+  using testing::ElementsAre;
+  EXPECT_THAT(codes({{"address", "zone.INDEX"}}), ElementsAre("bad_address"));
+  EXPECT_THAT(codes({{"destination", "fog-machine"}}),
+              ElementsAre("bad_destination"));
+  EXPECT_THAT(codes({{"path", "/{index}/{index}"}}), ElementsAre("bad_path"));
+  EXPECT_THAT(codes({{"action", "start"}}), ElementsAre("wrong_message"));
+  EXPECT_THAT(codes({{"on_loss", nullptr}, {"safe_value", nullptr}}),
+              ElementsAre("no_loss_action"));  // F-29
+  EXPECT_THAT(codes({{"safe_value", nullptr}}), ElementsAre("bad_safe_value"));
+  EXPECT_THAT(codes({{"safe_value", "off"}}), ElementsAre("bad_safe_value"));
+  EXPECT_THAT(codes({{"type", nullptr}}), ElementsAre("bad_safe_value"));
+  EXPECT_THAT(codes({{"type", "int8"}}), ElementsAre("enum"));
+  EXPECT_THAT(codes(config::Json::object()), testing::IsEmpty());
+  const config::Json pending = store.PendingRestart();
+  ASSERT_EQ(pending.size(), 1u);
+  EXPECT_EQ(pending[0]["path"], "/outputs/osc/map");
+}
+
+TEST_F(AppTest, RdmIsOffUntilConfigured) {
+  options_.cfg_flags["outputs"] = {{"rdm", {{"exclude", {3, 32767}}}}};
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  EXPECT_FALSE((*app)->settings().rdm_enabled);
+  EXPECT_THAT((*app)->settings().rdm_excluded, testing::ElementsAre(3, 32767));
+  config::ConfigStore& store = (*app)->store();
+  EXPECT_THAT(Codes(store.Patch("/outputs/rdm/exclude", {32768}).status()),
+              testing::ElementsAre("maximum"));
+  EXPECT_THAT(Codes(store.Patch("/outputs/rdm/rdmnet_broker", "desk").status()),
+              testing::ElementsAre("bad_address"));
+  EXPECT_THAT(Codes(store.Patch("/outputs/rdm/rdmnet_scope", "").status()),
+              testing::ElementsAre("minLength"));
+  ASSERT_TRUE(store.Patch("/outputs/rdm/enabled", true).ok());
+  EXPECT_EQ(store.PendingRestart().size(), 1u);
+}
+
+TEST_F(AppTest, MidiSettingsAreCheckedWhenSaved) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  using testing::ElementsAre;
+  const auto ports = [&store](const config::Json& value) {
+    return Codes(store.Patch("/outputs/midi/ports", value).status());
+  };
+  EXPECT_THAT(ports({{"0", "Synth"}, {"255", "Desk"}}), testing::IsEmpty());
+  EXPECT_THAT(ports({{"256", "Desk"}}), ElementsAre("bad_port_number"));
+  EXPECT_THAT(ports({{"01", "Desk"}}), ElementsAre("bad_port_number"));
+  EXPECT_THAT(ports({{"one", "Desk"}}), ElementsAre("bad_port_number"));
+  EXPECT_THAT(ports({{"1", ""}}), ElementsAre("minLength"));
+
+  const auto codes = [&store](config::Json entry, const config::Json& changes) {
+    entry.merge_patch(changes);
+    return Codes(store.Patch("/outputs/midi/map", config::Json::array({entry}))
+                     .status());
+  };
+  const config::Json param = {{"address", "env.zone.INDEX.density"},
+                              {"message", "param"},
+                              {"send", "control_change"},
+                              {"channel", "{index}"},
+                              {"number", 7},
+                              {"on_loss", "safe_value"},
+                              {"safe_value", 0}};
+  EXPECT_THAT(codes(param, config::Json::object()), testing::IsEmpty());
+  EXPECT_THAT(codes(param, {{"address", "zone"}}), ElementsAre("bad_address"));
+  EXPECT_THAT(codes(param, {{"number", "{index}"}}), ElementsAre("bad_index"));
+  EXPECT_THAT(codes(param, {{"number", nullptr}}), ElementsAre("bad_number"));
+  EXPECT_THAT(codes(param, {{"number", 128}}), ElementsAre("maximum"));
+  EXPECT_THAT(codes(param, {{"channel", "1"}}), ElementsAre("bad_channel"));
+  EXPECT_THAT(codes(param, {{"channel", 0}}), ElementsAre("minimum"));
+  EXPECT_THAT(codes(param, {{"value", 1}}), ElementsAre("wrong_message"));
+  EXPECT_THAT(codes(param, {{"send", "program_change"}}),
+              ElementsAre("wrong_message"));
+  EXPECT_THAT(codes(param, {{"on_loss", nullptr}, {"safe_value", nullptr}}),
+              ElementsAre("no_loss_action"));  // F-29
+  EXPECT_THAT(codes(param, {{"safe_value", nullptr}}),
+              ElementsAre("bad_safe_value"));
+
+  const config::Json note = {{"address", "lighting.cue.INDEX"},
+                             {"message", "cue"},
+                             {"action", "start"},
+                             {"send", "note"},
+                             {"number", "{index}"}};
+  EXPECT_THAT(codes(note, config::Json::object()), testing::IsEmpty());
+  EXPECT_THAT(codes(note, {{"action", nullptr}}), ElementsAre("no_action"));
+  EXPECT_THAT(codes(note, {{"cue", "1"}}), ElementsAre("wrong_message"));
+  const config::Json msc = {{"address", "lighting.group.INDEX.cue.INDEX"},
+                            {"message", "cue"},
+                            {"send", "msc"},
+                            {"list", "{index}"},
+                            {"cue", "{index}.5"}};
+  EXPECT_THAT(codes(msc, config::Json::object()), testing::IsEmpty());
+  EXPECT_THAT(codes(msc, {{"cue", "A{index}"}}), ElementsAre("bad_cue"));
+  EXPECT_THAT(codes(msc, {{"cue", nullptr}}), ElementsAre("bad_cue"));
+  EXPECT_THAT(codes(msc, {{"list", "{index}.{index}"}}),
+              ElementsAre("bad_index"));
+  EXPECT_THAT(codes(msc, {{"message", "param"}}), ElementsAre("wrong_message"));
+  EXPECT_THAT(codes(msc, {{"channel", 1}}), ElementsAre("wrong_message"));
+  EXPECT_EQ(store.PendingRestart().size(), 2u);
+}
+
+TEST_F(AppTest, FeedbackSettingsAreCheckedWhenSaved) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  using testing::ElementsAre;
+  const auto route = [&store](const config::Json& entry) {
+    return Codes(
+        store.Patch("/feedback/routes", config::Json::array({entry})).status());
+  };
+  EXPECT_THAT(route({{"source", "midi"},
+                     {"address", "audio.track.INDEX.level"},
+                     {"sessions", {"10.0.0.1", "fe80::1"}}}),
+              testing::IsEmpty());
+  EXPECT_THAT(route({{"sessions", config::Json::array()}}), testing::IsEmpty());
+  EXPECT_THAT(route({{"source", "midi"}}), ElementsAre("required"));
+  EXPECT_THAT(route({{"address", "x"}, {"sessions", {"desk"}}}),
+              ElementsAre("bad_address", "bad_session"));
+  EXPECT_THAT(
+      Codes(store.Patch("/inputs/midi/ports", {{"256", "Desk"}}).status()),
+      ElementsAre("bad_port_number"));
+  EXPECT_TRUE(store.Patch("/inputs/osc/port", 9000).ok());
+}
+
+TEST_F(AppTest, RunReturnsAtOnceWhenStopWasAlreadyRequested) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  stop.request_stop();
+  EXPECT_TRUE((*app)->Run(stop.get_token()).ok());
+}
+
+TEST_F(AppTest, RunReturnsWhenStopIsRequestedFromAnotherThread) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  std::jthread stopper([&stop] { stop.request_stop(); });
+  EXPECT_TRUE((*app)->Run(stop.get_token()).ok());
+}
+
+// Runs the app on a thread until the test ends.
+class RunningApp {
+ public:
+  explicit RunningApp(App& app)
+      : app_(app), thread_([this] { result_ = app_.Run(stop_.get_token()); }) {}
+  ~RunningApp() { Stop().IgnoreError(); }
+
+  absl::Status Stop() {
+    stop_.request_stop();
+    if (thread_.joinable()) thread_.join();
+    return result_;
+  }
+
+  // Waits up to 10 s for generation `n`.
+  bool WaitForGeneration(uint64_t n) {
+    for (int i = 0; i < 1000 && app_.generation() < n; ++i) {
+      absl::SleepFor(absl::Milliseconds(10));
+    }
+    return app_.generation() >= n;
+  }
+
+ private:
+  App& app_;
+  std::stop_source stop_;
+  absl::Status result_;
+  std::thread thread_;
+};
+
+TEST_F(AppTest, RestartBuildsANewGenerationFromTheSavedSettings) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+
+  ASSERT_TRUE((*app)->store().Patch("/outputs/artnet/sync", true).ok());
+  EXPECT_EQ((*app)->info().Get("/config/pending_restart").value().size(), 1u);
+  EXPECT_EQ((*app)->RequestRestart(),
+            config::Json({{"generation", 2}, {"api_restart", false}}));
+  ASSERT_TRUE(running.WaitForGeneration(2));
+
+  EXPECT_TRUE((*app)->info().Get("/config/pending_restart").value().empty());
+  EXPECT_EQ((*app)->info().Get("/server/last_restart").value(), nullptr);
+  EXPECT_TRUE((*app)->info().Get("/sessions").ok());  // the new generation's
+  EXPECT_TRUE(running.Stop().ok());
+}
+
+TEST_F(AppTest, RangeTablesApplyAtTheNextRestart) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  const ChannelRange motor = {.first = 2,
+                              .last = 2,
+                              .merge = ChannelRange::Merge::kExclusive,
+                              .on_loss = RangeLoss::kHold,
+                              .safe_value = {}};
+  ASSERT_TRUE((*app)
+                  ->store()
+                  .Patch("/outputs/artnet/ranges", {{"3",
+                                                     {{{"first", 2},
+                                                       {"last", 2},
+                                                       {"merge", "exclusive"},
+                                                       {"on_loss", "hold"}}}}})
+                  .ok());
+  (*app)->RequestRestart();
+  ASSERT_TRUE(running.WaitForGeneration(2));
+  EXPECT_TRUE(running.Stop().ok());
+  EXPECT_THAT((*app)->settings().artnet_ranges.at(3),
+              testing::ElementsAre(motor));
+}
+
+TEST_F(AppTest, SettingsThatCannotStartFallBackToTheLastThatWorked) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+
+  // TEST-NET-1: no interface has it, so nothing can listen there.
+  ASSERT_TRUE((*app)->store().Patch("/server/bind_address", "192.0.2.1").ok());
+  EXPECT_EQ((*app)->RequestRestart()["api_restart"], true);
+  ASSERT_TRUE(running.WaitForGeneration(2));
+
+  const config::Json server = (*app)->info().Get("/server").value();
+  ASSERT_TRUE(server["last_restart"].is_object()) << server.dump();
+  EXPECT_FALSE(server["last_restart"]["error"].get<std::string>().empty());
+  // Still the old address, so the saved one is still pending.
+  const config::Json pending =
+      (*app)->info().Get("/config/pending_restart").value();
+  ASSERT_EQ(pending.size(), 1u);
+  EXPECT_EQ(pending[0]["running"], "127.0.0.1");
+  EXPECT_EQ((*app)->info().Get("/config/api_restart").value(), true);
+  EXPECT_TRUE(running.Stop().ok());
+}
+
+// After a reboot nothing has worked yet: the defaults and the command line
+// start instead of the saved settings, so a bad value cannot lock out.
+TEST_F(AppTest, SavedSettingsThatCannotStartFallBackToTheCommandLine) {
+  {
+    const auto app = App::Create(options_);
+    ASSERT_TRUE(app.ok()) << app.status();
+    ASSERT_TRUE(
+        (*app)->store().Patch("/server/bind_address", "192.0.2.1").ok());
+  }
+  const auto app = App::Create(options_);  // the reboot
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  EXPECT_EQ((*app)->settings().bind_address, "127.0.0.1");
+  const config::Json server = (*app)->info().Get("/server").value();
+  ASSERT_TRUE(server["last_restart"].is_object()) << server.dump();
+  EXPECT_FALSE(server["last_restart"]["error"].get<std::string>().empty());
+  EXPECT_TRUE(running.Stop().ok());
+}
+
+}  // namespace
+}  // namespace wsc_server

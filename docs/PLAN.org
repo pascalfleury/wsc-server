@@ -89,9 +89,9 @@ Each step ends green before the next one starts.
 
 * DONE Phase 7 — Config & operations (F-70..F-72, F-81..F-83)
 - [X] =ConfigStore=: the =cfg= document with its stored, flag and default layers, validation by the owning nodes, persistence, revisions (CONFIG.org, D-39)
-- [X] Node registry for =cfg=, =state= and =info=, with JSON Schema per node; the existing flags become =cfg= nodes (=src/core/settings.h=)
+- [X] Node registry for =cfg=, =state= and =info=, with JSON Schema per node; the existing flags become =cfg= nodes (=src/app/settings.h=)
 - [X] Restart in the process (D-40): =POST /api/v1/restart=, generations, the API rebuilt only when its settings changed, fallback to the last settings that worked
-- [X] Info nodes: =/sessions=, =/usb_dmx= (with the =IdentityWarning=s), =/artnet= (=src/core/info.h=)
+- [X] Info nodes: =/sessions=, =/usb_dmx= (with the =IdentityWarning=s), =/artnet= (=src/app/info.h=)
 - [X] REST API (cpp-httplib) on its own port (=api_port=, default 4516): GET and merge-patch PATCH per tree and path, layers, schemas, machine-readable errors
 - [X] Restart-only values (=x-restart=): saved, listed in =/info/config/pending_restart=; ports accept 0 (any free port)
 - [X] Change stream: server-sent events with merge patches for =cfg=

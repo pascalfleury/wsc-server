@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fails when the project's CMake targets depend on each other in a cycle (D-32).
+"""Fails when the project's CMake targets depend on each other in a cycle, or
+when a package uses a package of a higher layer (D-32, docs/STRUCTURE.org).
 
 A target depends on another when it links it, or when one of its files
 includes a header that the other target lists as a source. Targets and their
@@ -11,11 +12,38 @@ sources come from the CMake File API: create the query before configuring.
 """
 
 import argparse
+import fnmatch
 import glob
 import json
 import os
 import re
 import sys
+
+# The layers, lowest first; a package may use its own layer and those below.
+# Every library of the project's sources needs one; tests, tools and the
+# testing fakes have none and are not checked against the layers.
+LAYERS = [
+    ("foundation", ["wsc_asio", "wsc_core", "wsc_discovery", "wsc_metrics",
+                    "wsc_platform", "wsc_version"]),
+    ("protocols", ["wsc_artnet", "wsc_codec", "wsc_e131", "wsc_midi",
+                   "wsc_midi_system", "wsc_osc", "wsc_rdm", "wsc_rdmnet",
+                   "wsc_usb_dmx*"]),
+    ("engine", ["wsc_common", "wsc_feedback", "wsc_memory", "wsc_midi_ports",
+                "wsc_output*", "wsc_routing", "wsc_session_api",
+                "wsc_sessions", "wsc_shaping", "wsc_translators"]),
+    ("control", ["wsc_api", "wsc_app", "wsc_config", "wsc_peers"]),
+    ("integration", ["wsc_service", "wsc-server"]),
+]
+LIBRARY_DIRS = ("src/", "libwsc/", "libwsc_server/")
+
+
+def layer_of(name):
+    """The layer's index, or None for a target that has none."""
+    for index, (_, patterns) in enumerate(LAYERS):
+        if any(fnmatch.fnmatchcase(name, p) for p in patterns):
+            return index
+    return None
+
 
 INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"')
 
@@ -38,6 +66,7 @@ def load_targets(build_dir):
         with open(os.path.join(reply, ref["jsonFile"])) as f:
             target = json.load(f)
         targets[target["name"]] = {
+            "type": target.get("type", ""),
             # Generated sources live in the build tree, not the repo.
             "sources": [s["path"].replace(os.sep, "/") for s in target.get("sources", [])
                         if not s.get("isGenerated")],
@@ -107,9 +136,21 @@ def report(targets, edge_map):
         for (a, b), reason in sorted(edge_map.items()):
             if a in members and b in members:
                 lines.append(f"  {a} -> {b}: {reason}")
-    if not found:
+    ok = not found
+    if ok:
         lines.append(f"no dependency cycles among {len(targets)} targets")
-    return lines, not found
+    for name, target in sorted(targets.items()):
+        if (target.get("type") == "STATIC_LIBRARY" and layer_of(name) is None and
+                not name.endswith("_testing") and
+                any(s.startswith(LIBRARY_DIRS) for s in target["sources"])):
+            lines.append(f"{name} has no layer: add it to LAYERS in check_deps.py")
+            ok = False
+    for (a, b), reason in sorted(edge_map.items()):
+        la, lb = layer_of(a), layer_of(b)
+        if la is not None and lb is not None and lb > la:
+            lines.append(f"{a} ({LAYERS[la][0]}) uses {b} ({LAYERS[lb][0]}): {reason}")
+            ok = False
+    return lines, ok
 
 
 def self_test():
@@ -127,6 +168,18 @@ def self_test():
     assert "cycle between high, low:" in lines
     assert "  low -> high: low/a.cc:2 includes high/b.h" in lines
     assert "  high -> low: links it" in lines
+    # A protocol package that includes an engine header.
+    targets = {
+        "wsc_rdm": {"type": "STATIC_LIBRARY", "sources": ["src/rdm/a.cc"], "links": set()},
+        "wsc_routing": {"type": "STATIC_LIBRARY", "sources": ["src/routing/r.h"], "links": set()},
+        "wsc_new": {"type": "STATIC_LIBRARY", "sources": ["src/new/n.cc"], "links": set()},
+    }
+    files = {"src/rdm/a.cc": ['#include "src/routing/r.h"']}
+    lines, ok = report(targets, edges(targets, lambda p: files.get(p, [])))
+    assert not ok
+    assert ("wsc_rdm (protocols) uses wsc_routing (engine): "
+            "src/rdm/a.cc:1 includes src/routing/r.h") in lines, lines
+    assert "wsc_new has no layer: add it to LAYERS in check_deps.py" in lines
     print("self-test ok")
 
 

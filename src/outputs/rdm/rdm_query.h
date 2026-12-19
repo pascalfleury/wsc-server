@@ -11,7 +11,7 @@
 #include "absl/status/statusor.h"
 #include "libwsc/packet.h"
 #include "libwsc_server/packet_handler.h"
-#include "src/config/config_error.h"
+#include "src/common/config_error.h"
 #include "src/outputs/rdm/rdm_port.h"
 #include "src/rdm/rdm.h"
 #include "src/usb_dmx/api/usb_id.h"

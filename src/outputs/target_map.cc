@@ -11,7 +11,7 @@
 #include "absl/strings/strip.h"
 #include "libwsc/address.h"
 #include "libwsc/types.h"
-#include "src/outputs/address_pattern.h"
+#include "src/common/address_pattern.h"
 
 namespace wsc_server {
 

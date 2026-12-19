@@ -12,7 +12,7 @@
 
 #include "absl/time/time.h"
 #include "libwsc_server/asio.h"
-#include "src/config/config_error.h"
+#include "src/common/config_error.h"
 #include "src/shaping/source_id.h"
 
 namespace wsc_server {

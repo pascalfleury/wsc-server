@@ -88,11 +88,11 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
 - Each directory under =src/= is one CMake library target with its dependencies declared; =libwsc/= depends only on the standard library and Abseil, and =libwsc_server/= only on =libwsc=, Abseil, Asio, libdatachannel and nlohmann_json.
 - No cycles between packages, by links or by included headers (D-32), and dependencies point down the layers ([[file:STRUCTURE.org][STRUCTURE.org]]): a package uses only packages of its own layer or of the layers below.
   #+begin_example
-  Integration   main, service code, packaging, the web app
+  Integration   main, service, packaging, the web app
      |
   Control       app (wires everything; the only package that knows all of them), config, api, peers
      |
-  Engine        sessions and their hooks, routing, shaping, outputs, translators, feedback, memory, midi_ports
+  Engine        common (helpers), sessions and their hooks, routing, shaping, outputs (one package per output), translators, feedback, memory, midi_ports
      |
   Protocols     libwsc (WSC), artnet, e131, osc, midi, rdm, rdmnet, usb_dmx
      |
@@ -100,7 +100,7 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
   #+end_example
   Within the engine, the policies (shaping, routing, feedback) open no sockets and make no OS calls.
 - Modules talk through the interface headers (=OutputAdapter=, =InputTranslator=, =PacketHandler=, =FrameSource=, =FrameSink=). No module includes another module's implementation headers.
-- OS-specific code lives only in =src/platform/=, the =src/discovery/= backends and =src/usb_dmx/backend/<os>/= (D-33); =#ifdef= on the OS is not allowed elsewhere.
+- OS-specific code lives only in =src/platform/=, =src/service/=, the =src/discovery/= backends and =src/usb_dmx/backend/<os>/= (D-33); =#ifdef= on the OS is not allowed elsewhere.
 
 * Testing
 - GoogleTest + GoogleMock, libFuzzer (D-30). Unit tests sit next to the code (=rate_shaper.cc= / =rate_shaper_test.cc=); =tests/= holds integration tests and golden packets, =tests/interop/= the tests that run whole programs: our servers in a chain, and upstream's JS client and gateway against ours.

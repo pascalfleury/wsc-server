@@ -9,7 +9,7 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
-#include "src/config/config_error.h"
+#include "src/common/config_error.h"
 #include "src/config/schema_check.h"
 
 namespace wsc_server::config {

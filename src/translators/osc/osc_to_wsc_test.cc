@@ -10,10 +10,10 @@
 
 #include "gtest/gtest.h"
 #include "libwsc/types.h"
-#include "src/config/config_error.h"
+#include "src/common/address_pattern.h"
+#include "src/common/config_error.h"
 #include "src/feedback/feedback.h"
 #include "src/osc/osc.h"
-#include "src/outputs/address_pattern.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/osc/osc_map.h"
 

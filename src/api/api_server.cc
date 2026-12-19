@@ -27,8 +27,8 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "httplib.h"
-#include "src/config/config_error.h"
-#include "src/config/json_text.h"
+#include "src/common/config_error.h"
+#include "src/common/json_text.h"
 #include "src/config/merge_patch.h"
 
 namespace wsc_server {

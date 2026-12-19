@@ -31,10 +31,10 @@
 #include "rdmnet/device.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/rdm/rdm_adapter.h"
-#include "src/platform/service.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/link.h"
 #include "src/routing/message.h"
+#include "src/service/service.h"
 #include "testing/fake_datagram_sender.h"
 #include "testing/fake_dmx_ports.h"
 

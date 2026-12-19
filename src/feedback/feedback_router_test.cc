@@ -15,10 +15,10 @@
 #include "libwsc_server/packet_handler.h"
 #include "libwsc_server/testing/fake_clock.h"
 #include "libwsc_server/testing/fake_packet_handler.h"
+#include "src/common/address_pattern.h"
 #include "src/feedback/feedback.h"
 #include "src/feedback/feedback_session.h"
 #include "src/metrics/metrics.h"
-#include "src/outputs/address_pattern.h"
 
 namespace wsc_server {
 namespace {

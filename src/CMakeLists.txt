@@ -1,5 +1,7 @@
 add_subdirectory(api)
+add_subdirectory(app)
 add_subdirectory(artnet)
+add_subdirectory(common)
 add_subdirectory(config)
 add_subdirectory(core)
 add_subdirectory(discovery)
@@ -16,6 +18,7 @@ add_subdirectory(outputs)
 add_subdirectory(platform)
 add_subdirectory(rdm)
 add_subdirectory(rdmnet)
+add_subdirectory(service)
 add_subdirectory(routing)
 add_subdirectory(shaping)
 add_subdirectory(usb_dmx)
@@ -29,7 +32,7 @@ if(WIN32 AND WSC_ICON_DIR)
 endif()
 wsc_target_defaults(wsc-server)
 target_link_libraries(wsc-server PRIVATE
-  wsc_app wsc_config wsc_platform wsc_usb_dmx wsc_version
+  wsc_app wsc_config wsc_platform wsc_service wsc_usb_dmx wsc_version
   absl::flags absl::flags_config absl::flags_parse absl::flags_reflection
   absl::flags_usage
   absl::log absl::log_globals absl::log_initialize absl::status

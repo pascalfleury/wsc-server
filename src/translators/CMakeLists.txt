@@ -8,7 +8,7 @@ add_library(wsc_translators
 wsc_target_defaults(wsc_translators)
 target_link_libraries(wsc_translators PUBLIC
   wsc_asio wsc_codec wsc_core wsc_e131 wsc_feedback wsc_memory wsc_midi
-  wsc_osc wsc_outputs wsc_routing
+  wsc_osc wsc_output_midi wsc_output_osc wsc_outputs wsc_routing
   wsc_session_api wsc_shaping
   absl::any_invocable absl::flat_hash_map absl::flat_hash_set absl::status absl::statusor
   absl::time

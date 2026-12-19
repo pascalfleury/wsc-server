@@ -19,7 +19,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "src/config/config_error.h"
+#include "src/common/config_error.h"
 #include "src/config/json_pointer.h"
 #include "src/config/merge_patch.h"
 #include "src/config/schema_check.h"

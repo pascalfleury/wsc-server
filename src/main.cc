@@ -21,11 +21,11 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "libwsc/status_macros.h"
+#include "src/app/app.h"
 #include "src/config/json_pointer.h"
-#include "src/core/app.h"
 #include "src/core/version.h"
 #include "src/platform/paths.h"
-#include "src/platform/service.h"
+#include "src/service/service.h"
 #include "src/usb_dmx/usb_dmx_config.h"
 #include "src/usb_dmx/widget.h"
 

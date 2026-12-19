@@ -12,10 +12,10 @@
 #include "absl/strings/str_cat.h"
 #include "libwsc/address.h"
 #include "libwsc/types.h"
-#include "src/config/config_error.h"
+#include "src/common/address_pattern.h"
+#include "src/common/config_error.h"
 #include "src/feedback/feedback.h"
 #include "src/midi/midi.h"
-#include "src/outputs/address_pattern.h"
 #include "src/outputs/midi/midi_map.h"
 #include "src/outputs/target_map.h"
 

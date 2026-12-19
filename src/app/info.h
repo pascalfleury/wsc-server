@@ -1,0 +1,120 @@
+#ifndef WSC_SERVER_SRC_APP_INFO_H_
+#define WSC_SERVER_SRC_APP_INFO_H_
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <string_view>
+#include <vector>
+
+#include "absl/base/thread_annotations.h"
+#include "absl/functional/any_invocable.h"
+#include "absl/status/status.h"
+#include "absl/synchronization/mutex.h"
+#include "absl/time/time.h"
+#include "libwsc_server/clock.h"
+#include "libwsc_server/ws_server.h"
+#include "src/config/config_store.h"
+#include "src/config/live_tree.h"
+#include "src/core/uuid.h"
+#include "src/metrics/metrics.h"
+#include "src/midi_ports/midi_ports.h"
+#include "src/outputs/artnet/artnet_adapter.h"
+#include "src/outputs/datagram_sender.h"
+#include "src/outputs/rdm/rdm_adapter.h"
+#include "src/outputs/rdm/rdm_port.h"
+#include "src/peers/peer_directory.h"
+#include "src/peers/reach.h"
+#include "src/rdm/rdm.h"
+#include "src/rdmnet/controller.h"
+#include "src/shaping/universe_stream.h"
+#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/dmx_ports.h"
+
+namespace wsc_server {
+
+// What /info/server says about the running generation (CONFIG.org,
+// "Restart"). Thread-safe.
+class ServerStatus {
+ public:
+  // A generation is running, built from the settings asked for
+  // (`as_asked`, which clears last_restart) or from the last ones that
+  // worked.
+  void Started(uint64_t generation, uint16_t ws_port, uint16_t api_port,
+               bool as_asked) ABSL_LOCKS_EXCLUDED(mutex_);
+  // A restart could not start the settings asked for.
+  void Failed(const absl::Status& error) ABSL_LOCKS_EXCLUDED(mutex_);
+
+  [[nodiscard]] uint64_t generation() const ABSL_LOCKS_EXCLUDED(mutex_);
+  // generation, started, port, api_port, last_restart (null after a
+  // restart that started what it was asked to; else {error, at}).
+  [[nodiscard]] config::Json ToJson() const ABSL_LOCKS_EXCLUDED(mutex_);
+
+ private:
+  mutable absl::Mutex mutex_;
+  uint64_t generation_ ABSL_GUARDED_BY(mutex_) = 0;
+  absl::Time started_ ABSL_GUARDED_BY(mutex_);
+  uint16_t ws_port_ ABSL_GUARDED_BY(mutex_) = 0;
+  uint16_t api_port_ ABSL_GUARDED_BY(mutex_) = 0;
+  config::Json last_restart_ ABSL_GUARDED_BY(mutex_);
+};
+
+// The nodes that live as long as the process: /server, /config,
+// /interfaces, /metrics.
+absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
+                                 const config::ConfigStore& store,
+                                 const ServerStatus& status,
+                                 const Metrics& metrics);
+
+// What a generation's info nodes read; it must outlive their registration.
+struct GenerationInfo {
+  const WsServer& ws;
+  const usb_dmx::DmxPortDirectory& usb_dmx;
+  const MidiPorts& midi;
+  ArtNetAdapter& artnet;
+  RdmAdapter& rdm;
+  const Clock& clock;  // monotonic: times are shown as wall clock time
+  std::vector<Ipv4Endpoint> artnet_broadcast;
+  // What this server reaches, but its USB DMX devices, which /placement
+  // reads from `usb_dmx` (D-46).
+  Reach placement;
+  const PeerDirectory* peers;  // null: none
+};
+
+// The paths of the nodes RegisterGenerationInfo adds.
+inline constexpr std::array<std::string_view, 7> kGenerationInfoPaths = {
+    "/sessions", "/usb_dmx",   "/midi", "/artnet",
+    "/rdm",      "/placement", "/peers"};
+
+// Registers a generation's nodes; unregister them (kGenerationInfoPaths)
+// before its components go. /artnet and /rdm wait up to a second for their
+// output's strand and are null when it does not answer.
+absl::Status RegisterGenerationInfo(config::LiveTree& info,
+                                    GenerationInfo sources);
+
+// {"since_start": {...}, "since_restart": {...}}, each counter at its path.
+config::Json MetricsJson(const std::vector<Metrics::Sample>& samples);
+
+// The JSON of each node, for tests; times are wall clock times.
+config::Json SessionsJson(const std::vector<WsServer::SessionInfo>& sessions);
+config::Json UsbDmxJson(const usb_dmx::DeviceTable& table);
+config::Json ArtNetJson(const std::vector<ArtNetStreams::SeenNode>& nodes,
+                        const std::vector<Ipv4Endpoint>& broadcast);
+config::Json RdmJson(const rdm::Uid& server,
+                     const std::vector<RdmDevice>& devices,
+                     const std::optional<rdmnet::BrokerAddress>& broker);
+
+// Runs its argument on an output's strand with the output's streams.
+using WithStreams =
+    std::function<void(absl::AnyInvocable<void(std::span<const NamedStream>)>)>;
+
+// Registers the state node /outputs/{output}/locks: the exclusive ranges
+// whose owner was lost (D-23), keyed "<universe>:<first>-<last>@<where>".
+// A merge patch that sets a key to null releases that range.
+absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
+                           const WithStreams& with_streams);
+
+}  // namespace wsc_server
+
+#endif  // WSC_SERVER_SRC_APP_INFO_H_

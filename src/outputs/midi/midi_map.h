@@ -11,8 +11,8 @@
 #include "libwsc/address.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
+#include "src/common/address_pattern.h"
 #include "src/midi/midi.h"
-#include "src/outputs/address_pattern.h"
 #include "src/shaping/param_streams.h"
 
 namespace wsc_server {

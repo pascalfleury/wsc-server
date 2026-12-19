@@ -10,9 +10,9 @@ The code has four layers on a foundation. Each layer uses only the layers below 
 
 | Layer       | Its job                                                                                                      | Packages (CMake targets)                                                                                                                  |
 |-------------+--------------------------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------|
-| Integration | Runs the server on one operating system and lets people configure it                                         | =wsc-server= (=src/main.cc=), the service code in =wsc_platform=, =packaging/=; a web app to configure the server is not built yet          |
-| Control     | Builds the engine from the configuration and rebuilds it on a restart; stores the configuration; serves the JSON API; finds the other servers and routes between them | =wsc_app= (=src/core/=: =App=, settings, info), =wsc_config=, =wsc_api=, =wsc_peers=                                                        |
-| Engine      | Does what the WSC specification asks of a server: sessions, routing, merging, rate shaping, conversion to the other protocols, feedback | =wsc_sessions=, =wsc_session_api= (=libwsc_server/=), =wsc_routing=, =wsc_shaping=, =wsc_outputs=, =wsc_translators=, =wsc_feedback=, =wsc_memory=, =wsc_midi_ports= |
+| Integration | Runs the server on one operating system and lets people configure it                                         | =wsc-server= (=src/main.cc=), =wsc_service= (=src/service/=), =packaging/=; a web app to configure the server is not built yet            |
+| Control     | Builds the engine from the configuration and rebuilds it on a restart; stores the configuration; serves the JSON API; finds the other servers and routes between them | =wsc_app= (=src/app/=: =App=, settings, info), =wsc_config=, =wsc_api=, =wsc_peers=                                                         |
+| Engine      | Does what the WSC specification asks of a server: sessions, routing, merging, rate shaping, conversion to the other protocols, feedback | =wsc_common= (=src/common/=: helpers), =wsc_sessions=, =wsc_session_api= (=libwsc_server/=), =wsc_routing=, =wsc_shaping=, =wsc_outputs= (what the outputs share), =wsc_output_{artnet,sacn,dmx512,midi,osc,rdm,wsc}= (one per output), =wsc_translators=, =wsc_feedback=, =wsc_memory=, =wsc_midi_ports= |
 | Protocols   | Reads and writes each protocol: bytes to values and back, and the protocol's own state machine where it has one | =wsc_codec= (=libwsc/=, WSC), =wsc_artnet=, =wsc_e131= (sACN), =wsc_osc=, =wsc_midi=, =wsc_rdm=, =wsc_rdmnet=, =wsc_usb_dmx= and its =api=, =hal=, =codec=, =backend= |
 | Foundation  | Small services that every layer may use                                                                     | =wsc_core= (=Uuid=, identity, =AtomicFile=), =wsc_asio=, =wsc_metrics=, =wsc_platform= (interfaces, paths, =DeadlineTimer=), =wsc_discovery= (mDNS) |
 
@@ -24,7 +24,7 @@ top to bottom direction
 
 package "Integration" as integration {
   component "wsc-server\nsrc/main.cc" as main
-  component "service, foreground\nsrc/platform/service*" as service
+  component "wsc_service\nservice, foreground" as service
   component "packaging/\ndeb, pkg, MSI" as packaging
   component "web app\n(not built yet)" as web
 }
@@ -41,7 +41,9 @@ package "Engine" as engine {
   component "wsc_session_api\nhooks: Clock, Frame,\nPacketHandler, ReplySink" as hooks
   component "wsc_routing\nRouter, OutputAdapter, Peers" as routing
   component "wsc_shaping\nmerge, slots, loss" as shaping
-  component "wsc_outputs\nadapters, WscLink" as outputs
+  component "wsc_output_*\none per output: artnet, sacn,\ndmx512, midi, osc, rdm, wsc" as outputs
+  component "wsc_outputs\nwhat the outputs share" as outputs_base
+  component "wsc_common\nconfig_error, json_text,\naddress_pattern" as common
   component "wsc_translators\nsACN, MIDI, OSC in" as translators
   component "wsc_feedback\nFeedbackRouter" as feedback
   component "wsc_memory\nFramePool" as memory
@@ -76,13 +78,15 @@ web ..> api : HTTP, JSON
 #+end_src
 
 ** The rules between packages
-- No cycles. A package never depends on a package that depends on it, directly or through others. This covers both the CMake links and the headers a package includes (D-32). =tools/check_deps.py= checks it in CI.
-- Downward only. A package depends only on packages of its own layer or of the layers below. When a lower layer has to call into a higher one, the lower layer owns the interface and the higher layer implements it:
+- No cycles. A package never depends on a package that depends on it, directly or through others. This covers both the CMake links and the headers a package includes (D-32).
+- Downward only. A package depends only on packages of its own layer or of the layers below.
+- =tools/check_deps.py= checks both rules in CI. Its =LAYERS= table names the layer of each package; a new package without a layer fails the check.
+- Within the engine, =wsc_common= holds the helpers that several packages share: =ValueError= and =ValidationFailed()= for bad cfg values, JSON text, OSC-style address patterns. It sits in the engine because address patterns read WSC addresses. When a lower layer has to call into a higher one, the lower layer owns the interface and the higher layer implements it:
   - The engine reports results through =ReplySink= (=libwsc_server/packet_handler.h=), which the sessions implement.
   - The router passes packets to other servers through =Peers= (=src/routing/peers.h=), which =PeerDirectory= in the control layer implements.
   - The sessions hand packets to =PacketHandler=, which =RoutedSession= implements.
 - Only =wsc_app= knows every package. It is the one place that creates the engine's objects and connects them.
-- Operating-system code lives only in =src/platform/=, the backends of =src/discovery/= and =src/usb_dmx/backend/<os>/= (D-33).
+- Operating-system code lives only in =src/platform/=, =src/service/=, the backends of =src/discovery/= and =src/usb_dmx/backend/<os>/= (D-33).
 
 * Protocols
 Each protocol has a package of its own, with no knowledge of WSC routing. A package parses and encodes its messages. Where the protocol has its own state machine, the package holds it: RDM discovery in =wsc_rdm=, the RDMnet Broker connection in =wsc_rdmnet=, and the device table and port drivers in =wsc_usb_dmx=.
@@ -313,7 +317,7 @@ ApiServer --> LiveTree
 @enduml
 #+end_src
 
-- =App= (=src/core/app.h=) runs generations. A generation is one engine built from one effective configuration: =ReadSettings()= turns the cfg tree into =Settings=, and =RunGeneration()= creates the =io_context=, the router, the adapters, the inputs, the =WsServer=, the =PeerDirectory= and the info nodes. A restart ends the generation and starts the next one; the =ConfigStore=, the metrics, the JSON API and the mDNS announcement stay (D-40).
+- =App= (=src/app/app.h=) runs generations. A generation is one engine built from one effective configuration: =ReadSettings()= turns the cfg tree into =Settings=, and =RunGeneration()= creates the =io_context=, the router, the adapters, the inputs, the =WsServer=, the =PeerDirectory= and the info nodes. A restart ends the generation and starts the next one; the =ConfigStore=, the metrics, the JSON API and the mDNS announcement stay (D-40).
 - =ConfigStore= (=src/config/=) holds the cfg tree in three layers, checks each change against the node's schema and stores it in =<state_dir>/config.json= ([[file:CONFIG.org][CONFIG.org]]).
 - =ApiServer= (=src/api/=) serves the three trees over HTTP and streams their changes.
 - =PeerDirectory= (=src/peers/=) finds the other servers and reads what each one reaches. It is the control layer's side of routing between servers: the router asks it for peers through the =Peers= interface and gets one =WscLink= per chosen peer back (D-46).
@@ -335,20 +339,12 @@ Running --> [*] : stop token
 
 * Integration
 - =src/main.cc= reads the command line, turns the flags into the cfg flags layer and runs the =App= in the foreground or as a service.
-- =src/platform/service.h= and its =service_posix.cc= and =service_windows.cc= run the server as a systemd unit, a launchd daemon or a Windows service; =foreground.h= stops it on SIGINT and SIGTERM.
+- =src/service/service.h= and its =service_posix.cc= and =service_windows.cc= run the server as a systemd unit, a launchd daemon or a Windows service; =foreground.h= stops it on SIGINT and SIGTERM.
 - =packaging/= holds what each package installs besides the program: the systemd unit and udev rules, the launchd plist, the WiX fragments.
 - A web app to configure the server would sit here. It would use the JSON API only, as any other client.
 
-* Where the code departs from these layers
-These are the places where the code does not follow the rules above yet:
-- =wsc_outputs=, =wsc_feedback= and =wsc_translators= include =src/config/config_error.h= for =ValueError= and =ValidationFailed()=, so engine packages depend on =wsc_config= of the control layer. The error type is a plain value and could live in the foundation.
-- =wsc_feedback= and =wsc_translators= include =src/outputs/address_pattern.h=, so they depend on all of =wsc_outputs= for one helper.
-- =wsc_outputs= is one package for all output adapters. The protocols are kept apart only by their directories (=artnet/=, =sacn/=, =dmx512/=, =midi/=, =osc/=, =rdm/=, =wsc/=).
-- =src/core/= holds two layers: =wsc_core= (foundation) and =wsc_app= (control).
-- =wsc_platform= holds foundation helpers and the integration's service code in one package.
-
 * Where new code goes
 - A new protocol: its codec in a package of its own in the protocol layer, its output adapter in =src/outputs/<protocol>/=, and its input translator, if any, in =src/translators/<protocol>/=.
-- A new knob: a field in the engine's options struct, a key in a cfg node with a schema in =src/core/settings.cc=, and a row in [[file:CONFIG.org][CONFIG.org]].
-- A new operating system service: =src/platform/= or a backend directory, behind an interface that the other layers use.
+- A new knob: a field in the engine's options struct, a key in a cfg node with a schema in =src/app/settings.cc=, and a row in [[file:CONFIG.org][CONFIG.org]].
+- A new operating system service: =src/platform/= for what every layer may use, =src/service/= for running the server, or a backend directory, behind an interface that the other layers use.
 - Anything that needs to call upward: an interface in the lower package, implemented above.

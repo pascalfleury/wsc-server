@@ -22,8 +22,8 @@
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "libwsc_server/asio.h"
-#include "src/config/config_error.h"
-#include "src/core/app.h"
+#include "src/app/app.h"
+#include "src/common/config_error.h"
 #include "tests/ws_client.h"
 
 namespace wsc_server {
