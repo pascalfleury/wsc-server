@@ -20,8 +20,14 @@ def free_port():
 class Process:
     """A program that listens on a TCP port; stops and checks it at the end."""
 
-    def __init__(self, test, name, args, port, stop_status=0, **popen):
+    def __init__(self, test, name, args, port, stop_status=0, breaks=False,
+                 **popen):
+        """`breaks`: it stops on Ctrl-Break, as wsc-server does on Windows."""
         self.port = port
+        self.breaks = breaks
+        if breaks and sys.platform == "win32":
+            # Ctrl-Break to its own group reaches neither the test nor ctest.
+            popen["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
         self.log = tempfile.TemporaryFile()
         self.process = subprocess.Popen(
             args, stdout=self.log, stderr=subprocess.STDOUT, **popen)
@@ -40,14 +46,16 @@ class Process:
     def _stop(self, test):
         status = self.process.poll()
         if status is None:
-            # shortcut: no clean stop on Windows, where Ctrl-C would reach
-            # the test as well.
-            if sys.platform == "win32":
+            if sys.platform == "win32" and not self.breaks:
+                # Ctrl-C would reach the test as well; the program has no
+                # other way to stop.
                 self.process.kill()
                 self.process.wait()
                 status = self.stop_status
             else:
-                self.process.send_signal(signal.SIGINT)
+                on_windows = sys.platform == "win32"
+                self.process.send_signal(
+                    signal.CTRL_BREAK_EVENT if on_windows else signal.SIGINT)
                 try:
                     status = self.process.wait(WAIT)
                 except subprocess.TimeoutExpired:
@@ -75,7 +83,7 @@ class InteropTest(unittest.TestCase):
             self.wsc_server, f"--state_dir={state.name}", f"--port={port}",
             f"--api_port={api_port}", "--bind_address=127.0.0.1",
             "--wsc_find_peers=false", *flags
-        ], port)
+        ], port, breaks=True)
         server.api_port = api_port
         return server
 

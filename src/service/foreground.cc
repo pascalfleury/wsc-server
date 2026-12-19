@@ -1,5 +1,6 @@
 #include "src/service/foreground.h"
 
+#include <array>
 #include <csignal>
 #include <thread>
 
@@ -13,7 +14,13 @@ absl::Status RunInForeground(
   std::stop_source stop;
   asio::io_context io;
   asio::signal_set signals(io);
-  for (const int signal : {SIGINT, SIGTERM}) {
+  constexpr std::array kStopSignals = {
+      SIGINT, SIGTERM,
+#ifdef SIGBREAK
+      SIGBREAK,  // Windows: Ctrl-Break, which reaches one process group only
+#endif
+  };
+  for (const int signal : kStopSignals) {
     asio::error_code ec;
     if (signals.add(signal, ec)) {
       return absl::InternalError(
