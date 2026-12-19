@@ -215,6 +215,19 @@ TEST_F(AppTest, RdmIsOffUntilConfigured) {
   EXPECT_EQ(store.PendingRestart().size(), 1u);
 }
 
+TEST_F(AppTest, PeersAreNamesOrAddressesWithAPort) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  const auto peers = [&store](const config::Json& value) {
+    return Codes(store.Patch("/outputs/wsc/peers", value).status());
+  };
+  EXPECT_THAT(peers({"desk.local:4516", "10.0.0.2:4516", "[fe80::1]:4516"}),
+              testing::IsEmpty());
+  EXPECT_THAT(peers({"fe80::1:4516"}), testing::ElementsAre("pattern"));
+  EXPECT_THAT(peers({"desk.local"}), testing::ElementsAre("pattern"));
+}
+
 TEST_F(AppTest, MidiSettingsAreCheckedWhenSaved) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();

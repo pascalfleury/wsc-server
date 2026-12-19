@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- A peer in =/outputs/wsc/peers= may be given by its IPv6 address, as =[IPv6]:port=.
 - Per-stream counters in =/info/metrics= stop at =/limits/stream_counters= (default 4096); further streams count together under =other=.
 - A console whose event or query does not fit in the server's frame memory gets =STATE_ERROR(CONFIG_ERROR)= instead of no answer.
 - Settings with a fixed form, such as =/outputs/wsc/next= and =/outputs/wsc/peers=, are refused when they do not match it.

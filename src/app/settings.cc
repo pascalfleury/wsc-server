@@ -455,11 +455,13 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
              Restart({{"type", "array"},
                       {"items",
                        {{"type", "string"},
-                        {"pattern", "^[^:/?#]+:[0-9]{1,5}$"},
+                        {"pattern",
+                         R"(^([^:/?#\[\]]+|\[[0-9A-Fa-f:.]+\]):[0-9]{1,5}$)"},
                         {"maxLength", 260}}},
                       {"maxItems", 64},
                       {"description",
-                       "The JSON APIs, <host>:<port>, of other servers that "
+                       "The JSON APIs, <host>:<port> or [<IPv6>]:<port>, of "
+                       "other servers that "
                        "are peers besides those that mDNS finds (D-46)."}})},
             {"find_peers",
              Restart({{"type", "boolean"},

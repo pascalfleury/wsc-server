@@ -17,8 +17,10 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/log/log.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "httplib.h"
 #include "libwsc/packet.h"
 #include "libwsc_server/asio.h"
@@ -35,12 +37,17 @@ namespace {
 constexpr std::string_view kPlacementPath = "/api/v1/info/placement";
 
 struct HostPort {
-  std::string host;
+  std::string host;  // an IPv6 address without its brackets
   uint16_t port = 0;
 };
 
-// "host:port"; nullopt when it is not. shortcut: no IPv6 literals; add
-// brackets when a site needs them.
+// The host as it goes before ":port": an IPv6 address in brackets.
+std::string HostOfUrl(std::string_view host) {
+  if (absl::StrContains(host, ':')) return absl::StrCat("[", host, "]");
+  return std::string(host);
+}
+
+// "host:port" or "[IPv6 address]:port"; nullopt when it is not.
 std::optional<HostPort> SplitAddress(std::string_view address) {
   const size_t colon = address.rfind(':');
   uint32_t port = 0;
@@ -49,7 +56,13 @@ std::optional<HostPort> SplitAddress(std::string_view address) {
       port > UINT16_MAX) {
     return std::nullopt;
   }
-  return HostPort{.host = std::string(address.substr(0, colon)),
+  std::string_view host = address.substr(0, colon);
+  const bool bracketed = absl::ConsumePrefix(&host, "[");
+  if (bracketed != absl::ConsumeSuffix(&host, "]") || host.empty() ||
+      (!bracketed && absl::StrContains(host, ':'))) {
+    return std::nullopt;
+  }
+  return HostPort{.host = std::string(host),
                   .port = static_cast<uint16_t>(port)};
 }
 
@@ -65,8 +78,8 @@ std::optional<Reach> Fetch(const HostPort& api) {
       nlohmann::json::parse(result->body, nullptr, false);
   absl::StatusOr<Reach> reach = ReachFromJson(json);
   if (!reach.ok()) {
-    LOG_EVERY_N_SEC(WARNING, 10)
-        << "peer " << api.host << ":" << api.port << ": " << reach.status();
+    LOG_EVERY_N_SEC(WARNING, 10) << "peer " << HostOfUrl(api.host) << ":"
+                                 << api.port << ": " << reach.status();
     return std::nullopt;
   }
   return *std::move(reach);
@@ -125,7 +138,7 @@ std::vector<std::string> PeerDirectory::Addresses() const {
       if (key == "api") api = value;
     }
     if (id != options_.self && !api.empty()) {
-      addresses.push_back(absl::StrCat(service.host, ":", api));
+      addresses.push_back(absl::StrCat(HostOfUrl(service.host), ":", api));
     }
   }
   return addresses;
@@ -159,7 +172,8 @@ void PeerDirectory::Poll(const std::stop_token& stop) {
           !ids.insert(reach->id).second) {
         continue;
       }
-      std::string url = absl::StrCat("ws://", api->host, ":", reach->port);
+      std::string url =
+          absl::StrCat("ws://", HostOfUrl(api->host), ":", reach->port);
       found.emplace_back(*std::move(reach), std::move(url));
     }
     absl::c_sort(found, [](const auto& a, const auto& b) {

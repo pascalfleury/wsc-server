@@ -30,12 +30,14 @@ constexpr absl::Duration kWait = absl::Seconds(10);
 // A JSON API that answers /api/v1/info/placement with `body`.
 class PlacementServer {
  public:
-  explicit PlacementServer(std::string body) : body_(std::move(body)) {
+  explicit PlacementServer(std::string body, std::string host = "127.0.0.1")
+      : body_(std::move(body)), host_(std::move(host)) {
     server_.Get("/api/v1/info/placement",
                 [this](const httplib::Request&, httplib::Response& response) {
                   response.set_content(body_, "application/json");
                 });
-    port_ = server_.bind_to_any_port("127.0.0.1");
+    port_ = server_.bind_to_any_port(host_);
+    if (port_ <= 0) return;
     thread_ = std::thread([this] { server_.listen_after_bind(); });
     server_.wait_until_ready();
   }
@@ -47,12 +49,15 @@ class PlacementServer {
     server_.stop();
     if (thread_.joinable()) thread_.join();
   }
+  [[nodiscard]] bool listening() const { return port_ > 0; }
   [[nodiscard]] std::string address() const {
-    return "127.0.0.1:" + std::to_string(port_);
+    const bool v6 = host_.find(':') != std::string::npos;
+    return (v6 ? "[" + host_ + "]" : host_) + ":" + std::to_string(port_);
   }
 
  private:
   const std::string body_;
+  const std::string host_;
   httplib::Server server_;
   int port_ = 0;
   std::thread thread_;
@@ -110,6 +115,15 @@ TEST_F(PeerDirectoryTest, ChoosesAListedPeerForWhatItOutputs) {
   EXPECT_THAT(directory_->Known(), ElementsAre(Field(&Reach::id, "b")));
   EXPECT_EQ(directory_->Choose(ArtNet(), false).size(), 1u);
   EXPECT_THAT(directory_->Choose(ArtNet(), true), IsEmpty());
+}
+
+TEST_F(PeerDirectoryTest, ReachesAPeerListedByItsIpv6Address) {
+  PlacementServer peer(R"({"id": "b", "port": 8080, "outputs": ["artnet"]})",
+                       "::1");
+  if (!peer.listening()) GTEST_SKIP() << "no IPv6 loopback";
+  Start({peer.address()});
+  ASSERT_TRUE(WaitKnown(1));
+  EXPECT_THAT(directory_->Known(), ElementsAre(Field(&Reach::id, "b")));
 }
 
 TEST_F(PeerDirectoryTest, ForgetsAPeerThatStopsAnswering) {
