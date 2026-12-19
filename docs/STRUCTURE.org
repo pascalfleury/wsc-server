@@ -82,15 +82,17 @@ The engine is what the WSC specification calls the server. It takes WSC packets 
 
 The engine takes its settings as plain structs in its constructors. It reads no configuration file and no JSON. These are the knobs that the control layer sets:
 
-| Knob                                   | Where the engine takes it                          | cfg key                                   |
-|----------------------------------------+----------------------------------------------------+-------------------------------------------|
-| connections at once, idle time         | =WsServer::Options=                                  | =/limits/connections=, =/limits/idle_s=       |
-| streams per output, RDM devices held   | =SacnStreams=, =ArtNetStreams=, =RdmAdapter= config      | =/limits/streams=, =/limits/rdm_devices=      |
-| longest OSC path                       | =OscInput::Create()=                                 | =/limits/osc_path_bytes=                    |
-| merge (HTP, LTP, exclusive), loss action, channel ranges | =UniverseStreamConfig=              | =/outputs/{sacn,artnet,dmx512}/=            |
-| maximum and minimum rate               | =RateLimits= in each stream's config                 | none: 44 Hz and a 1 s keepalive for DMX, 100 Hz for OSC and MIDI |
-| output on or off                       | the adapter's =Placing=, =RdmConfig::enabled=         | =/outputs/{artnet,rdm}/enabled=             |
-| next hop and peers                     | =Router::SetNextHop()=, =Router::SetPeers()=           | =/outputs/wsc/=                             |
+| Knob                                                     | Where the engine takes it                           | cfg key                                                          |
+|----------------------------------------------------------+-----------------------------------------------------+------------------------------------------------------------------|
+| connections at once, idle time                           | =WsServer::Options=                                 | =/limits/connections=, =/limits/idle_s=                          |
+| streams per output, RDM devices held                     | =SacnStreams=, =ArtNetStreams=, =RdmAdapter= config | =/limits/streams=, =/limits/rdm_devices=                         |
+| streams with counters of their own                       | =Metrics::SetStreamLimit()=                         | =/limits/stream_counters=                                        |
+| RDM answer timeout of a USB widget                       | =DeviceAssignment::rdm_timeout=                     | =rdm_timeout_ms= of =/usb_dmx/devices/{key}=                     |
+| longest OSC path                                         | =OscInput::Create()=                                | =/limits/osc_path_bytes=                                         |
+| merge (HTP, LTP, exclusive), loss action, channel ranges | =UniverseStreamConfig=                              | =/outputs/{sacn,artnet,dmx512}/=                                 |
+| maximum and minimum rate                                 | =RateLimits= in each stream's config                | none: 44 Hz and a 1 s keepalive for DMX, 100 Hz for OSC and MIDI |
+| output on or off                                         | the adapter's =Placing=, =RdmConfig::enabled=       | =/outputs/{artnet,rdm}/enabled=                                  |
+| next hop and peers                                       | =Router::SetNextHop()=, =Router::SetPeers()=        | =/outputs/wsc/=                                                  |
 
 ** Main types of the engine
 #+begin_src plantuml :file diagrams/engine.png
@@ -292,7 +294,7 @@ ApiServer --> LiveTree
 @enduml
 #+end_src
 
-- =App= (=src/app/app.h=) runs generations. A generation is one engine built from one effective configuration: =ReadSettings()= turns the cfg tree into =Settings=, and =RunGeneration()= creates the =io_context=, the router, the adapters, the inputs, the =WsServer=, the =PeerDirectory= and the info nodes. A restart ends the generation and starts the next one; the =ConfigStore=, the metrics, the JSON API and the mDNS announcement stay (D-40).
+- =App= (=src/app/app.h=) runs generations. A generation is one engine built from one effective configuration: =ReadSettings()= turns the cfg tree into =Settings=, and =RunGeneration()= creates the =io_context=, the router, the adapters, the inputs, the =WsServer=, the =PeerDirectory= and the info nodes. A restart ends the generation and starts the next one; the =ConfigStore=, the metrics, the JSON API and the mDNS announcement stay (D-40). While a generation runs, the =App= reads the network interfaces every 5 s and restarts when they change, keeping the running settings.
 - =ConfigStore= (=src/config/=) holds the cfg tree in three layers, checks each change against the node's schema and stores it in =<state_dir>/config.json= ([[file:CONFIG.org][CONFIG.org]]).
 - =ApiServer= (=src/api/=) serves the three trees over HTTP and streams their changes.
 - =PeerDirectory= (=src/peers/=) finds the other servers and reads what each one reaches. It is the control layer's side of routing between servers: the router asks it for peers through the =Peers= interface and gets one =WscLink= per chosen peer back (D-46).
@@ -305,7 +307,7 @@ Starting : build the engine
 Starting --> Running : every part started
 Starting --> Starting : a part fails:\nthe last settings that worked
 Running : WebSocket, JSON API, mDNS
-Running --> Stopping : RequestRestart()\nor a restart-applied value changed
+Running --> Stopping : RequestRestart(),\na restart-applied value changed,\nor the network interfaces changed
 Stopping : unregister info nodes,\nclose sessions, join threads
 Stopping --> Starting : restart
 Running --> [*] : stop token

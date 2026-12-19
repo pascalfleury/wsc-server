@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The structure document lists the stream counter and USB RDM timeout settings, and the restart on a network change.
 - RDM devices behind Art-Net gateways and USB DMX widgets are polled for changes made at the device, which consoles get as feedback.
 - Developer checks: the ThreadSanitizer run no longer fails on a race inside libdbus that mDNS discovery triggers.
 - On Windows the server also stops cleanly on Ctrl-Break.
