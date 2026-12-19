@@ -16,64 +16,39 @@ The code has four layers on a foundation. Each layer uses only the layers below 
 | Protocols   | Reads and writes each protocol: bytes to values and back, and the protocol's own state machine where it has one | =wsc_codec= (=libwsc/=, WSC), =wsc_artnet=, =wsc_e131= (sACN), =wsc_osc=, =wsc_midi=, =wsc_rdm=, =wsc_rdmnet=, =wsc_usb_dmx= and its =api=, =hal=, =codec=, =backend= |
 | Foundation  | Small services that every layer may use                                                                     | =wsc_core= (=Uuid=, identity, =AtomicFile=), =wsc_asio=, =wsc_metrics=, =wsc_platform= (interfaces, paths, =DeadlineTimer=), =wsc_discovery= (mDNS) |
 
-#+begin_src plantuml :file diagrams/layers.svg
+#+begin_src plantuml :file diagrams/layers.png
 @startuml layers
-skinparam packageStyle rectangle
-skinparam componentStyle rectangle
+skinparam rectangleStyle rectangle
+skinparam defaultTextAlignment left
 top to bottom direction
 
-package "Integration" as integration {
-  component "wsc-server\nsrc/main.cc" as main
-  component "wsc_service\nservice, foreground" as service
-  component "packaging/\ndeb, pkg, MSI" as packaging
-  component "web app\n(not built yet)" as web
-}
+rectangle "**Integration**\n\
+wsc-server (src/main.cc) · wsc_service: service, foreground\n\
+packaging/: deb, pkg, MSI · web app (not built yet; uses the JSON API)" as integration
 
-package "Control" as control {
-  component "wsc_app\nApp, Settings, info nodes" as app
-  component "wsc_config\nConfigStore, LiveTree" as config
-  component "wsc_api\nApiServer" as api
-  component "wsc_peers\nPeerDirectory, Reach" as peers
-}
+rectangle "**Control**\n\
+wsc_app: App, Settings, info nodes · wsc_config: ConfigStore, LiveTree\n\
+wsc_api: ApiServer · wsc_peers: PeerDirectory, Reach" as control
 
-package "Engine" as engine {
-  component "wsc_sessions\nWsServer, Session, WsClient" as sessions
-  component "wsc_session_api\nhooks: Clock, Frame,\nPacketHandler, ReplySink" as hooks
-  component "wsc_routing\nRouter, OutputAdapter, Peers" as routing
-  component "wsc_shaping\nmerge, slots, loss" as shaping
-  component "wsc_output_*\none per output: artnet, sacn,\ndmx512, midi, osc, rdm, wsc" as outputs
-  component "wsc_outputs\nwhat the outputs share" as outputs_base
-  component "wsc_common\nconfig_error, json_text,\naddress_pattern" as common
-  component "wsc_translators\nsACN, MIDI, OSC in" as translators
-  component "wsc_feedback\nFeedbackRouter" as feedback
-  component "wsc_memory\nFramePool" as memory
-  component "wsc_midi_ports" as midi_ports
-}
+rectangle "**Engine**\n\
+wsc_sessions: WsServer, Session, WsClient · wsc_session_api: hooks (Clock, Frame, PacketHandler, ReplySink)\n\
+wsc_routing: Router, OutputAdapter, Peers · wsc_shaping: merge, slots, loss\n\
+wsc_output_*: one per output (artnet, sacn, dmx512, midi, osc, rdm, wsc) · wsc_outputs: what the outputs share\n\
+wsc_translators: sACN, MIDI, OSC in · wsc_feedback: FeedbackRouter · wsc_memory: FramePool · wsc_midi_ports\n\
+wsc_common: config_error, json_text, address_pattern" as engine
 
-package "Protocols" as protocols {
-  component "wsc_codec\nlibwsc/ (WSC)" as codec
-  component "wsc_artnet" as artnet
-  component "wsc_e131\nsACN" as e131
-  component "wsc_osc" as osc
-  component "wsc_midi\nMIDI, MSC, MTC" as midi
-  component "wsc_rdm\nE1.20" as rdm
-  component "wsc_rdmnet\nE1.33" as rdmnet
-  component "wsc_usb_dmx\napi, hal, codec, backend" as usb_dmx
-}
+rectangle "**Protocols**\n\
+wsc_codec: libwsc/ (WSC) · wsc_artnet · wsc_e131: sACN · wsc_osc · wsc_midi: MIDI, MSC, MTC\n\
+wsc_rdm: E1.20 · wsc_rdmnet: E1.33 · wsc_usb_dmx: api, hal, codec, backend" as protocols
 
-package "Foundation" as foundation {
-  component "wsc_core\nUuid, identity" as core
-  component "wsc_asio" as asio
-  component "wsc_metrics" as metrics
-  component "wsc_platform\ninterfaces, paths,\nDeadlineTimer" as platform
-  component "wsc_discovery\nmDNS" as discovery
-}
+rectangle "**Foundation**\n\
+wsc_core: Uuid, identity · wsc_asio · wsc_metrics\n\
+wsc_platform: interfaces, paths, DeadlineTimer · wsc_discovery: mDNS" as foundation
 
-integration -down-> control
-control -down-> engine
-engine -down-> protocols
-protocols -down-> foundation
-web ..> api : HTTP, JSON
+integration -down-> control : uses
+control -down-> engine : uses
+engine -down-> protocols : uses
+protocols -down-> foundation : uses
 @enduml
 #+end_src
 
@@ -118,7 +93,7 @@ The engine takes its settings as plain structs in its constructors. It reads no 
 | next hop and peers                     | =Router::SetNextHop()=, =Router::SetPeers()=           | =/outputs/wsc/=                             |
 
 ** Main types of the engine
-#+begin_src plantuml :file diagrams/engine.svg
+#+begin_src plantuml :file diagrams/engine.png
 @startuml engine
 hide empty members
 skinparam classAttributeIconSize 0
@@ -222,7 +197,7 @@ FeedbackRouter --> "many" FeedbackSink : feedback
 - =WscLink= is the output that sends WSC to another server. It serves the next hop, and one =WscLink= serves each peer.
 
 ** A packet, from a client to a device or a peer
-#+begin_src plantuml :file diagrams/forward.svg
+#+begin_src plantuml :file diagrams/forward.png
 @startuml forward
 autonumber
 participant "Console" as client
@@ -264,7 +239,7 @@ session -> client : ACK or STATE_ERROR
 * Control
 The control layer turns the configuration into a running engine. It owns everything that lives longer than one engine: the server ID, the stored configuration, the metrics and the JSON API.
 
-#+begin_src plantuml :file diagrams/control.svg
+#+begin_src plantuml :file diagrams/control.png
 @startuml control
 hide empty members
 
@@ -322,7 +297,7 @@ ApiServer --> LiveTree
 - =ApiServer= (=src/api/=) serves the three trees over HTTP and streams their changes.
 - =PeerDirectory= (=src/peers/=) finds the other servers and reads what each one reaches. It is the control layer's side of routing between servers: the router asks it for peers through the =Peers= interface and gets one =WscLink= per chosen peer back (D-46).
 
-#+begin_src plantuml :file diagrams/lifecycle.svg
+#+begin_src plantuml :file diagrams/lifecycle.png
 @startuml lifecycle
 [*] --> Starting : Run()
 Starting : ReadSettings(effective cfg)

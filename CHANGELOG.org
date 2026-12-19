@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The structure document's diagrams render to PNG, and the layer diagram shows one box per layer.
 - The source is split into packages by layer (=src/common/=, =src/app/=, =src/service/=, one package per output), and =tools/check_deps.py= fails a build where a package uses a higher layer.
 - The OSC output's target map and parameter handling are shared code that other outputs can use.
 - MIDI output: cues and parameters as notes, control changes or program changes, cues as MIDI Show Control, and timecode as MIDI Time Code.
