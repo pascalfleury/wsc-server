@@ -26,6 +26,8 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/synchronization/mutex.h"
+#include "libwsc/error.h"
+#include "libwsc/types.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/frame.h"
 #include "libwsc_server/packet_handler.h"
@@ -546,9 +548,11 @@ void WsServer::Deliver(SessionHost& host, const char* data, int size) {
   absl::StatusOr<std::shared_ptr<const Frame>> frame = frames_.AcquireCopy(
       {reinterpret_cast<const uint8_t*>(data), static_cast<size_t>(size)});
   if (!frame.ok()) {
-    // shortcut: dropped and logged; DATAPATH.org wants STATE_ERROR for events
-    // and a metric, which arrive with the metrics (Phase 7).
+    // The pool counts these (frame_pool/exhausted); the sender is told.
     LOG_EVERY_N_SEC(WARNING, 5) << "session: " << frame.status();
+    host.Refuse(
+        {reinterpret_cast<const uint8_t*>(data), static_cast<size_t>(size)},
+        wsc::Error(wsc::ErrorCode::kConfigError, frame.status().message()));
     return;
   }
   host.Receive(*std::move(frame));

@@ -80,6 +80,34 @@ void Session::OnFrame(std::shared_ptr<const Frame> frame,
   Handle(std::move(received));
 }
 
+std::optional<uint32_t> Session::RefusedId(std::span<const uint8_t> bytes) {
+  const absl::StatusOr<wsc::Packet> packet = wsc::Decode(bytes);
+  if (!packet.ok()) {
+    if (wsc::IsDrop(packet.status())) return std::nullopt;
+    return RawId(bytes);
+  }
+  if (std::holds_alternative<wsc::StateAnswer>(packet->body) ||
+      std::holds_alternative<wsc::StateError>(packet->body)) {
+    return std::nullopt;  // answering would answer an answer
+  }
+  // The latest value of a state counts; the next update supersedes this one
+  // (DATAPATH.org, Exhaustion policy), unless the sender waits for an ACK.
+  const bool state =
+      std::holds_alternative<wsc::StreamChannels>(packet->body) ||
+      std::holds_alternative<wsc::StreamTimecode>(packet->body) ||
+      std::holds_alternative<wsc::ControlParam>(packet->body);
+  if (state && (packet->header.flags & wsc::flags::kAck) == 0) {
+    return std::nullopt;
+  }
+  return packet->header.id;
+}
+
+void Session::OnRefused(uint32_t id, const absl::Status& status) {
+  if (!handler_) return;
+  last_received_ = clock_.Now();
+  SendError(id, status);
+}
+
 void Session::Handle(ReceivedPacket received) {
   const wsc::Packet& packet = received.packet;
   const uint32_t id = packet.header.id;

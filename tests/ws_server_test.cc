@@ -111,6 +111,21 @@ TEST_F(WsServerTest, RoutesForwardedPacketsAndAcknowledges) {
   EXPECT_EQ(harness_.sacn().submitted[0].packet.header.id, 5u);
 }
 
+// A frame the pool has no room for is not lost silently: its sender gets
+// STATE_ERROR with the packet's id.
+TEST(WsServerLimitsTest, AnswersAFrameThePoolHasNoRoomFor) {
+  Harness harness({}, {.max_pool_bytes = 0});
+  Client client(harness.Url());
+  ASSERT_TRUE(client.WaitOpen());
+  client.Send(Channels(7, wsc::Protocol::kSacn, wsc::flags::kAck));
+  ASSERT_TRUE(client.WaitReceived(1));
+  const wsc::Packet reply = client.Received(0);
+  EXPECT_EQ(reply.header.id, 7u);
+  EXPECT_EQ(std::get<wsc::StateError>(reply.body).code,
+            wsc::ErrorCode::kConfigError);
+  EXPECT_THAT(harness.sacn().submitted, testing::IsEmpty());
+}
+
 TEST_F(WsServerTest, ClosesConnectionsToOtherPaths) {
   Client client(harness_.Url("/other"));
   EXPECT_TRUE(client.WaitClosed());

@@ -152,6 +152,27 @@ TEST_F(SessionTest, RepliesStateErrorForUndecodablePackets) {
             wsc::ErrorCode::kProtocolVersion);
 }
 
+// A message with no room in the pool is answered like a rejected one, but
+// an answer or an error is never answered (two servers would loop), and a
+// state update without ACK is superseded by the next one.
+TEST(SessionRefusedTest, AnswersEventsAndAcksOnly) {
+  EXPECT_EQ(Session::RefusedId(Keepalive(3)), 3u);
+  EXPECT_EQ(Session::RefusedId(Channels(5, wsc::Protocol::kSacn)),
+            std::nullopt);
+  EXPECT_EQ(
+      Session::RefusedId(Channels(6, wsc::Protocol::kSacn, wsc::flags::kAck)),
+      6u);
+  EXPECT_EQ(Session::RefusedId(EncodeOrDie(
+                {.header = {.flags = 0, .id = 4},
+                 .transport = std::nullopt,
+                 .body = wsc::StateError{.code = wsc::ErrorCode::kNoRoute,
+                                         .message = "",
+                                         .context = "{}"}})),
+            std::nullopt);
+  const std::array<uint8_t, 5> garbage = {'h', 'e', 'l', 'l', 'o'};
+  EXPECT_EQ(Session::RefusedId(garbage), std::nullopt);
+}
+
 TEST_F(SessionTest, DropsGarbageSilently) {
   const std::array<uint8_t, 5> garbage = {'h', 'e', 'l', 'l', 'o'};
   Receive(garbage);

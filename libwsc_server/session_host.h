@@ -3,7 +3,9 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 
 #include "absl/status/status.h"
@@ -31,6 +33,8 @@ class SessionHost final : public ReplySink,
   // Starts the handler and the timeout checks; later calls do nothing.
   void Start();
   void Receive(std::shared_ptr<const Frame> frame);
+  // A message with no Frame: answers it with `status` (Session::RefusedId()).
+  void Refuse(std::span<const uint8_t> bytes, absl::Status status);
   void OnResult(const wsc::Header& header, const absl::Status& status) override;
   void OnAnswer(const wsc::Header& header, QueryAnswer answer) override;
   [[nodiscard]] bool ReadyForFeedback() const override;

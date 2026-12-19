@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- A console whose event or query does not fit in the server's frame memory gets =STATE_ERROR(CONFIG_ERROR)= instead of no answer.
 - Settings with a fixed form, such as =/outputs/wsc/next= and =/outputs/wsc/peers=, are refused when they do not match it.
 - The structure document's diagrams render to PNG, and the layer diagram shows one box per layer.
 - The source is split into packages by layer (=src/common/=, =src/app/=, =src/service/=, one package per output), and =tools/check_deps.py= fails a build where a package uses a higher layer.

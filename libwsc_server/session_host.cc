@@ -1,10 +1,14 @@
 #include "libwsc_server/session_host.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <utility>
 
+#include "absl/status/status.h"
 #include "absl/time/time.h"
 #include "libwsc_server/asio.h"
 
@@ -38,6 +42,15 @@ void SessionHost::Receive(std::shared_ptr<const Frame> frame) {
   asio::post(strand_, [self = shared_from_this(), frame = std::move(frame)] {
     self->session_.OnFrame(frame, self);
   });
+}
+
+void SessionHost::Refuse(std::span<const uint8_t> bytes, absl::Status status) {
+  const std::optional<uint32_t> id = Session::RefusedId(bytes);
+  if (!id) return;
+  asio::post(strand_,
+             [self = shared_from_this(), id = *id, status = std::move(status)] {
+               self->session_.OnRefused(id, status);
+             });
 }
 
 void SessionHost::OnResult(const wsc::Header& header,

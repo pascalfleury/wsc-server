@@ -37,7 +37,8 @@ inline const auto* const kRtcEnvironment = testing::AddGlobalTestEnvironment(
 // sACN adapter behind the router.
 class Harness {
  public:
-  explicit Harness(WsServer::Options options = {}) {
+  explicit Harness(WsServer::Options options = {}, FramePoolOptions pool = {})
+      : pool_(clock_, pool) {
     EXPECT_TRUE(router_.Register(sacn_).ok());
     for (int i = 0; i < 2; ++i) threads_.emplace_back([this] { io_.run(); });
     options.port = 0;
@@ -78,7 +79,7 @@ class Harness {
   SystemClock clock_;
   FakeOutputAdapter sacn_{wsc::Protocol::kSacn, {wsc::Iface::kUdp}};
   Router router_;
-  FramePool pool_{clock_};
+  FramePool pool_;
   asio::io_context io_;
   std::optional<asio::executor_work_guard<asio::io_context::executor_type>>
       work_{asio::make_work_guard(io_)};

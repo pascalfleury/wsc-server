@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -54,6 +55,14 @@ class Session {
   // the handler carry `reply`, where it reports back (OnResult()).
   void OnFrame(std::shared_ptr<const Frame> frame,
                std::weak_ptr<ReplySink> reply);
+
+  // A message the transport could not place in a Frame: the id to answer it
+  // with, or nullopt when it gets no answer (an answer or an error itself, a
+  // state update without ACK, or a message to drop). Reads `bytes` on the
+  // caller's thread.
+  static std::optional<uint32_t> RefusedId(std::span<const uint8_t> bytes);
+  // STATE_ERROR with `status` for such a message.
+  void OnRefused(uint32_t id, const absl::Status& status);
 
   // The handler's result for a packet: STATE_ERROR with its id when it
   // failed, else STATE_ANSWER(SUCCESS) when it asked for ACK (F-15, F-16).

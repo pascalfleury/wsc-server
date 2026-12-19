@@ -17,8 +17,8 @@ The pool keeps a vector of slots, each a =std::shared_ptr<Frame>= and the time i
 - Rule: never keep a =weak_ptr= to a pooled frame; locking it after release would share a frame that is being reused.
 
 ** Exhaustion policy (memory cap reached)
-- State streams: drop the incoming frame, count it; the next update supersedes.
-- Events: reply =STATE_ERROR= (resource exhausted) to the originating session.
+- State streams (=STREAM_CHANNELS=, =STREAM_TIMECODE=, =CONTROL_PARAM=): drop the incoming frame, count it; the next update supersedes. With =ACK= set, the sender gets =STATE_ERROR(CONFIG_ERROR)= as for events.
+- Events and queries: reply =STATE_ERROR(CONFIG_ERROR)= with the packet id to the originating session (the protocol has no code for resource exhaustion; CONFIG_ERROR is what the other limits send). Answers and errors are never answered.
 - Metric + rate-limited log warning in both cases.
 
 ** Metrics
