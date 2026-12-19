@@ -11,8 +11,9 @@
     <ServiceControl Id="WscServerControl" Name="wsc-server"
         Stop="both" Remove="uninstall" Wait="yes"/>
   </CPackWiXFragment>
-  <!-- The state folder and its access list (state.wxs). -->
-  <CPackWiXFragment Id="ProductFeature">
+  <!-- The state folder and its access list (state.wxs), in the root feature:
+       CPack's hook for it is #PRODUCTFEATURE. -->
+  <CPackWiXFragment Id="#PRODUCTFEATURE">
     <ComponentRef Id="WscStateFolder"/>
   </CPackWiXFragment>
 </CPackWiXPatch>
