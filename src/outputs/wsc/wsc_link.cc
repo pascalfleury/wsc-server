@@ -50,6 +50,7 @@ WscLink::WscLink(const asio::any_io_executor& executor, const Clock& clock,
       timer_(strand_, [this] { Tick(); }),
       clock_(clock),
       options_(std::move(options)),
+      what_(options_.peer ? "peer" : "next hop"),
       sent_(metrics.At({"outputs", "wsc", "sent"})),
       replies_(metrics.At({"outputs", "wsc", "replies"})),
       dropped_(metrics.At({"outputs", "wsc", "dropped"})) {}
@@ -79,7 +80,7 @@ void WscLink::Send(const Message& message) {
       (now < session.retry_after ||
        !Connect(message.source, session, message))) {
     dropped_.Add();
-    GiveUp(pending, "next hop not connected");
+    GiveUp(pending, absl::StrCat(what_, " not connected"));
     return;
   }
   if (message.frame == nullptr) {
@@ -98,7 +99,7 @@ void WscLink::Send(const Message& message) {
   if (!session.open) {
     if (session.waiting.size() >= kMaxWaiting) {
       dropped_.Add();
-      GiveUp(pending, "next hop not connected");
+      GiveUp(pending, absl::StrCat(what_, " not connected"));
       return;
     }
     session.waiting.push_back(std::move(bytes));
@@ -119,7 +120,8 @@ bool WscLink::Connect(SourceId source, Session& session,
   via.push_back(options_.self);
   const uint64_t generation = ++generations_;
   absl::StatusOr<std::unique_ptr<WsClient>> socket = WsClient::Open(
-      absl::StrCat(options_.url, "/ws?via=", absl::StrJoin(via, ",")),
+      absl::StrCat(options_.url, "/ws?via=", absl::StrJoin(via, ","),
+                   options_.peer ? "&peer=1" : ""),
       {.on_open =
            [this, source, generation] {
              asio::post(strand_, [this, source, generation] {
@@ -140,7 +142,7 @@ bool WscLink::Connect(SourceId source, Session& session,
              });
            }});
   if (!socket.ok()) {
-    LOG_EVERY_N_SEC(WARNING, 5) << "next hop: " << socket.status();
+    LOG_EVERY_N_SEC(WARNING, 5) << what_ << ": " << socket.status();
     return false;
   }
   session.socket = *std::move(socket);
@@ -205,7 +207,7 @@ void WscLink::OnClosed(SourceId source, uint64_t generation) {
       it->second.socket == nullptr) {
     return;
   }
-  Close(it->second, "the next hop closed the link");
+  Close(it->second, absl::StrCat("the ", what_, " closed the link"));
 }
 
 void WscLink::Close(Session& session, std::string_view why) {
@@ -227,9 +229,9 @@ void WscLink::Tick() {
   for (auto& [source, session] : sessions_) {
     if (session.socket != nullptr &&
         now - session.last_heard > options_.silence) {
-      LOG_EVERY_N_SEC(WARNING, 5)
-          << "next hop " << options_.url << ": silent for " << options_.silence;
-      Close(session, "the next hop went silent");
+      LOG_EVERY_N_SEC(WARNING, 5) << what_ << " " << options_.url
+                                  << ": silent for " << options_.silence;
+      Close(session, absl::StrCat("the ", what_, " went silent"));
     }
     if (session.open && now - session.last_sent >= kKeepalive) {
       std::array<uint8_t, 64> buffer{};
@@ -244,7 +246,7 @@ void WscLink::Tick() {
     }
     absl::erase_if(session.pending, [&](const auto& entry) {
       if (entry.second.deadline > now) return false;
-      GiveUp(entry.second, "no reply from the next hop");
+      GiveUp(entry.second, absl::StrCat("no reply from the ", what_));
       return true;
     });
     busy = busy || session.socket != nullptr;

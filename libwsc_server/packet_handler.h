@@ -79,6 +79,9 @@ struct SessionOrigin {
   // The servers the session's packets have passed through, from the URL's
   // via= (DECISIONS.org D-46); empty for a client.
   std::vector<std::string> via;
+  // The URL's peer=1: from a peer, whose packets are output here and not
+  // passed on.
+  bool from_peer = false;
 };
 
 // Makes the handler of each new session. Called from the transports'

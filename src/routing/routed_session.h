@@ -21,20 +21,21 @@ namespace wsc_server {
 // own source id, and takes the source out of the merges when the session
 // ends (F-28). A session from another server (D-46) names the servers its
 // packets passed through; one that names this server, `self`, or more than
-// kMaxVia servers, is a loop, and its packets are refused.
+// kMaxVia servers, is a loop, and its packets are refused. Packets from a
+// peer are output here and not passed on (Message::from_peer).
 class RoutedSession final : public PacketHandler {
  public:
   static constexpr size_t kMaxVia = 16;
 
-  explicit RoutedSession(const Router& router,
-                         std::vector<std::string> via = {},
+  explicit RoutedSession(const Router& router, SessionOrigin origin = {},
                          std::string_view self = {})
       : router_(router),
         source_(router.AddSource()),
-        loop_(via.size() > kMaxVia ||
-              (!self.empty() && absl::c_linear_search(via, self))),
-        via_(std::make_shared<const std::vector<std::string>>(std::move(via))) {
-  }
+        loop_(origin.via.size() > kMaxVia ||
+              (!self.empty() && absl::c_linear_search(origin.via, self))),
+        from_peer_(origin.from_peer),
+        via_(std::make_shared<const std::vector<std::string>>(
+            std::move(origin.via))) {}
   ~RoutedSession() override { router_.RemoveSource(source_); }
   RoutedSession(const RoutedSession&) = delete;
   RoutedSession& operator=(const RoutedSession&) = delete;
@@ -49,7 +50,8 @@ class RoutedSession final : public PacketHandler {
                           .packet = std::move(packet.packet),
                           .reply = std::move(packet.reply),
                           .source = source_,
-                          .via = via_});
+                          .via = via_,
+                          .from_peer = from_peer_});
   }
 
   [[nodiscard]] SourceId source() const { return source_; }
@@ -58,6 +60,7 @@ class RoutedSession final : public PacketHandler {
   const Router& router_;
   const SourceId source_;
   const bool loop_;
+  const bool from_peer_;
   const std::shared_ptr<const std::vector<std::string>> via_;
 };
 

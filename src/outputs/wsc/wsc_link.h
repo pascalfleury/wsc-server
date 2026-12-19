@@ -23,9 +23,10 @@
 
 namespace wsc_server {
 
-// The next hop (DECISIONS.org D-46): passes packets on to another server,
-// over one plain WSC session per source, ws://<next>/ws?via=<ids>. The
-// next hop's replies go back to the client that sent the packet. Must
+// The link to the next hop or to a peer (DECISIONS.org D-46): passes
+// packets on to another server, over one plain WSC session per source,
+// ws://<server>/ws?via=<ids>, with &peer=1 to a peer. The other server's
+// replies go back to the client that sent the packet. Must
 // outlive the io_context's run, as the other adapters.
 class WscLink final : public OutputAdapter {
  public:
@@ -36,8 +37,9 @@ class WscLink final : public OutputAdapter {
   static constexpr size_t kMaxWaiting = 256;  // packets sent before open
 
   struct Options {
-    std::string url;   // ws://host:port of the next hop
-    std::string self;  // this server's ID, added to via=
+    std::string url;    // ws://host:port of the next hop
+    std::string self;   // this server's ID, added to via=
+    bool peer = false;  // the server passes nothing on (&peer=1)
     // A link that hears nothing for this long, not even the answer to its
     // keepalive, is closed as if the next hop had closed it.
     absl::Duration silence = absl::Seconds(5);
@@ -108,6 +110,7 @@ class WscLink final : public OutputAdapter {
   DeadlineTimer timer_;
   const Clock& clock_;
   const Options options_;
+  const std::string_view what_;  // "next hop" or "peer", for messages
   absl::flat_hash_map<SourceId, Session> sessions_;  // on the strand
   uint64_t generations_ = 0;
   absl::Time next_tick_ = absl::InfiniteFuture();  // armed for

@@ -36,6 +36,7 @@
 namespace wsc_server {
 namespace {
 
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::Field;
 
@@ -105,9 +106,11 @@ class WscLinkTest : public testing::Test {
   WscLinkTest& operator=(const WscLinkTest&) = delete;
 
  protected:
-  explicit WscLinkTest(const std::string& url = "")
+  explicit WscLinkTest(const std::string& url = "", bool peer = false)
       : link_(io_.get_executor(), clock_,
-              {.url = url.empty() ? next_.Url("") : url, .self = "B"},
+              {.url = url.empty() ? next_.Url("") : url,
+               .self = "B",
+               .peer = peer},
               metrics_) {
     thread_ = std::thread([this] { io_.run(); });
   }
@@ -146,6 +149,21 @@ TEST_F(WscLinkTest, PassesPacketsOnAndBringsTheAckBack) {
   ASSERT_TRUE(WaitSubmitted(1));
   EXPECT_THAT(next_.origins(),
               ElementsAre(Field(&SessionOrigin::via, ElementsAre("A", "B"))));
+}
+
+class WscPeerLinkTest : public WscLinkTest {
+ protected:
+  WscPeerLinkTest() : WscLinkTest("", true) {}
+};
+
+TEST_F(WscPeerLinkTest, TellsThePeerToPassNothingOn) {
+  link_.Submit(Routed(Channels(42, wsc::Protocol::kSacn, wsc::flags::kAck),
+                      SourceId{1}, {"A"}, sink_));
+  EXPECT_TRUE(sink_->WaitResult().status.ok());
+  EXPECT_THAT(
+      next_.origins(),
+      ElementsAre(AllOf(Field(&SessionOrigin::via, ElementsAre("A", "B")),
+                        Field(&SessionOrigin::from_peer, true))));
 }
 
 TEST_F(WscLinkTest, BringsTheNextHopsErrorBack) {

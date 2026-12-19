@@ -48,19 +48,22 @@ absl::flat_hash_set<const void*>& LiveServers()
 
 constexpr std::string_view kPath = "/ws";
 
-// The via= list of "/ws" or "/ws?via=a,b"; nullopt for another path or
-// query, or an empty ID.
-std::optional<std::vector<std::string>> ParseVia(std::string_view path) {
-  if (path == kPath) return std::vector<std::string>{};
+// The via= list and peer flag of "/ws", "/ws?via=a,b" or
+// "/ws?via=a,b&peer=1"; nullopt for another path or query, or an empty ID.
+std::optional<SessionOrigin> ParseQuery(std::string_view path) {
+  if (path == kPath) return SessionOrigin{};
   if (!absl::ConsumePrefix(&path, kPath) ||
       !absl::ConsumePrefix(&path, "?via=")) {
     return std::nullopt;
   }
-  std::vector<std::string> via = absl::StrSplit(path, ',');
-  if (absl::c_any_of(via, [](const std::string& id) { return id.empty(); })) {
+  SessionOrigin origin;
+  origin.from_peer = absl::ConsumeSuffix(&path, "&peer=1");
+  origin.via = absl::StrSplit(path, ',');
+  if (absl::c_any_of(origin.via,
+                     [](const std::string& id) { return id.empty(); })) {
     return std::nullopt;
   }
-  return via;
+  return origin;
 }
 
 void LogFromRtc(rtcLogLevel level, const char* message) {
@@ -216,14 +219,14 @@ void WsServer::OnClient(int /*server*/, int ws, void* ptr) {
 
 void WsServer::OnOpen(int ws, void* ptr) {
   std::array<char, 1024> path{};  // fits 16 IDs in via=
-  std::optional<std::vector<std::string>> via;
+  std::optional<SessionOrigin> query;
   if (rtcGetWebSocketPath(ws, path.data(), static_cast<int>(path.size())) >=
       0) {
-    via = ParseVia(path.data());
+    query = ParseQuery(path.data());
   }
-  if (!via) {
+  if (!query) {
     LOG(WARNING) << "WebSocket " << ws << ": path is not " << kPath << " or "
-                 << kPath << "?via=<ids>";
+                 << kPath << "?via=<ids>[&peer=1]";
     rtcClose(ws);
     return;
   }
@@ -232,7 +235,8 @@ void WsServer::OnOpen(int ws, void* ptr) {
   if (self == nullptr) return;
   absl::MutexLock lock(self->mutex_);
   if (const auto it = self->entries_.find(ws); it != self->entries_.end()) {
-    it->second.via = *std::move(via);
+    it->second.via = std::move(query->via);
+    it->second.from_peer = query->from_peer;
   }
 }
 
@@ -353,7 +357,9 @@ void WsServer::HandleBinary(int ws, const char* data, int size) {
     if (!it->second.host) {
       it->second.host = std::make_shared<SessionHost>(
           std::make_unique<WebSocketTransport>(ws),
-          handlers_({.peer = it->second.client, .via = it->second.via}),
+          handlers_({.peer = it->second.client,
+                     .via = it->second.via,
+                     .from_peer = it->second.from_peer}),
           executor_, clock_);
       it->second.since = clock_.Now();
       it->second.started = true;
@@ -401,7 +407,9 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
       LOG(WARNING) << "WebSocket " << ws << ": offer ignored";
       return;
     }
-    origin = {.peer = it->second.client, .via = it->second.via};
+    origin = {.peer = it->second.client,
+              .via = it->second.via,
+              .from_peer = it->second.from_peer};
     if (Connections() >= options_.max_connections) {
       LOG_EVERY_N_SEC(WARNING, 5)
           << "WebSocket " << ws << ": offer ignored: already "
@@ -428,6 +436,7 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
                   .link = ws,
                   .client = origin.peer,
                   .via = origin.via,
+                  .from_peer = origin.from_peer,
                   .since = clock_.Now(),
                   .idle_since = clock_.Now()};
     if (const auto it = entries_.find(ws); it != entries_.end()) {

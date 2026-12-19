@@ -126,9 +126,21 @@ TEST_F(WsServerTest, GivesTheSessionTheServersInVia) {
                   &SessionOrigin::via, testing::ElementsAre("a", "b"))));
 }
 
+TEST_F(WsServerTest, TellsTheSessionThatItComesFromAPeer) {
+  Client client(harness_.Url("/ws?via=a&peer=1"));
+  ASSERT_TRUE(client.WaitOpen());
+  client.Send(Keepalive(1));
+  ASSERT_TRUE(client.WaitReceived(1));
+  EXPECT_THAT(
+      harness_.origins(),
+      testing::ElementsAre(testing::AllOf(
+          testing::Field(&SessionOrigin::via, testing::ElementsAre("a")),
+          testing::Field(&SessionOrigin::from_peer, true))));
+}
+
 TEST_F(WsServerTest, ClosesConnectionsWithOtherQueries) {
   for (const std::string_view path :
-       {"/ws?other=a", "/ws?via=", "/ws?via=a,"}) {
+       {"/ws?other=a", "/ws?via=", "/ws?via=a,", "/ws?via=&peer=1"}) {
     Client client(harness_.Url(path));
     EXPECT_TRUE(client.WaitClosed()) << path;
   }

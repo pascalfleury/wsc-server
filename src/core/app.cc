@@ -582,7 +582,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
       [&router, &feedback,
        self = server_id_.ToString()](const SessionOrigin& origin) {
         return std::make_unique<FeedbackSession>(
-            std::make_unique<RoutedSession>(router, origin.via, self), feedback,
+            std::make_unique<RoutedSession>(router, origin, self), feedback,
             origin.peer);
       },
       pool, clock);

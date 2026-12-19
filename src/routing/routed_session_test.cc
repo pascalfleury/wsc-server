@@ -52,15 +52,23 @@ TEST_F(RoutedSessionTest, RoutesPacketsUnderItsOwnSource) {
 }
 
 TEST_F(RoutedSessionTest, GivesItsMessagesTheServersInVia) {
-  RoutedSession session(router_, {"a", "b"}, "self");
+  RoutedSession session(router_, {.peer = "", .via = {"a", "b"}}, "self");
   ASSERT_TRUE(session.OnPacket(Received(wsc::Protocol::kSacn)).ok());
   ASSERT_EQ(sacn_.submitted.size(), 1u);
   ASSERT_NE(sacn_.submitted[0].via, nullptr);
   EXPECT_THAT(*sacn_.submitted[0].via, ElementsAre("a", "b"));
 }
 
+TEST_F(RoutedSessionTest, MarksTheMessagesOfAPeer) {
+  RoutedSession session(router_, {.peer = "", .via = {"a"}, .from_peer = true},
+                        "self");
+  ASSERT_TRUE(session.OnPacket(Received(wsc::Protocol::kSacn)).ok());
+  ASSERT_EQ(sacn_.submitted.size(), 1u);
+  EXPECT_TRUE(sacn_.submitted[0].from_peer);
+}
+
 TEST_F(RoutedSessionTest, RefusesPacketsThatComeBackInALoop) {
-  RoutedSession session(router_, {"a", "self"}, "self");
+  RoutedSession session(router_, {.peer = "", .via = {"a", "self"}}, "self");
   const absl::Status status = session.OnPacket(Received(wsc::Protocol::kSacn));
   EXPECT_EQ(wsc::GetErrorCode(status), wsc::ErrorCode::kNoRoute);
   EXPECT_THAT(status.message(), testing::HasSubstr("loop"));
@@ -68,7 +76,8 @@ TEST_F(RoutedSessionTest, RefusesPacketsThatComeBackInALoop) {
 }
 
 TEST_F(RoutedSessionTest, RefusesPacketsThatPassedThroughTooManyServers) {
-  RoutedSession session(router_, std::vector<std::string>(17, "a"), "self");
+  RoutedSession session(
+      router_, {.peer = "", .via = std::vector<std::string>(17, "a")}, "self");
   EXPECT_EQ(wsc::GetErrorCode(session.OnPacket(Received(wsc::Protocol::kSacn))),
             wsc::ErrorCode::kNoRoute);
   EXPECT_TRUE(sacn_.submitted.empty());

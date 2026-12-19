@@ -70,6 +70,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The sanitizer tests also pass through OpenSSL providers, libjuice and ETC RDMnet code, whose known undefined behaviour is suppressed and noted.
 - A WebSocket test no longer fails now and then: it waits until the router has taken the gone session out.
 - The router can pass one packet to several other servers, and gives the client one reply for all of them.
+- A server outputs what another server passes it with =&peer=1= in the URL, and passes none of it on.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.
