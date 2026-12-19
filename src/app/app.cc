@@ -218,16 +218,29 @@ void App::Announce(uint16_t port) {
   announcer_ = std::make_unique<MdnsAnnouncer>(announcement_);
 }
 
-App::Outcome App::WaitForStopOrRestart() {
-  const absl::MutexLock lock(mutex_);
-  mutex_.Await(absl::Condition(
+App::Outcome App::WaitForStopOrRestart(
+    const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces) {
+  const absl::Condition requested(
       +[](App* app) ABSL_EXCLUSIVE_LOCKS_REQUIRED(app->mutex_) {
         return app->stopped_ || app->restart_requested_;
       },
-      this));
-  if (stopped_) return Outcome::kStop;
-  restart_requested_ = false;
-  return Outcome::kRestart;
+      this);
+  while (true) {
+    {
+      const absl::MutexLock lock(mutex_);
+      if (mutex_.AwaitWithTimeout(requested, options_.interfaces_check)) {
+        if (stopped_) return Outcome::kStop;
+        restart_requested_ = false;
+        return Outcome::kRestart;
+      }
+    }
+    const absl::StatusOr<std::vector<Ipv4Interface>> now =
+        options_.interfaces();
+    if (now.ok() != interfaces.ok() || (now.ok() && *now != *interfaces)) {
+      LOG(INFO) << "the network interfaces changed";
+      return Outcome::kNetworkChanged;
+    }
+  }
 }
 
 absl::Status App::EnsureApi(const ApiServer::Options& options) {
@@ -297,8 +310,12 @@ absl::Status App::Run(std::stop_token stop) {
   last_good->merge_patch(
       store_->Get("", config::ConfigStore::Layer::kFlags).value());
   absl::Status result = absl::OkStatus();
+  Outcome last_outcome = Outcome::kRestart;
   for (bool first = true;; first = false) {
-    absl::StatusOr<config::Json> next = first ? cfg_ : store_->Get("");
+    // A network change keeps the settings: changes that wait for a restart
+    // wait on.
+    const bool same = first || (last_outcome == Outcome::kNetworkChanged);
+    absl::StatusOr<config::Json> next = same ? cfg_ : store_->Get("");
     absl::StatusOr<Outcome> outcome =
         next.ok() ? run_from(*std::move(next)) : next.status();
     if (!outcome.ok() && last_good) {
@@ -316,6 +333,7 @@ absl::Status App::Run(std::stop_token stop) {
     }
     last_good = cfg_;
     if (*outcome == Outcome::kStop) break;
+    last_outcome = *outcome;
     LOG(INFO) << "restarting";
   }
   store_->RemoveOnChange(renames);
@@ -341,10 +359,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   FramePool pool(clock,
                  {.exhausted = &metrics_.At({"frame_pool", "exhausted"})});
   Router router;
-  // Read once for the generation (shortcut: a changed address counts after
-  // a restart; read them per packet if that matters).
+  // A change starts the next generation (WaitForStopOrRestart()).
   const absl::StatusOr<std::vector<Ipv4Interface>> interfaces =
-      ListBroadcastInterfaces();
+      options_.interfaces();
   const std::optional<LocalNetworks> networks = NetworksOf(interfaces);
   const LocalNetworks* const networks_seen = networks ? &*networks : nullptr;
 
@@ -669,7 +686,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
             << server_id_.ToString() << " generation " << status_.generation()
             << " running, WebSocket on port " << (*ws)->port()
             << " /ws, JSON API on port " << api_->port() << " /api/v1";
-  const Outcome outcome = WaitForStopOrRestart();
+  const Outcome outcome = WaitForStopOrRestart(interfaces);
   remove_info();
   ws->reset();  // closes the connections first
   stop_threads();

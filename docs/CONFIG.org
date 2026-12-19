@@ -94,6 +94,8 @@ Most =cfg= values apply at the next restart: their schema marks them =x-restart:
 
 =POST /api/v1/restart= restarts the server in its process (D-40). The server answers first, then tears down every component it built from the settings and builds them again from the current ones: outputs, inputs, USB DMX, the WSC endpoint and its sessions. The server ID, the config store and the change stream stay. WSC clients lose their connection and reconnect; outputs stop and start again, which shows as a short change in the lighting. Nothing carries levels across the restart.
 
+The server also restarts by itself when its network interfaces change (an address, a netmask, an interface that comes or goes; it reads them every 5 s), since the outputs, the peers and the next hop's choices are built from them. That restart keeps the running values: those that wait for a restart still wait.
+
 The JSON API itself restarts only when a value it runs with changed: =/server/api_port=, =/server/bind_address= or =/server/max_event_streams=, marked =x-restart-api: true=. Then its clients reconnect too. Each =pending_restart= entry says =api: true= for those values, =/info/config/api_restart= is true while any is pending, and the =POST= answer repeats it, so a UI can warn before the API goes away:
 
 ={"generation": 4, "api_restart": false}=

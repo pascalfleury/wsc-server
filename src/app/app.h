@@ -3,14 +3,17 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <stop_token>
 #include <utility>
+#include <vector>
 
 #include "absl/base/thread_annotations.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/time.h"
 #include "src/api/api_server.h"
 #include "src/app/info.h"
 #include "src/app/settings.h"
@@ -19,6 +22,7 @@
 #include "src/core/uuid.h"
 #include "src/discovery/mdns_announcer.h"
 #include "src/metrics/metrics.h"
+#include "src/platform/net_interfaces.h"
 
 namespace wsc_server {
 
@@ -31,6 +35,12 @@ class App {
     std::filesystem::path state_dir;  // persistent state, created if missing
     // The cfg values the command line set (CONFIG.org, layers).
     config::Json cfg_flags = config::Json::object();
+    // The network interfaces a generation runs with, read again every
+    // `interfaces_check`: a change starts the next generation with the
+    // settings that run.
+    std::function<absl::StatusOr<std::vector<Ipv4Interface>>()> interfaces =
+        ListBroadcastInterfaces;
+    absl::Duration interfaces_check = absl::Seconds(5);
   };
 
   static absl::StatusOr<std::unique_ptr<App>> Create(const Options& options);
@@ -58,7 +68,8 @@ class App {
   [[nodiscard]] const config::LiveTree& info() const { return info_; }
 
  private:
-  enum class Outcome : uint8_t { kStop, kRestart };
+  // kNetworkChanged: a restart with the settings that run.
+  enum class Outcome : uint8_t { kStop, kRestart, kNetworkChanged };
 
   App(const Uuid& server_id, Options options,
       std::unique_ptr<config::ConfigStore> store, config::Json cfg,
@@ -73,7 +84,11 @@ class App {
   // Announces the running endpoints with `port` the WebSocket port, starting
   // the announcer when the API has none.
   void Announce(uint16_t port) ABSL_LOCKS_EXCLUDED(announce_mutex_);
-  Outcome WaitForStopOrRestart() ABSL_LOCKS_EXCLUDED(mutex_);
+  // Until a stop, a restart request or a change of the interfaces from
+  // `interfaces`, those the generation runs with.
+  Outcome WaitForStopOrRestart(
+      const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces)
+      ABSL_LOCKS_EXCLUDED(mutex_);
 
   Uuid server_id_;
   Options options_;

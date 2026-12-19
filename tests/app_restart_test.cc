@@ -1,6 +1,7 @@
 // Restarts of the whole server in its process (D-40) with WSC clients
 // connected over loopback.
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -11,7 +12,9 @@
 #include <system_error>
 #include <thread>
 #include <variant>
+#include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/clock.h"
@@ -24,6 +27,7 @@
 #include "libwsc_server/asio.h"
 #include "src/app/app.h"
 #include "src/common/config_error.h"
+#include "src/platform/net_interfaces.h"
 #include "tests/ws_client.h"
 
 namespace wsc_server {
@@ -213,6 +217,43 @@ TEST_F(AppRestartTest, SendsAnOscMessageToTheClientAsFeedback) {
   stop.request_stop();
   runner.join();
   EXPECT_TRUE(result.ok()) << result;
+}
+
+// A changed address shows in what the next generation reads: the server
+// starts it by itself, with the settings that run, so that changes waiting
+// for a restart still wait.
+TEST_F(AppRestartTest, RestartsWhenTheNetworkChanges) {
+  std::atomic<bool> moved = false;
+  const auto app = App::Create(
+      {.state_dir = dir_,
+       .cfg_flags =
+           {{"server",
+             {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}}},
+       .interfaces = [&moved]() -> absl::StatusOr<std::vector<Ipv4Interface>> {
+         // The sACN output sends from it: an address of this machine.
+         return std::vector<Ipv4Interface>{
+             {.name = "eth0",
+              .address = {127, 0, 0, 1},
+              .netmask = {255, 255, static_cast<uint8_t>(moved ? 0 : 255), 0}}};
+       },
+       .interfaces_check = absl::Milliseconds(20)});
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  absl::Status result;
+  std::thread runner([&] { result = (*app)->Run(stop.get_token()); });
+  const absl::Cleanup join = [&] {
+    stop.request_stop();
+    runner.join();
+  };
+  ASSERT_TRUE(WaitForGeneration(**app, 1));
+  ASSERT_TRUE((*app)->store().Patch("/limits/connections", 7).ok());
+  absl::SleepFor(absl::Milliseconds(100));
+  EXPECT_EQ((*app)->generation(), 1u);  // the same interfaces: no restart
+
+  moved = true;
+  EXPECT_TRUE(WaitForGeneration(**app, 2));
+  EXPECT_EQ((*app)->settings().limits.connections, 256);
+  EXPECT_EQ((*app)->store().PendingRestart().size(), 1u);
 }
 
 }  // namespace

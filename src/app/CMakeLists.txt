@@ -8,9 +8,9 @@ target_link_libraries(wsc_app PUBLIC wsc_api wsc_config wsc_core wsc_discovery w
   wsc_feedback wsc_midi_ports wsc_peers
   wsc_output_artnet wsc_output_dmx512 wsc_output_midi wsc_output_osc
   wsc_output_rdm wsc_output_sacn wsc_output_wsc
-  wsc_sessions wsc_shaping wsc_translators wsc_usb_dmx absl::status
+  wsc_platform wsc_sessions wsc_shaping wsc_translators wsc_usb_dmx absl::status
   absl::statusor absl::synchronization
-  PRIVATE wsc_artnet wsc_asio wsc_codec wsc_e131 wsc_memory wsc_midi wsc_osc wsc_platform
+  PRIVATE wsc_artnet wsc_asio wsc_codec wsc_e131 wsc_memory wsc_midi wsc_osc
   wsc_routing wsc_usb_dmx_backend wsc_version
   absl::log absl::memory absl::random_random absl::strings
   absl::synchronization absl::time)

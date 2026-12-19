@@ -15,6 +15,7 @@ struct Ipv4Interface {
   std::string name;
   std::array<uint8_t, 4> address{};
   std::array<uint8_t, 4> netmask{};
+  friend bool operator==(const Ipv4Interface&, const Ipv4Interface&) = default;
 };
 
 // The IPv4 addresses of the interfaces that are up and can broadcast:
