@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Developer checks: the ThreadSanitizer run no longer fails on a race inside libdbus that mDNS discovery triggers.
 - On Windows the server also stops cleanly on Ctrl-Break.
 - On a network with more than 128 announced services of one kind, the server looks the further ones up once instead of watching them, so Avahi keeps answering.
 - The server restarts by itself when its network interfaces change (checked every 5 s), keeping its running settings.

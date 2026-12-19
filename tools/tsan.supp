@@ -24,6 +24,13 @@ race:rtc::impl::Channel::resetCallbacks
 # libdbus, no project locks involved). Reported against dbus 1.14.10.
 deadlock:libdbus-1.so
 
+# libdbus again: when two threads open their first connection to the system
+# bus at once (the mDNS announcer and the peer browser), one creates the
+# bus's lock while the other takes it, and the uninstrumented library's
+# ordering is not visible to TSan. Only libdbus state, no project frames
+# between. Reported against dbus 1.14.10.
+race:_dbus_platform_rmutex_new
+
 # ETC's RDMnet library stops its thread through a plain bool, and joins the
 # thread right after setting it. Reported against 1.0.0.11.
 race:^tick_thread_running$
