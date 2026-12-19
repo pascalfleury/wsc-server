@@ -135,7 +135,8 @@ Feedback RdmFeedback(const RdmDevice& device, bool present) {
   return {.message = std::move(message), .address = "", .event = false};
 }
 
-// And when a device reports a changed parameter by itself (RDMnet).
+// And when a device reports a changed parameter: by itself (RDMnet), or from
+// its queue.
 Feedback RdmParameterFeedback(const rdmnet::Answer& answer) {
   return {.message = {{"source", "rdm"},
                       {"id", rdm::ToString(answer.uid)},

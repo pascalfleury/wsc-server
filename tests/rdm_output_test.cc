@@ -92,7 +92,8 @@ class Gateway {
       out.insert(out.end(),
                  {0x81, 0, 14, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0, 1, 0, 1});
       out.insert(out.end(), kDevice.begin(), kDevice.end());
-    } else if (p[9] == 0x83) {  // ArtRdm: an ACK with the PID as its data
+    } else if (p[9] == 0x83) {  // ArtRdm: an ACK with the PID as its data;
+                                // a start address of 7 from its queue
       out.assign(p.begin(), p.begin() + artnet::kRdmHeaderSize);
       const std::span<const uint8_t> request =
           p.subspan(artnet::kRdmHeaderSize);
@@ -102,7 +103,12 @@ class Gateway {
       m[15] = 0;
       ++m[19];
       m[22] = 2;
-      m.insert(m.end(), {request[20], request[21]});
+      if (m[20] == 0x00 && m[21] == 0x20) {  // QUEUED_MESSAGE
+        m[21] = 0xF0;                        // DMX_START_ADDRESS
+        m.insert(m.end(), {0x00, 0x07});
+      } else {
+        m.insert(m.end(), {request[20], request[21]});
+      }
       unsigned sum = 0xCC;
       for (const uint8_t b : m) sum += b;
       m.push_back(static_cast<uint8_t>(sum >> 8));
@@ -210,6 +216,8 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAnArtNetGateway) {
   ToGateway sender(**listener, gateway.port());
   usb_dmx::FakeDmxPortDirectory usb_ports;
   std::promise<RdmDevice> found;
+  std::promise<rdmnet::Answer> changed;
+  bool reported = false;  // the device reports it at every poll
   rdm.emplace(io.get_executor(), clock,
               RdmConfig{.enabled = true,
                         .server = {.manufacturer = 0x7FF0, .device = 1},
@@ -218,6 +226,12 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAnArtNetGateway) {
                             [&found](const RdmDevice& device, bool present) {
                               EXPECT_TRUE(present);
                               found.set_value(device);
+                            },
+                        .on_parameter =
+                            [&](const rdmnet::Answer& answer) {
+                              if (!std::exchange(reported, true)) {
+                                changed.set_value(answer);
+                              }
                             }},
               sender, usb_ports, nullptr, metrics);
   (*listener)->Start();
@@ -231,6 +245,9 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAnArtNetGateway) {
       Ask(*rdm, wsc::QueryType::kRdmGet, "6574:00000001/0060");
   const std::optional<QueryAnswer> unknown =
       Ask(*rdm, wsc::QueryType::kRdmGet, "6574:00000002/0060");
+  // A change made at the device, found by polling its queue.
+  std::future<rdmnet::Answer> change = changed.get_future();
+  const bool polled = change.wait_for(kWait) == std::future_status::ready;
   work.reset();
   io.stop();
   runner.join();
@@ -246,6 +263,11 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAnArtNetGateway) {
   EXPECT_EQ(value->format, wsc::AnswerFormat::kRaw);
   EXPECT_THAT(value->data, ElementsAre(0x00, 0x60));
   EXPECT_EQ(unknown->status, wsc::AnswerStatus::kNotFound);
+  ASSERT_TRUE(polled) << "no change reported within 5 s";
+  const rdmnet::Answer answer = change.get();
+  EXPECT_EQ(answer.uid, (rdm::Uid{.manufacturer = 0x6574, .device = 1}));
+  EXPECT_EQ(answer.pid, 0x00F0);
+  EXPECT_THAT(answer.data, ElementsAre(0x00, 0x07));
 }
 
 TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAUsbWidget) {

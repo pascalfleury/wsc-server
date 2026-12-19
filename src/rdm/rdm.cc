@@ -88,6 +88,7 @@ absl::StatusOr<Unpacked> Unpack(std::span<const uint8_t> message) {
           .destination = FromEtc(header.dest_uid),
           .transaction = header.transaction_num,
           .type = static_cast<ResponseType>(header.resp_type),
+          .message_count = header.msg_count,
           .sub_device = header.subdevice,
           .set = header.command_class == kRdmCCSetCommandResponse,
           .pid = header.param_id,

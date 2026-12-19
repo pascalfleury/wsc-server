@@ -49,7 +49,24 @@ RdmAdapter::RdmAdapter(const asio::any_io_executor& executor,
           [this](const RdmPort& port, std::span<const uint8_t> message) {
             return Send(port, message);
           },
-          metrics),
+          metrics,
+          {.devices =
+               [this] {
+                 // RDMnet devices report their changes themselves.
+                 std::vector<RdmDevice> list = devices_.List(std::nullopt);
+                 const std::vector<RdmDevice> usb = UsbDevicesOf(RdmQuery{});
+                 list.insert(list.end(), usb.begin(), usb.end());
+                 return list;
+               },
+           .on_queued =
+               [this](const RdmPort& /*port*/, const rdm::Response& response) {
+                 if (!config_.on_parameter) return;
+                 config_.on_parameter(
+                     {.uid = response.source,
+                      .sub_device = response.sub_device,
+                      .pid = response.pid,
+                      .data = {response.data.begin(), response.data.end()}});
+               }}),
       rdmnet_(rdmnet),
       rdmnet_devices_(
           [this](rdmnet::Command command) {

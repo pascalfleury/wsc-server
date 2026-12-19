@@ -7,6 +7,7 @@
 #include <iterator>
 #include <list>
 #include <map>
+#include <set>
 #include <span>
 #include <utility>
 #include <vector>
@@ -40,13 +41,14 @@ bool Answers(const rdm::Response& response, const RdmQuery& query) {
 }  // namespace
 
 RdmTransactions::RdmTransactions(const rdm::Uid& server, Sender send,
-                                 Metrics& metrics)
+                                 Metrics& metrics, Background background)
     : server_(server),
       send_(std::move(send)),
       sent_(metrics.At({"outputs", "rdm", "sent"})),
       retries_(metrics.At({"outputs", "rdm", "retries"})),
       no_answer_(metrics.At({"outputs", "rdm", "no_answer"})),
-      busy_(metrics.At({"outputs", "rdm", "busy"})) {}
+      busy_(metrics.At({"outputs", "rdm", "busy"})),
+      background_(std::move(background)) {}
 
 void RdmTransactions::Add(const RdmPort& port, RdmQuery query, SourceId source,
                           Done done) {
@@ -114,6 +116,10 @@ void RdmTransactions::Send(const RdmPort& port, Transaction& t,
 void RdmTransactions::Finish(Queue& queue, Queue::iterator it,
                              RdmResult::Outcome outcome,
                              std::vector<uint8_t> data) {
+  if (it->background) {  // nobody waits for it
+    queue.erase(it);
+    return;
+  }
   if (outcome == RdmResult::Outcome::kBusy) busy_.Add();
   if (outcome == RdmResult::Outcome::kNoAnswer) no_answer_.Add();
   Done done = std::move(it->done);
@@ -140,10 +146,12 @@ void RdmTransactions::OnRdm(const RdmPort& port,
   it->sent_at = absl::InfiniteFuture();
   it->transactions.clear();
   it->ready = now;
-  if (answers) {
+  if (it->background) {
+    OnPolled(port, queue, it, *response);
+  } else if (answers) {
     OnAnswer(queue, it, *response, now);
   } else {
-    OnOtherQueued(queue, it, *response, now);
+    OnOtherQueued(port, queue, it, *response, now);
   }
 }
 
@@ -181,9 +189,8 @@ void RdmTransactions::OnAnswer(Queue& queue, Queue::iterator it,
   }
 }
 
-// shortcut: what the device reports here besides the answer is dropped; send
-// it as feedback when the module polls QUEUED_MESSAGE in the background.
-void RdmTransactions::OnOtherQueued(Queue& queue, Queue::iterator it,
+void RdmTransactions::OnOtherQueued(const RdmPort& port, Queue& queue,
+                                    Queue::iterator it,
                                     const rdm::Response& response,
                                     absl::Time now) {
   Transaction& t = *it;
@@ -200,12 +207,93 @@ void RdmTransactions::OnOtherQueued(Queue& queue, Queue::iterator it,
     // The queue is empty.
     t.poll = !get;
     if (!get) t.ready = now + kPollInterval;
+  } else if (response.type == rdm::ResponseType::kAck &&
+             background_.on_queued) {
+    // A message about something else: pass it on. The next one is asked
+    // for at once.
+    background_.on_queued(port, response);
   }
-  // Else a message about something else: ask for the next one at once.
+}
+
+void RdmTransactions::AddPoll(const RdmPort& port, const rdm::Uid& device) {
+  ports_[port].push_back({.query = {.kind = RdmQuery::Kind::kGet,
+                                    .uid = device,
+                                    .pid = rdm::kPidQueuedMessage,
+                                    .data = {}},
+                          .source = SourceId::kNone,
+                          .done = nullptr,
+                          .poll = true,
+                          .background = true,
+                          .transactions = {},
+                          .data = {}});
+}
+
+void RdmTransactions::Poll(absl::Time now) {
+  if (!background_.devices || now < next_poll_) return;
+  const bool first = next_poll_ == absl::InfinitePast();
+  next_poll_ = now + kBackgroundPoll;
+  std::map<RdmPort, std::vector<rdm::Uid>> by_port;
+  std::set<rdm::Uid> present;
+  for (const RdmDevice& device : background_.devices()) {
+    present.insert(device.uid);
+    if (!without_queue_.contains(device.uid)) {
+      by_port[device.port].push_back(device.uid);
+    }
+  }
+  // Only what is still there: anybody on the network can list devices.
+  std::erase_if(without_queue_,
+                [&](const rdm::Uid& uid) { return !present.contains(uid); });
+  std::erase_if(turns_, [&](const auto& entry) {
+    return !by_port.contains(entry.first);
+  });
+  polling_ = !by_port.empty();
+  if (first) return;  // the devices are asked from one interval in
+  for (auto& [port, uids] : by_port) {
+    if (ports_.contains(port)) continue;  // requests first
+    std::ranges::sort(uids);
+    size_t& turn = turns_[port];
+    turn %= uids.size();
+    AddPoll(port, uids[turn++]);
+  }
+}
+
+void RdmTransactions::OnPolled(const RdmPort& port, Queue& queue,
+                               Queue::iterator it,
+                               const rdm::Response& response) {
+  Transaction& t = *it;
+  const rdm::Uid device = t.query.uid;
+  switch (response.type) {
+    case rdm::ResponseType::kNack:
+      if (response.pid == rdm::kPidQueuedMessage) without_queue_.insert(device);
+      break;
+    case rdm::ResponseType::kAckTimer:
+      break;  // asked again at its next turn
+    case rdm::ResponseType::kAckOverflow:
+      t.data.insert(t.data.end(), response.data.begin(), response.data.end());
+      if (t.data.size() <= kMaxRdmAnswer) return;  // the next part
+      break;
+    case rdm::ResponseType::kAck: {
+      t.data.insert(t.data.end(), response.data.begin(), response.data.end());
+      const bool empty =
+          (response.pid == rdm::kPidStatusMessages && t.data.empty()) ||
+          response.pid == rdm::kPidQueuedMessage;
+      if (!empty && t.data.size() <= kMaxRdmAnswer && background_.on_queued) {
+        rdm::Response whole = response;
+        whole.data = t.data;
+        background_.on_queued(port, whole);
+      }
+      break;
+    }
+  }
+  const bool more =
+      response.message_count > 0 && response.type != rdm::ResponseType::kNack;
+  queue.erase(it);
+  if (more) AddPoll(port, device);  // at once
 }
 
 absl::Time RdmTransactions::Tick(absl::Time now) {
-  absl::Time next = absl::InfiniteFuture();
+  Poll(now);
+  absl::Time next = polling_ ? next_poll_ : absl::InfiniteFuture();
   for (auto& [port, queue] : ports_) {
     if (const auto it = FindInFlight(queue);
         it != queue.end() && it->sent_at + kResponseTimeout <= now) {

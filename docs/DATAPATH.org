@@ -160,7 +160,7 @@ Delivers the messages of the return-path translators (MIDI, OSC) to the sessions
   | OSC without a WSC address           | =path=, =value=                                                                 |
   | an RDM device appeared or moved     | =id= (its UID), =value= (its entry in =DISCOVER=)                                |
   | an RDM device is gone               | =id=, =value= = null                                                            |
-  | an RDM parameter changed (RDMnet)   | =id=, =sub_device=, =parameter= (its ID in hex, as in =RDM_GET=), =value= (the raw data in hex) |
+  | an RDM parameter changed            | =id=, =sub_device=, =parameter= (its ID in hex, as in =RDM_GET=), =value= (the raw data in hex) |
   An OSC message with several arguments has an array as =value=, one without arguments has none. For example: ={"source": "midi", "port": 0, "address": "audio.track.3.level", "value": 0.5039}=.
 
 ** RDM transactions

@@ -53,8 +53,9 @@ struct RdmConfig {
   // A device appeared or moved to another port (present), or is gone.
   // Called on the adapter's strand.
   absl::AnyInvocable<void(const RdmDevice&, bool present)> on_change = {};
-  // A device reports a parameter that it, or another controller, changed.
-  // RDMnet only. Called on the adapter's strand.
+  // A device reports a parameter that it, or another controller, changed:
+  // through RDMnet by itself, or from its queue (QUEUED_MESSAGE) through
+  // Art-Net and USB DMX. Called on the adapter's strand.
   absl::AnyInvocable<void(const rdmnet::Answer&)> on_parameter = {};
 };
 

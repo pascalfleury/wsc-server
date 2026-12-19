@@ -77,9 +77,10 @@ class RdmTransactionsTest : public ::testing::Test {
   }
 
   // A device's answer to `request`, with changes by `change`.
+  // `more`: the messages the device still has queued.
   template <typename F>
   void Answer(const Sent& request, Type type, const std::vector<uint8_t>& data,
-              F change, const RdmPort& port = kPort) {
+              F change, const RdmPort& port = kPort, uint8_t more = 0) {
     rdm::Request r = {.source = request.device,
                       .destination = kServer,
                       .transaction = request.transaction,
@@ -89,6 +90,7 @@ class RdmTransactionsTest : public ::testing::Test {
     change(r);
     std::vector<uint8_t> m = rdm::Encode(r).value();
     m[15] = static_cast<uint8_t>(type);
+    m[16] = more;
     ++m[19];  // the command class of the response
     unsigned sum = 0xCC;
     for (size_t i = 0; i + 2 < m.size(); ++i) sum += m[i];
@@ -100,13 +102,17 @@ class RdmTransactionsTest : public ::testing::Test {
   void Answer(Type type, const std::vector<uint8_t>& data) {
     Answer(Last(), type, data, [](rdm::Request&) {});
   }
-  // An answer from the device's queue to a poll.
+  // An answer from the device's queue to a poll; `more`: the messages it
+  // still has queued.
   void AnswerQueued(Type type, bool set, uint16_t pid,
-                    const std::vector<uint8_t>& data) {
-    Answer(Last(), type, data, [set, pid](rdm::Request& r) {
-      r.set = set;
-      r.pid = pid;
-    });
+                    const std::vector<uint8_t>& data, uint8_t more = 0) {
+    Answer(
+        Last(), type, data,
+        [set, pid](rdm::Request& r) {
+          r.set = set;
+          r.pid = pid;
+        },
+        kPort, more);
   }
 
   Metrics metrics_;
@@ -115,6 +121,14 @@ class RdmTransactionsTest : public ::testing::Test {
     std::vector<uint8_t> bytes;
   };
   std::vector<Datagram> sent_;
+  // The devices polled in the background, and what they had queued.
+  std::vector<RdmDevice> devices_;
+  struct Queued {
+    rdm::Uid device;
+    uint16_t pid;
+    std::vector<uint8_t> data;
+  };
+  std::vector<Queued> queued_;
   RdmTransactions transactions_{
       kServer,
       [this](const RdmPort& port, std::span<const uint8_t> message) {
@@ -122,7 +136,15 @@ class RdmTransactionsTest : public ::testing::Test {
             {.to = port, .bytes = {message.begin(), message.end()}});
         return absl::OkStatus();
       },
-      metrics_};
+      metrics_,
+      {.devices = [this] { return devices_; },
+       .on_queued =
+           [this](const RdmPort&, const rdm::Response& response) {
+             queued_.push_back(
+                 {.device = response.source,
+                  .pid = response.pid,
+                  .data = {response.data.begin(), response.data.end()}});
+           }}};
   absl::Time now_ = absl::UnixEpoch();
   absl::Time next_;
   std::vector<RdmResult> results_;
@@ -224,10 +246,14 @@ TEST_F(RdmTransactionsTest, FetchesTheAnswerOfADeviceThatNeedsTime) {
   EXPECT_EQ(Last().device, Device(1));
   EXPECT_EQ(Last().pid, rdm::kPidQueuedMessage);
   EXPECT_THAT(Last().data, ElementsAre(0x04));
-  // First something else, then the answer.
+  // First something else, which goes out as feedback, then the answer.
   AnswerQueued(Type::kAck, false, 0x00F0, {0, 1});
   EXPECT_EQ(Last().pid, rdm::kPidQueuedMessage);
   EXPECT_EQ(results_.size(), 1u);
+  ASSERT_EQ(queued_.size(), 1u);
+  EXPECT_EQ(queued_[0].device, Device(1));
+  EXPECT_EQ(queued_[0].pid, 0x00F0);
+  EXPECT_THAT(queued_[0].data, ElementsAre(0, 1));
   AnswerQueued(Type::kAck, false, kPid, {7});
   ASSERT_EQ(results_.size(), 2u);
   EXPECT_EQ(results_[1].outcome, Outcome::kAck);
@@ -248,6 +274,72 @@ TEST_F(RdmTransactionsTest, AsksAgainWhenTheDeviceQueuedNothing) {
   Answer(Type::kAck, {9});
   ASSERT_EQ(results_.size(), 1u);
   EXPECT_EQ(results_[0].outcome, Outcome::kAck);
+}
+
+// A change made at a device (its front panel, another controller) waits in
+// its queue: idle ports ask their devices in turn, and it goes out as
+// feedback.
+TEST_F(RdmTransactionsTest, PollsIdleDevicesForWhatTheyQueued) {
+  devices_ = {{.uid = Device(1), .port = kPort, .last_seen = now_},
+              {.uid = Device(2), .port = kPort, .last_seen = now_}};
+  Advance(absl::ZeroDuration());  // the start
+  EXPECT_THAT(sent_, IsEmpty());
+  EXPECT_EQ(next_, now_ + RdmTransactions::kBackgroundPoll);
+  Advance(RdmTransactions::kBackgroundPoll);
+  EXPECT_EQ(Last().device, Device(1));
+  EXPECT_EQ(Last().pid, rdm::kPidQueuedMessage);
+  AnswerQueued(Type::kAck, false, kPid, {3});
+  ASSERT_EQ(queued_.size(), 1u);
+  EXPECT_EQ(queued_[0].pid, kPid);
+  EXPECT_THAT(queued_[0].data, ElementsAre(3));
+  EXPECT_THAT(results_, IsEmpty());  // nobody asked
+
+  Advance(RdmTransactions::kBackgroundPoll);
+  EXPECT_EQ(Last().device, Device(2));
+  // It has no queue: it is not asked again.
+  AnswerQueued(Type::kNack, false, rdm::kPidQueuedMessage, {0, 0});
+  Advance(RdmTransactions::kBackgroundPoll);
+  EXPECT_EQ(Last().device, Device(1));
+  AnswerQueued(Type::kAck, false, rdm::kPidStatusMessages, {});  // empty
+  Advance(RdmTransactions::kBackgroundPoll);
+  EXPECT_EQ(Last().device, Device(1));
+  EXPECT_EQ(queued_.size(), 1u);
+
+  // Unless it went and came back: then it may be another one.
+  AnswerQueued(Type::kAck, false, rdm::kPidStatusMessages, {});
+  devices_.pop_back();
+  Advance(RdmTransactions::kBackgroundPoll);
+  AnswerQueued(Type::kAck, false, rdm::kPidStatusMessages, {});
+  devices_.push_back({.uid = Device(2), .port = kPort, .last_seen = now_});
+  Advance(RdmTransactions::kBackgroundPoll);
+  EXPECT_EQ(Last().device, Device(2));
+}
+
+TEST_F(RdmTransactionsTest, AsksAgainAtOnceWhileMoreIsQueued) {
+  devices_ = {{.uid = Device(1), .port = kPort, .last_seen = now_}};
+  Advance(absl::ZeroDuration());
+  Advance(RdmTransactions::kBackgroundPoll);
+  AnswerQueued(Type::kAck, false, kPid, {3}, /*more=*/1);
+  EXPECT_EQ(sent_.size(), 2u);
+  EXPECT_EQ(Last().pid, rdm::kPidQueuedMessage);
+  AnswerQueued(Type::kAck, false, kPid, {4});
+  EXPECT_EQ(sent_.size(), 2u);
+  EXPECT_EQ(queued_.size(), 2u);
+}
+
+// Polls only fill the gaps: a request is never queued behind more than the
+// poll in flight.
+TEST_F(RdmTransactionsTest, RequestsGoBeforePolls) {
+  devices_ = {{.uid = Device(1), .port = kPort, .last_seen = now_}};
+  Advance(absl::ZeroDuration());
+  now_ += RdmTransactions::kBackgroundPoll;
+  Add(Get(2));
+  EXPECT_EQ(Last().device, Device(2));
+  EXPECT_EQ(Last().pid, kPid);
+  Answer(Type::kAck, {1});
+  EXPECT_EQ(sent_.size(), 1u);
+  Advance(RdmTransactions::kBackgroundPoll);
+  EXPECT_EQ(Last().pid, rdm::kPidQueuedMessage);
 }
 
 // A SET is not sent again: it may do something twice.

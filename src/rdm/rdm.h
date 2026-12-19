@@ -69,6 +69,7 @@ struct Response {
   Uid destination;
   uint8_t transaction = 0;
   ResponseType type = ResponseType::kAck;
+  uint8_t message_count = 0;  // what the device still has queued
   uint16_t sub_device = 0;
   bool set = false;
   uint16_t pid = 0;
