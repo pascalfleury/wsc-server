@@ -79,6 +79,8 @@ struct Settings {
   // but never written to.
   usb_dmx::UsbDmxConfig usb_dmx;
   std::string wsc_next;  // ws://host:port; empty: no next hop (D-46)
+  std::vector<std::string> wsc_peers;  // JSON APIs of peers, host:port
+  bool wsc_find_peers = true;          // and those that mDNS announces
   Limits limits;
 };
 

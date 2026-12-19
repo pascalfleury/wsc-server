@@ -6,6 +6,7 @@ Usage: chain_test.py <wsc-server> <wsc-send>
 
 import subprocess
 import sys
+import time
 import unittest
 
 from servers import WAIT, InteropTest, free_port
@@ -64,6 +65,28 @@ class ChainTest(InteropTest):
         ], capture_output=True, text=True, timeout=2 * WAIT)
         self.assertNotEqual(sent.returncode, 0, sent.stdout)
         self.assertIn("loop", sent.stderr)
+
+    def test_a_peer_outputs_what_this_server_does_not(self):
+        """A sends no Art-Net; its peer P does, so P sends it (D-46)."""
+        node = self.artnet_node()
+        peer = self.start_server("P")
+        first = self.start_server(
+            "A", "--artnet_enabled=false",
+            f"--wsc_peers=127.0.0.1:{peer.api_port}")
+        deadline = time.monotonic() + WAIT
+        while True:  # until A has polled P once
+            sent = subprocess.run([
+                self.wsc_send, f"--url=ws://127.0.0.1:{first.port}/ws",
+                "--protocol=artnet", "--universe=3",
+                f"--dest=127.0.0.1:{node.port}",
+                "--values=" + ",".join(map(str, RAMP)),
+                f"--timeout={WAIT}s"
+            ], capture_output=True, text=True, timeout=2 * WAIT)
+            if sent.returncode == 0 or time.monotonic() > deadline:
+                break
+            time.sleep(0.2)
+        self.assertEqual(sent.returncode, 0, sent.stderr)
+        self.assertEqual(node.wait_for(3, RAMP), RAMP)
 
 
 if __name__ == "__main__":

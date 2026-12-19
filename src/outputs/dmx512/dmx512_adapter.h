@@ -9,6 +9,8 @@
 
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "libwsc/packet.h"
 #include "libwsc/types.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
@@ -21,6 +23,10 @@
 #include "src/usb_dmx/api/dmx_ports.h"
 
 namespace wsc_server {
+
+// The USB DMX outputs that a DMX512 packet names: its universe, narrowed by
+// its USB or SERIAL address. Fails with VALIDATION_FAILED (error.h).
+absl::StatusOr<usb_dmx::PortSelector> PortsOf(const wsc::Packet& packet);
 
 // DMX512 over USB DMX interfaces (USB_DMX.org, Output adapter): TD protocol
 // DMX512 on iface USB or SERIAL. Each packet goes to the ports configured for

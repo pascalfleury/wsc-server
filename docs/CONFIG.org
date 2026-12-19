@@ -25,7 +25,7 @@ The paths each component owns:
 | =cfg=   | =/outputs/dmx512=        | =ranges=                                                                             | DMX512 output   |
 | =cfg=   | =/outputs/osc=           | =map=                                                                                | OSC output      |
 | =cfg=   | =/outputs/midi=          | =ports=, =map=                                                                       | MIDI output     |
-| =cfg=   | =/outputs/wsc=           | =next=: the next hop, =ws://host:port= (D-46)                                        | next hop        |
+| =cfg=   | =/outputs/wsc=           | =next=: the next hop, =ws://host:port=; =peers=: JSON APIs of peers, =host:port=; =find_peers= (D-46) | next hop, peers |
 | =cfg=   | =/outputs/rdm=           | =enabled=, =exclude=, =rdmnet_scope=, =rdmnet_broker=                                | RDM module      |
 | =cfg=   | =/inputs/sacn=           | =routes=, =interface=                                                                | E1.31 input     |
 | =cfg=   | =/inputs/midi=           | =ports=                                                                              | MIDI input      |
@@ -41,6 +41,8 @@ The paths each component owns:
 | =info=  | =/midi=                  | =outputs=, =inputs=: each the computer's =devices= and the configured =ports=        | MIDI            |
 | =info=  | =/artnet=                | =devices= (nodes heard in the last 5.5 s), =broadcast=                               | Art-Net output  |
 | =info=  | =/rdm=                   | =uid= (the server's), =rdmnet_broker= (connected to; null: none), =devices=: =uid=, =last_seen=, and =ip= and =port_address=, =usb_id= and =port_id=, or =gateway= and =endpoint= | RDM module      |
+| =info=  | =/placement=             | what this server reaches, for its peers: =id=, =port=, =outputs=, =networks=, =dongles= (D-46) | peers           |
+| =info=  | =/peers=                 | the peers that answered the last poll, each as its =/placement=                      | peers           |
 | =info=  | =/metrics=               | =since_start=, =since_restart=: the counters (below)                                 | =App=           |
 | =state= | =/outputs/{output}/locks= | the locked exclusive ranges of =sacn=, =artnet=, =dmx512=; =null= releases one       | each output     |
 

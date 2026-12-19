@@ -450,8 +450,25 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                       {"description",
                        "The next hop, ws://<host>:<port>: the server that "
                        "gets what this one cannot output (DECISIONS.org "
-                       "D-46); empty: none."}})}}),
-       .defaults = {{"next", ""}},
+                       "D-46); empty: none."}})},
+            {"peers",
+             Restart({{"type", "array"},
+                      {"items",
+                       {{"type", "string"},
+                        {"pattern", "^[^:/?#]+:[0-9]{1,5}$"},
+                        {"maxLength", 260}}},
+                      {"maxItems", 64},
+                      {"description",
+                       "The JSON APIs, <host>:<port>, of other servers that "
+                       "are peers besides those that mDNS finds (D-46)."}})},
+            {"find_peers",
+             Restart({{"type", "boolean"},
+                      {"description",
+                       "Find the other servers on the network by mDNS, as "
+                       "peers (D-46)."}})}}),
+       .defaults = {{"next", ""},
+                    {"peers", Json::array()},
+                    {"find_peers", true}},
        .check = nullptr,
        .apply = nullptr},
       {.path = "/inputs/sacn",
@@ -667,6 +684,9 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .sacn_input_interface = {},
       .usb_dmx = {},
       .wsc_next = cfg["outputs"]["wsc"]["next"].get<std::string>(),
+      .wsc_peers =
+          cfg["outputs"]["wsc"]["peers"].get<std::vector<std::string>>(),
+      .wsc_find_peers = cfg["outputs"]["wsc"]["find_peers"].get<bool>(),
       .limits = {.connections = cfg["limits"]["connections"].get<int>(),
                  .idle_s = cfg["limits"]["idle_s"].get<int>(),
                  .next_hop_silence_s =

@@ -57,6 +57,8 @@
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/outputs/udp_sender.h"
 #include "src/outputs/wsc/wsc_link.h"
+#include "src/peers/peer_directory.h"
+#include "src/peers/reach.h"
 #include "src/platform/net_interfaces.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/controller.h"
@@ -84,6 +86,19 @@ std::optional<LocalNetworks> NetworksOf(
     networks.push_back({.address = iface.address, .netmask = iface.netmask});
   }
   return LocalNetworks(std::move(networks));
+}
+
+// The outputs that are on, sorted, as the TXT record and /info/placement
+// list them.
+std::vector<std::string> OutputsOf(const Settings& settings) {
+  std::vector<std::string> outputs;
+  if (settings.artnet_enabled) outputs.emplace_back("artnet");
+  for (const char* output : {"dmx512", "midi", "osc"}) {
+    outputs.emplace_back(output);
+  }
+  if (settings.rdm_enabled) outputs.emplace_back("rdm");
+  outputs.emplace_back("sacn");
+  return outputs;
 }
 
 // The directed broadcast address of each interface, on the Art-Net port:
@@ -195,13 +210,7 @@ void App::Announce(uint16_t port) {
   announcement_.port = port;
   announcement_.api_port = api_->port();
   announcement_.address = settings_.bind_address;
-  announcement_.outputs.clear();  // sorted, as the TXT record lists them
-  if (settings_.artnet_enabled) announcement_.outputs.emplace_back("artnet");
-  for (const char* output : {"dmx512", "midi", "osc"}) {
-    announcement_.outputs.emplace_back(output);
-  }
-  if (settings_.rdm_enabled) announcement_.outputs.emplace_back("rdm");
-  announcement_.outputs.emplace_back("sacn");
+  announcement_.outputs = OutputsOf(settings_);
   if (announcer_ != nullptr) {
     announcer_->Update(announcement_);
     return;
@@ -522,6 +531,19 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     LOG(INFO) << "next hop: " << settings_.wsc_next;
   }
 
+  std::optional<PeerDirectory> peers;
+  if (settings_.wsc_find_peers || !settings_.wsc_peers.empty()) {
+    peers.emplace(
+        io.get_executor(), clock,
+        PeerDirectory::Options{
+            .self = server_id_.ToString(),
+            .listed = settings_.wsc_peers,
+            .find = settings_.wsc_find_peers,
+            .silence = absl::Seconds(settings_.limits.next_hop_silence_s)},
+        metrics_);
+    router.SetPeers(*peers);
+  }
+
   std::unique_ptr<SacnInput> sacn_input;
   if (!settings_.sacn_input.empty()) {
     absl::StatusOr<std::unique_ptr<SacnInput>> input =
@@ -606,14 +628,20 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   if (started.ok()) started = RegisterLocks(state_, "artnet", with(artnet));
   if (started.ok()) started = RegisterLocks(state_, "dmx512", with(dmx512));
   if (started.ok()) {
-    started =
-        RegisterGenerationInfo(info_, {.ws = **ws,
-                                       .usb_dmx = usb_dmx,
-                                       .midi = midi_ports,
-                                       .artnet = artnet,
-                                       .rdm = rdm_output,
-                                       .clock = clock,
-                                       .artnet_broadcast = artnet_broadcasts});
+    started = RegisterGenerationInfo(
+        info_, {.ws = **ws,
+                .usb_dmx = usb_dmx,
+                .midi = midi_ports,
+                .artnet = artnet,
+                .rdm = rdm_output,
+                .clock = clock,
+                .artnet_broadcast = artnet_broadcasts,
+                .placement = {.id = server_id_.ToString(),
+                              .port = (*ws)->port(),
+                              .outputs = OutputsOf(settings_),
+                              .networks = networks.value_or(LocalNetworks({})),
+                              .dongles = {}},
+                .peers = peers ? &*peers : nullptr});
   }
   if (started.ok()) {
     started = EnsureApi({.port = settings_.api_port,
@@ -629,6 +657,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     return started;
   }
   Announce((*ws)->port());
+  if (peers) peers->Start();
 
   store_->SetRunning(cfg_);
   status_.Started(status_.generation() + 1, (*ws)->port(), api_->port(),

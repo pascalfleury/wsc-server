@@ -66,13 +66,18 @@ class InteropTest(unittest.TestCase):
     wsc_server = None  # the program, from the command line
 
     def start_server(self, name, *flags, port=None):
+        """A server that finds no peers on the network: only those listed."""
         state = tempfile.TemporaryDirectory()
         self.addCleanup(state.cleanup)
         port = port or free_port()
-        return Process(self, name, [
+        api_port = free_port()
+        server = Process(self, name, [
             self.wsc_server, f"--state_dir={state.name}", f"--port={port}",
-            f"--api_port={free_port()}", "--bind_address=127.0.0.1", *flags
+            f"--api_port={api_port}", "--bind_address=127.0.0.1",
+            "--wsc_find_peers=false", *flags
         ], port)
+        server.api_port = api_port
+        return server
 
     def artnet_node(self):
         node = ArtNetNode()

@@ -24,6 +24,8 @@
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/rdm/rdm_adapter.h"
 #include "src/outputs/rdm/rdm_port.h"
+#include "src/peers/peer_directory.h"
+#include "src/peers/reach.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/controller.h"
 #include "src/shaping/universe_stream.h"
@@ -74,11 +76,16 @@ struct GenerationInfo {
   RdmAdapter& rdm;
   const Clock& clock;  // monotonic: times are shown as wall clock time
   std::vector<Ipv4Endpoint> artnet_broadcast;
+  // What this server reaches, but its USB DMX devices, which /placement
+  // reads from `usb_dmx` (D-46).
+  Reach placement;
+  const PeerDirectory* peers;  // null: none
 };
 
 // The paths of the nodes RegisterGenerationInfo adds.
-inline constexpr std::array<std::string_view, 5> kGenerationInfoPaths = {
-    "/sessions", "/usb_dmx", "/midi", "/artnet", "/rdm"};
+inline constexpr std::array<std::string_view, 7> kGenerationInfoPaths = {
+    "/sessions", "/usb_dmx",   "/midi", "/artnet",
+    "/rdm",      "/placement", "/peers"};
 
 // Registers a generation's nodes; unregister them (kGenerationInfoPaths)
 // before its components go. /artnet and /rdm wait up to a second for their

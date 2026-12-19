@@ -71,6 +71,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - A WebSocket test no longer fails now and then: it waits until the router has taken the gone session out.
 - The router can pass one packet to several other servers, and gives the client one reply for all of them.
 - A server outputs what another server passes it with =&peer=1= in the URL, and passes none of it on.
+- Servers on one network find each other by mDNS, or from =/outputs/wsc/peers=, and pass each packet they cannot output to the peer that can: Art-Net, sACN and OSC to one peer, USB DMX to every server with a dongle on the universe. =--wsc_find_peers=false= turns this off.
 
 * 0.2.1 (2026-12-16)
 First version. It receives Web Show Control (WSC 1.1.0) from consoles and sends it on to lighting and show-control devices.

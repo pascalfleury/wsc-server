@@ -324,6 +324,29 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
          }
          return result.get();
        }}));
+  RETURN_IF_ERROR(
+      info.Register({.path = "/placement",
+                     .schema = Object({{"id", kString},
+                                       {"port", {{"type", "integer"}}},
+                                       {"outputs", kArray},
+                                       {"networks", kArray},
+                                       {"dongles", kArray}}),
+                     .get = [&usb_dmx = sources.usb_dmx,
+                             placement = std::move(sources.placement)] {
+                       Reach reach = placement;
+                       reach.dongles = DonglesOf(usb_dmx.Table());
+                       return ToJson(reach);
+                     }}));
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/peers", .schema = kArray, .get = [peers = sources.peers] {
+         Json list = Json::array();
+         if (peers != nullptr) {
+           for (const Reach& reach : peers->Known()) {
+             list.push_back(ToJson(reach));
+           }
+         }
+         return list;
+       }}));
   return info.Register(
       {.path = "/artnet",
        .schema = Object({{"devices", kArray}, {"broadcast", kArray}}),

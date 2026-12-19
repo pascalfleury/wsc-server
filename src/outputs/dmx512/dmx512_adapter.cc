@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <variant>
@@ -34,6 +35,18 @@ struct Target {
 };
 
 absl::StatusOr<Target> TargetOf(const wsc::Packet& packet) {
+  const absl::StatusOr<usb_dmx::PortSelector> ports = PortsOf(packet);
+  if (!ports.ok()) return ports.status();
+  // PortsOf() fails without a transport.
+  const std::optional<uint8_t> priority =
+      packet.transport ? wsc::PriorityOf(*packet.transport) : std::nullopt;
+  return Target{.ports = *ports,
+                .priority = priority.value_or(kDefaultPriority)};
+}
+
+}  // namespace
+
+absl::StatusOr<usb_dmx::PortSelector> PortsOf(const wsc::Packet& packet) {
   const auto* channels = std::get_if<wsc::StreamChannels>(&packet.body);
   if (channels == nullptr || !packet.transport) {
     return Invalid("DMX512 carries only STREAM_CHANNELS with a transport");
@@ -52,11 +65,8 @@ absl::StatusOr<Target> TargetOf(const wsc::Packet& packet) {
   } else if (td.addr_type != wsc::AddrType::kNone) {
     return Invalid("DMX512 takes a USB, SERIAL or no address");
   }
-  return Target{.ports = selector,
-                .priority = wsc::PriorityOf(td).value_or(kDefaultPriority)};
+  return selector;
 }
-
-}  // namespace
 
 Dmx512Adapter::Dmx512Adapter(const asio::any_io_executor& executor,
                              const Clock& clock,

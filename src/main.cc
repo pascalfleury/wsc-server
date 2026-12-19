@@ -65,6 +65,12 @@ ABSL_FLAG(bool, artnet_strict, false,
           "by unicast to the nodes that subscribe to them, skip targeted "
           "ArtPolls, and delay ArtPollReplies randomly. Otherwise broadcast "
           "them, as QLC+ does.");
+ABSL_FLAG(std::vector<std::string>, wsc_peers, {},
+          "The JSON APIs, <host>:<port>, of other servers to use as peers, "
+          "besides those that mDNS finds.");
+ABSL_FLAG(bool, wsc_find_peers, true,
+          "Find the other servers on the network by mDNS, and pass them what "
+          "they are better placed to output.");
 ABSL_FLAG(std::vector<std::string>, sacn_input, {},
           "E1.31 input routes, comma-separated: <in>:<output>/<out> sends "
           "input universe <in> on as universe <out> of an output: sacn (the "
@@ -109,6 +115,9 @@ config::Json CfgFlags() {
   set("artnet_enabled", "/outputs/artnet/enabled",
       absl::GetFlag(FLAGS_artnet_enabled));
   set("wsc_next", "/outputs/wsc/next", absl::GetFlag(FLAGS_wsc_next));
+  set("wsc_peers", "/outputs/wsc/peers", absl::GetFlag(FLAGS_wsc_peers));
+  set("wsc_find_peers", "/outputs/wsc/find_peers",
+      absl::GetFlag(FLAGS_wsc_find_peers));
   set("artnet_sync", "/outputs/artnet/sync", absl::GetFlag(FLAGS_artnet_sync));
   set("artnet_strict", "/outputs/artnet/strict",
       absl::GetFlag(FLAGS_artnet_strict));

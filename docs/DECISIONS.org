@@ -304,35 +304,35 @@ The server connects to any Broker that the network announces, and the library tr
 * D-46 Servers linked over WSC: here first, then peers chosen by target name
 :PROPERTIES:
 :DATE: 2026-12-18
-:STATUS: proposed
+:STATUS: confirmed
 :END:
 Several servers on a network find each other and pass on what one of them cannot output. The WSC spec has no links between servers, so this is our own extension; a WSC client sees none of it.
 
 *Here first.* A server outputs every packet that it can reach itself: a network target that its outputs see, a device attached to it (=OutputAdapter::Place()= says =kHere=). It asks no peer and dedups nothing for that target. Only a target that it cannot reach goes on to the choice below.
 
 *Target names.* What a packet reaches has a name, which says what is reached, not who sends it:
-| Target                        | Name                           | Served by                               |
-|-------------------------------+--------------------------------+-----------------------------------------|
-| sACN multicast                | =sacn/7=                       | any server with sACN on                 |
-| sACN unicast                  | =sacn/7@10.0.0.7=              | a server that sees 10.0.0.7             |
-| Art-Net broadcast             | =artnet/291=                   | any server with Art-Net on              |
-| Art-Net unicast               | =artnet/291@10.0.0.7=          | a server that sees the address          |
-| OSC                           | =osc@10.0.0.7:8000=            | a server that sees the address          |
-| RDM                           | =rdm/<device UID>=             | the server that found the device        |
-| USB DMX                       | =dmx512/2@<dongle serial>=     | the server the dongle is plugged into   |
-| MIDI                          | =midi/<port name>@<server ID>= | that server                             |
-A network name has no server in it: two servers that can both send sACN universe 7 give one name, and one of them sends; multicast and broadcast reach the devices from either. A device name has the device in it: two dongles on universe 2 give two names, and each server sends to its own. A dongle without a serial number is named by the server ID and its USB location. A packet's descriptor names one protocol, so its names are all of one kind.
+| Target                       | Name                             | Served by                             |
+|------------------------------+----------------------------------+---------------------------------------|
+| sACN multicast               | =sacn/7=                         | any server with sACN on               |
+| sACN unicast                 | =sacn/7@10.0.0.7=                | a server that sees 10.0.0.7           |
+| Art-Net broadcast            | =artnet/291=                     | any server with Art-Net on            |
+| Art-Net unicast              | =artnet/291@10.0.0.7=            | a server that sees the address        |
+| OSC                          | =osc@10.0.0.7:8000=              | a server that sees the address        |
+| USB DMX                      | =dmx512/2@<server ID>=           | the server the dongle is plugged into |
+| USB DMX, by USB ID           | =dmx512/2@0403:6001@<server ID>= | the server the dongle is plugged into |
+| RDM, MIDI, USB DMX by number | none                             | the server that gets the packet       |
+A network name has no server in it: two servers that can both send sACN universe 7 give one name, and one of them sends; multicast and broadcast reach the devices from either. A device name has the server in it: two servers with a dongle on universe 2 give two names, and each sends to its own. A packet names a MIDI port or a USB DMX output by its number on a server, which means nothing on another one, so those stay with the server that gets the packet; RDM does too, until a server tells peers which devices it found. A packet's descriptor names one protocol, so its names are all of one kind.
 
-*Peers.* A server finds the others by their mDNS announcement (=_wsc._tcp=; the TXT record has the server ID and the revision of its names). It reads each peer's names from =/info/placement= over the JSON API and follows them on =/api/v1/events=, so a dongle plugged in on a peer counts within a second. The names a server announces: each output on or off, its networks, its dongles with their universes, its MIDI ports, its RDM devices.
+*Peers.* A server finds the others by their mDNS announcement (=_wsc._tcp=; the TXT record has the server ID and the port of the JSON API), unless =/outputs/wsc/find_peers= is false, and takes as peers too the JSON APIs listed in =/outputs/wsc/peers= (=host:port=), for networks where mDNS does not pass. Every second it reads each peer's =/info/placement=, what that server reaches: its ID, its WebSocket port, the outputs that are on, its networks, its dongles (USB ID and universes). A peer that does not answer is left out until it does, and a dongle plugged in on a peer counts within a second. Reading the placement keeps the change stream's few places (=/server/max_event_streams=) for the UIs. =/info/peers= lists the peers of the last read.
 
 *The choice.* For each name that this server cannot serve:
 - a device name has one server, the one with the device;
 - a network name goes to the peer with the lowest server ID among those that can serve it. Every server makes the same choice from the same names, and it stays put from packet to packet.
-The packet goes once to each chosen server; several names on one server make one packet. A name that no peer serves goes to the next hop when one is set (=/outputs/wsc/next=); without one, the packet gets its error here (=NO_ROUTE=, =CONFIG_ERROR=).
+The packet goes once to each chosen server, and to this server too when it has a device of the name; several names on one server make one packet. A name that no peer serves goes to the next hop when one is set (=/outputs/wsc/next=); without one, the packet gets its error here (=NO_ROUTE=, =CONFIG_ERROR=).
 
-*One hop.* A server outputs a packet that comes from a peer and passes nothing of it on. The next hop is the fallback for servers that mDNS does not find, on another network; it can pass packets on again, as a chain.
+*One hop.* A server outputs a packet that comes from a peer (=&peer=1=) and passes nothing of it on. The next hop is the fallback for servers that mDNS does not find, on another network; it can pass packets on again, as a chain.
 
-*The link.* Plain WSC sessions, as any client opens them, no format of our own: for each (server, source) with packets to pass on, one WebSocket to =/ws= of that server. The URL names the servers the packets have passed through, this one last: =ws://host:port/ws?via=<server ID>,<server ID>=. The receiving server keeps each session as a source of its own, so priorities and HTP merges work across servers as on one; when the source goes, its session closes, and the receiver takes it out of its merges (F-28). A session reconnects after 1 s, then up to every 30 s, while its source sends.
+*The link.* Plain WSC sessions, as any client opens them, no format of our own: for each (server, source) with packets to pass on, one WebSocket to =/ws= of that server. The URL names the servers the packets have passed through, this one last: =ws://host:port/ws?via=<server ID>,<server ID>=, with =&peer=1= to a peer. The receiving server keeps each session as a source of its own, so priorities and HTP merges work across servers as on one; when the source goes, its session closes, and the receiver takes it out of its merges (F-28). A session reconnects after 1 s, then up to every 30 s, while its source sends.
 
 *No loops.* A server refuses a session whose =via= has its own ID, or more than 16 IDs, with =STATE_ERROR(NO_ROUTE)= "loop" to each packet. One hop between peers makes no loop; the check guards chains of next hops.
 
@@ -342,6 +342,4 @@ The packet goes once to each chosen server; several names on one server make one
 
 *State.* Metrics =outputs/wsc/{sent,replies,dropped}=. A server reads its networks when it starts.
 
-*Built.* Here first (=Place()=), the next hop with its link, =via= and loop check, and the replies of one server. Not yet: target names, peers and the choice.
-
-*Not done.* Feedback from another server (=STATE_ANSWER= with =query_id= 0) stays there. Packets are passed on as they come, without merging them here first. WebRTC links, which the upstream JS gateway would need. Encryption (=wss://=) and authentication of links, which come with F-72.
+*Not done.* RDM devices and MIDI ports of peers. Feedback from another server (=STATE_ANSWER= with =query_id= 0) stays there. Packets are passed on as they come, without merging them here first. WebRTC links, which the upstream JS gateway would need. Encryption (=wss://=) and authentication of links, which come with F-72.

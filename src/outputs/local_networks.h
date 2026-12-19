@@ -27,6 +27,10 @@ class LocalNetworks {
   // or broadcast address.
   [[nodiscard]] bool Sees(const wsc::Packet& packet) const;
 
+  [[nodiscard]] const std::vector<Ipv4Network>& networks() const {
+    return networks_;
+  }
+
  private:
   std::vector<Ipv4Network> networks_;
 };
