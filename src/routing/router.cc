@@ -1,6 +1,8 @@
 #include "src/routing/router.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <variant>
@@ -12,6 +14,8 @@
 #include "libwsc/status_macros.h"
 #include "libwsc/types.h"
 #include "libwsc/validate.h"
+#include "src/routing/fan_in.h"
+#include "src/routing/peers.h"
 
 namespace wsc_server {
 namespace {
@@ -46,6 +50,8 @@ void Router::SetNextHop(OutputAdapter& next) {
   all_.push_back(&next);
 }
 
+void Router::SetPeers(const Peers& peers) { peers_ = &peers; }
+
 SourceId Router::AddSource() const {
   return static_cast<SourceId>(
       last_source_.fetch_add(1, std::memory_order_relaxed) + 1);
@@ -53,6 +59,7 @@ SourceId Router::AddSource() const {
 
 void Router::RemoveSource(SourceId source) const {
   for (OutputAdapter* adapter : all_) adapter->RemoveSource(source);
+  if (peers_ != nullptr) peers_->RemoveSource(source);
 }
 
 absl::Status Router::Route(Message message) const {
@@ -66,33 +73,58 @@ absl::Status Router::Route(Message message) const {
   }
   const wsc::TransportDescriptor& td = *packet.transport;
   const auto it = adapters_.find(Key{td.protocol, td.iface});
-  const Placement placement = it == adapters_.end()
-                                  ? Placement::kBetterElsewhere
-                                  : it->second->Place(packet);
-  if (next_hop_ != nullptr && placement != Placement::kHere) {
-    next_hop_->Submit(std::move(message));
-    return absl::OkStatus();
+  OutputAdapter* const adapter = it == adapters_.end() ? nullptr : it->second;
+  const Placement placement =
+      adapter == nullptr ? Placement::kBetterElsewhere : adapter->Place(packet);
+  Peers::Chosen to;
+  if (!message.from_peer) {  // one hop between peers
+    if (peers_ != nullptr) {
+      to = peers_->Choose(packet, placement == Placement::kHere);
+    }
+    if (to.empty() && placement != Placement::kHere && next_hop_ != nullptr) {
+      to.push_back(next_hop_);
+    }
   }
-  if (it == adapters_.end()) {
+  if (to.empty()) {
+    return Here(adapter, placement, Key{td.protocol, td.iface},
+                std::move(message));
+  }
+  if (placement == Placement::kHere &&
+      (!std::holds_alternative<wsc::StateQuery>(packet.body) ||
+       adapter->TakesQueries())) {
+    to.push_back(adapter);
+  }
+  if (to.size() > 1) {
+    auto fan_in = std::make_shared<FanIn>(message.reply, to.size());
+    message.reply = fan_in;
+    message.keep_reply = std::move(fan_in);
+  }
+  for (size_t i = 0; i + 1 < to.size(); ++i) to[i]->Submit(message);
+  to.back()->Submit(std::move(message));
+  return absl::OkStatus();
+}
+
+absl::Status Router::Here(OutputAdapter* adapter, Placement placement, Key key,
+                          Message message) const {
+  if (adapter == nullptr) {
     return wsc::Error(wsc::ErrorCode::kNoRoute,
                       absl::StrCat("no output adapter for ",
-                                   Describe(td.protocol, td.iface)));
+                                   Describe(key.first, key.second)));
   }
-  OutputAdapter& adapter = *it->second;
   if (placement == Placement::kOff) {
     return wsc::Error(
         wsc::ErrorCode::kConfigError,
-        absl::StrCat("output adapter for ", Describe(td.protocol, td.iface),
+        absl::StrCat("output adapter for ", Describe(key.first, key.second),
                      " is disabled"));
   }
-  if (std::holds_alternative<wsc::StateQuery>(packet.body) &&
-      !adapter.TakesQueries()) {
+  if (std::holds_alternative<wsc::StateQuery>(message.packet.body) &&
+      !adapter->TakesQueries()) {
     Answer(message, {.status = wsc::AnswerStatus::kNotSupported,
                      .format = wsc::AnswerFormat::kRaw,
                      .data = {}});
     return absl::OkStatus();
   }
-  adapter.Submit(std::move(message));
+  adapter->Submit(std::move(message));
   return absl::OkStatus();
 }
 

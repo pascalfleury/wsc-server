@@ -24,6 +24,11 @@ struct Message {
   // The servers the packet passed through before this one (D-46); null or
   // empty when it comes from a client or an input of this server.
   std::shared_ptr<const std::vector<std::string>> via = nullptr;
+  // From a peer (D-46): output here, never passed on to another server.
+  bool from_peer = false;
+  // Owns `reply` when the router made it: the sink that joins the replies of
+  // a packet sent to several servers. Who keeps the message keeps it too.
+  std::shared_ptr<ReplySink> keep_reply = nullptr;
 };
 
 // Reports the adapter's result for `message`. Adapters call it, or Answer(),

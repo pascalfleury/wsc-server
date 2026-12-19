@@ -11,6 +11,7 @@
 #include "libwsc/types.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
+#include "src/routing/peers.h"
 
 namespace wsc_server {
 
@@ -27,13 +28,16 @@ class Router {
   // does not place here (OutputAdapter::Place(), DECISIONS.org D-46). Call
   // before routing.
   void SetNextHop(OutputAdapter& next);
+  // Passes on to `peers` what they are chosen for (Peers::Choose(), D-46),
+  // before the next hop. Call before routing.
+  void SetPeers(const Peers& peers);
 
   // Validates the packet and submits it to the adapter of its protocol.
   // Failures carry the WSC error code for the STATE_ERROR reply (error.h):
   // the Validate() codes, NO_ROUTE when GW = 0 or no adapter handles the
   // (protocol, iface), CONFIG_ERROR when that adapter is off; unless the
-  // next hop takes it. A query
-  // for an adapter that takes none is answered here.
+  // peers or the next hop take it. A query for an adapter that takes none
+  // is answered here. A packet that goes to several gets one reply (FanIn).
   absl::Status Route(Message message) const;
 
   // A new source id, unique for the router's lifetime. Thread-safe.
@@ -44,9 +48,15 @@ class Router {
  private:
   using Key = std::pair<wsc::Protocol, wsc::Iface>;
 
+  // Outputs the message here, by `adapter` (null: none) placed so.
+  // `key`: the message's protocol and interface.
+  absl::Status Here(OutputAdapter* adapter, Placement placement, Key key,
+                    Message message) const;
+
   absl::flat_hash_map<Key, OutputAdapter*> adapters_;
   std::vector<OutputAdapter*> all_;  // each adapter once, the next hop too
   OutputAdapter* next_hop_ = nullptr;
+  const Peers* peers_ = nullptr;
   mutable std::atomic<uint64_t> last_source_ = 0;
 };
 

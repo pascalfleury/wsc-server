@@ -21,6 +21,8 @@
 #include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
+#include "src/routing/peers.h"
+#include "src/shaping/source_id.h"
 #include "testing/fake_output_adapter.h"
 
 namespace wsc_server {
@@ -239,6 +241,103 @@ TEST(RouterTest, OutputsWhatABetterPlacedServerWouldTakeWithoutANextHop) {
   ASSERT_TRUE(
       router.Route(Forward(wsc::Protocol::kArtNet, wsc::Iface::kUdp)).ok());
   EXPECT_EQ(artnet.submitted.size(), 1u);
+}
+
+// Chooses `chosen` for every packet, or none when `here` and `unless_here`.
+class FakePeers final : public Peers {
+ public:
+  Chosen Choose(const wsc::Packet& /*packet*/, bool here) const override {
+    asked = true;
+    if (here && unless_here) return {};
+    return chosen;
+  }
+  void RemoveSource(SourceId source) const override {
+    removed.push_back(source);
+  }
+
+  Chosen chosen;
+  bool unless_here = false;
+  mutable bool asked = false;
+  mutable std::vector<SourceId> removed;
+};
+
+class PeersTest : public testing::Test {
+ protected:
+  PeersTest() {
+    EXPECT_TRUE(router_.Register(artnet_).ok());
+    router_.SetNextHop(next_);
+    router_.SetPeers(peers_);
+  }
+
+  FakeAdapter artnet_{wsc::Protocol::kArtNet, {wsc::Iface::kUdp}};
+  FakeAdapter next_{wsc::Protocol::kRaw, {}};
+  FakeAdapter peer_{wsc::Protocol::kRaw, {}};
+  FakeAdapter other_peer_{wsc::Protocol::kRaw, {}};
+  FakePeers peers_;
+  Router router_;
+};
+
+TEST_F(PeersTest, PassesOnToTheChosenPeerBeforeTheNextHop) {
+  artnet_.placement = Placement::kOff;
+  peers_.chosen = {&peer_};
+  ASSERT_TRUE(
+      router_.Route(Forward(wsc::Protocol::kArtNet, wsc::Iface::kUdp)).ok());
+  EXPECT_EQ(peer_.submitted.size(), 1u);
+  EXPECT_TRUE(next_.submitted.empty());
+  EXPECT_TRUE(artnet_.submitted.empty());
+}
+
+TEST_F(PeersTest, OutputsHereWhatNoPeerIsChosenFor) {
+  peers_.chosen = {&peer_};
+  peers_.unless_here = true;
+  ASSERT_TRUE(
+      router_.Route(Forward(wsc::Protocol::kArtNet, wsc::Iface::kUdp)).ok());
+  EXPECT_EQ(artnet_.submitted.size(), 1u);
+  EXPECT_TRUE(peer_.submitted.empty());
+  EXPECT_TRUE(next_.submitted.empty());
+}
+
+TEST_F(PeersTest, OutputsHereAndOnThePeersWithOneReply) {
+  peers_.chosen = {&peer_, &other_peer_};
+  const auto sink = std::make_shared<FakeReplySink>();
+  Message message = Forward(wsc::Protocol::kArtNet, wsc::Iface::kUdp);
+  message.reply = sink;
+  ASSERT_TRUE(router_.Route(std::move(message)).ok());
+  EXPECT_EQ(artnet_.submitted.size(), 1u);
+  EXPECT_EQ(peer_.submitted.size(), 1u);
+  EXPECT_EQ(other_peer_.submitted.size(), 1u);
+  ASSERT_EQ(sink->results.size(), 1u);
+  EXPECT_TRUE(sink->results[0].status.ok());
+}
+
+TEST_F(PeersTest, RepliesWithTheFirstErrorOfThePeers) {
+  peers_.chosen = {&peer_, &other_peer_};
+  peer_.result = wsc::Error(wsc::ErrorCode::kNoRoute, "gone");
+  other_peer_.result = wsc::Error(wsc::ErrorCode::kConfigError, "off");
+  const auto sink = std::make_shared<FakeReplySink>();
+  Message message = Forward(wsc::Protocol::kArtNet, wsc::Iface::kUdp);
+  message.reply = sink;
+  ASSERT_TRUE(router_.Route(std::move(message)).ok());
+  ASSERT_EQ(sink->results.size(), 1u);
+  EXPECT_EQ(wsc::GetErrorCode(sink->results[0].status),
+            wsc::ErrorCode::kNoRoute);
+}
+
+TEST_F(PeersTest, PassesNothingOnThatComesFromAPeer) {
+  artnet_.placement = Placement::kOff;
+  peers_.chosen = {&peer_};
+  Message message = Forward(wsc::Protocol::kArtNet, wsc::Iface::kUdp);
+  message.from_peer = true;
+  EXPECT_EQ(RouteError(router_, std::move(message)),
+            wsc::ErrorCode::kConfigError);
+  EXPECT_FALSE(peers_.asked);
+  EXPECT_TRUE(peer_.submitted.empty());
+  EXPECT_TRUE(next_.submitted.empty());
+}
+
+TEST_F(PeersTest, TellsThePeersThatASourceIsGone) {
+  router_.RemoveSource(SourceId{7});
+  EXPECT_THAT(peers_.removed, testing::ElementsAre(SourceId{7}));
 }
 
 }  // namespace
