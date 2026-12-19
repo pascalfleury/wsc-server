@@ -13,6 +13,12 @@ function:*providers/implementations/*
 # scopes + count (BEGIN_FOR_EACH_CLIENT_SCOPE): NULL + 0 while there are
 # none. Harmless; to be reported to ETCLabs/RDMnet.
 pointer-overflow:*/rdmnet/core/client.c
+# ETC's RDMnet looks up the parameters a SUPPORTED_PARAMETERS answer lists
+# with bsearch() and a lone uint16_t as the key, which its compare function
+# reads as a SupportedParameter: only ->pid, the first member, within the
+# key's two bytes. Harmless; to be reported to ETCLabs/RDMnet
+# (fuzz/rdmnet_seeds/supported_parameters_get.bin).
+object-size:*/rdmnet/core/client.c
 # ETC's RDMnet calls its per-connection handlers through
 # void (*)(void*, const void*). Harmless on our platforms.
 function:*/rdmnet/core/util.c
