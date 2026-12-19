@@ -81,7 +81,7 @@ class StreamsAdapter final : public OutputAdapter {
           streams_.Apply(message.source, message.packet);
       (status.ok() ? applied_ : rejected_).Add();
       Report(message, status);
-      if (status.ok()) Tick();
+      Tick();  // a rejected packet may be applied too (DMX512, unplugged)
     });
   }
 

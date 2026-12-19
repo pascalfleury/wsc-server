@@ -521,8 +521,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   usb_dmx.Start();
   UniverseStreamConfig dmx512_config;
   dmx512_config.ranges = settings_.dmx512_ranges;
-  Dmx512Adapter dmx512(io.get_executor(), clock, usb_dmx,
-                       std::move(dmx512_config), metrics_);
+  Dmx512Adapter dmx512(io.get_executor(), clock, std::move(dmx512_config),
+                       usb_dmx, metrics_);
   RETURN_IF_ERROR(router.Register(dmx512));
   OscAdapter osc(io.get_executor(), clock, {.map = settings_.osc_map}, **udp,
                  metrics_, {.enabled = true, .networks = networks_seen});

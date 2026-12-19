@@ -92,7 +92,7 @@ class Dmx512AdapterTest : public testing::Test {
                                .loss_action = LossAction::kRelease,
                                .ranges = {}};
   Metrics metrics_;
-  Dmx512Adapter adapter_{io_.get_executor(), clock_, directory_, config_,
+  Dmx512Adapter adapter_{io_.get_executor(), clock_, config_, directory_,
                          metrics_};
 };
 

@@ -1,4 +1,4 @@
-#include "src/outputs/dmx512/dmx512_adapter.h"
+#include "src/outputs/dmx512/dmx512_streams.h"
 
 #include <cstdint>
 #include <memory>
@@ -68,68 +68,35 @@ absl::StatusOr<usb_dmx::PortSelector> PortsOf(const wsc::Packet& packet) {
   return selector;
 }
 
-Dmx512Adapter::Dmx512Adapter(const asio::any_io_executor& executor,
-                             const Clock& clock,
-                             usb_dmx::DmxPortDirectory& ports,
-                             UniverseStreamConfig config, Metrics& metrics)
-    : strand_(asio::make_strand(executor)),
-      timer_(strand_, [this] { Tick(); }),
-      clock_(clock),
-      ports_(ports),
-      config_(std::move(config)),
-      metrics_(metrics),
-      applied_(metrics.At({"outputs", "dmx512", "applied"})),
-      rejected_(metrics.At({"outputs", "dmx512", "rejected"})) {}
-
-Placement Dmx512Adapter::Place(const wsc::Packet& packet) const {
-  // A bad packet is here, to get its error.
+bool Dmx512Streams::Reaches(const usb_dmx::DmxPortDirectory& ports,
+                            const wsc::Packet& packet) {
   const absl::StatusOr<Target> target = TargetOf(packet);
-  return !target.ok() || !ports_.Find(target->ports).empty()
-             ? Placement::kHere
-             : Placement::kBetterElsewhere;
+  return !target.ok() || !ports.Find(target->ports).empty();
 }
 
-void Dmx512Adapter::Submit(Message message) {
-  asio::post(strand_, [this, message = std::move(message)] {
-    const absl::Status status = Apply(message);
-    (status.ok() ? applied_ : rejected_).Add();
-    Report(message, status);
-    Tick();
-  });
+std::vector<NamedStream> Dmx512Streams::Named() {
+  std::vector<NamedStream> named;
+  named.reserve(streams_.size());
+  for (auto& [id, stream] : streams_) {
+    named.push_back({.where = absl::StrCat("port ", id),
+                     .universe = stream.universe_id,
+                     .stream = &stream.universe});
+  }
+  return named;
 }
 
-void Dmx512Adapter::WithStreams(
-    absl::AnyInvocable<void(std::span<const NamedStream>)> use) {
-  asio::post(strand_, [this, use = std::move(use)]() mutable {
-    std::vector<NamedStream> named;
-    named.reserve(streams_.size());
-    for (auto& [id, stream] : streams_) {
-      named.push_back({.where = absl::StrCat("port ", id),
-                       .universe = stream.universe_id,
-                       .stream = &stream.universe});
+void Dmx512Streams::Remove(SourceId source) {
+  std::erase_if(streams_, [&](auto& entry) {
+    Stream& stream = entry.second;
+    if (stream.universe.Remove(source) != UniverseStream::Removal::kReleased) {
+      return false;
     }
-    use(named);
-    Tick();
+    stream.port->Release();
+    return true;
   });
 }
 
-void Dmx512Adapter::RemoveSource(SourceId source) {
-  asio::post(strand_, [this, source] {
-    std::erase_if(streams_, [&](auto& entry) {
-      Stream& stream = entry.second;
-      if (stream.universe.Remove(source) !=
-          UniverseStream::Removal::kReleased) {
-        return false;
-      }
-      stream.port->Release();
-      return true;
-    });
-    Tick();
-  });
-}
-
-absl::Status Dmx512Adapter::Apply(const Message& message) {
-  const wsc::Packet& packet = message.packet;
+absl::Status Dmx512Streams::Apply(SourceId source, const wsc::Packet& packet) {
   const absl::StatusOr<Target> target = TargetOf(packet);
   if (!target.ok()) return target.status();
   const auto& channels = std::get<wsc::StreamChannels>(packet.body);
@@ -159,7 +126,7 @@ absl::Status Dmx512Adapter::Apply(const Message& message) {
                .first;
     }
     if (absl::Status status =
-            it->second.universe.Apply(message.source, target->priority,
+            it->second.universe.Apply(source, target->priority,
                                       channels.start_channel, channels.values);
         !status.ok()) {
       if (inserted) streams_.erase(it);
@@ -174,8 +141,7 @@ absl::Status Dmx512Adapter::Apply(const Message& message) {
   return absl::OkStatus();
 }
 
-void Dmx512Adapter::Tick() {
-  const absl::Time now = clock_.Now();
+absl::Time Dmx512Streams::Tick(absl::Time now) {
   absl::Time next = absl::InfiniteFuture();
   for (auto& [id, stream] : streams_) {
     if (const UniverseFrame* frame = stream.universe.Poll(now)) {
@@ -184,7 +150,7 @@ void Dmx512Adapter::Tick() {
     }
     next = std::min(next, stream.universe.NextDeadline());
   }
-  timer_.ArmFor(next, now);
+  return next;
 }
 
 }  // namespace wsc_server

@@ -25,7 +25,8 @@ wsc_output(artnet artnet/artnet_adapter.h artnet/artnet_streams.cc
   LINKS wsc_artnet)
 wsc_output(sacn sacn/sacn_adapter.h sacn/sacn_streams.cc sacn/sacn_streams.h
   LINKS wsc_core wsc_e131)
-wsc_output(dmx512 dmx512/dmx512_adapter.cc dmx512/dmx512_adapter.h
+wsc_output(dmx512 dmx512/dmx512_adapter.h dmx512/dmx512_streams.cc
+  dmx512/dmx512_streams.h
   LINKS wsc_usb_dmx_api)
 wsc_output(midi midi/midi_adapter.h midi/midi_map.cc midi/midi_map.h
   midi/midi_streams.cc midi/midi_streams.h
