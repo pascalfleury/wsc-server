@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Peers: a peer that does not answer no longer delays finding the others, or noticing that one has gone.
 - USB DMX: replugging a device while it is still being probed no longer stalls the server's network work.
 - The plan does hardening (load test, API authentication, packaging) before more protocols.
 - The Windows installer builds again: the state folder joins the installer's main feature.

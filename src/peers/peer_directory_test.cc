@@ -135,5 +135,24 @@ TEST_F(PeerDirectoryTest, ForgetsAPeerThatStopsAnswering) {
   EXPECT_THAT(directory_->Choose(ArtNet(), false), IsEmpty());
 }
 
+TEST_F(PeerDirectoryTest, ASilentPeerDoesNotDelayTheOthers) {
+  // Listening, so a connect succeeds, but never answering: each costs its
+  // read timeout.
+  std::vector<asio::ip::tcp::acceptor> silent;
+  std::vector<std::string> listed;
+  for (int i = 0; i < 4; ++i) {
+    silent.emplace_back(io_, asio::ip::tcp::endpoint(
+                                 asio::ip::make_address("127.0.0.1"), 0));
+    listed.push_back("127.0.0.1:" +
+                     std::to_string(silent.back().local_endpoint().port()));
+  }
+  PlacementServer peer(R"({"id": "b", "port": 8080, "outputs": ["artnet"]})");
+  listed.push_back(peer.address());
+  const absl::Time start = absl::Now();
+  Start(std::move(listed));
+  ASSERT_TRUE(WaitKnown(1));
+  EXPECT_LT(absl::Now() - start, absl::Seconds(2));
+}
+
 }  // namespace
 }  // namespace wsc_server

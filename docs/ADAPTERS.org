@@ -73,7 +73,7 @@ Next hop and peer links (=src/outputs/wsc/=, D-46):
 - =/outputs/artnet/enabled= off makes a server pass Art-Net on, for a computer that is not on the Art-Net network.
 
 Peers (=src/peers/=, D-46):
-- =PeerDirectory= finds the other servers by mDNS (=/outputs/wsc/find_peers=) and in =/outputs/wsc/peers=, reads each one's =/info/placement= every second on a thread of its own (a =Reach=: outputs on, networks, dongles), and leaves out those that do not answer.
+- =PeerDirectory= finds the other servers by mDNS (=/outputs/wsc/find_peers=) and in =/outputs/wsc/peers=, reads each one's =/info/placement= every second on a thread of its own (a =Reach=: outputs on, networks, dongles), all peers at once so that one that does not answer delays no other, and leaves out those that do not answer.
 - It passes packets on over one =WscLink= per peer, with =&peer=1= in the URL: the peer outputs them and passes nothing on. A link stays until the generation ends, since it must outlive the =io_context='s run.
 - =Choose()= (=reach.h=) is a pure function of the packet and the peers' =Reach=: the lowest server ID among the peers that serve a network target, every peer with a dongle on a USB DMX universe.
 

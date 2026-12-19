@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <memory>
+#include <future>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -162,18 +163,26 @@ void PeerDirectory::Poll(const std::stop_token& stop) {
   std::mutex sleep_mutex;
   std::condition_variable_any sleep;
   while (!stop.stop_requested()) {
+    // All at once, so a peer that does not answer costs its timeout once,
+    // not once for each peer after it. shortcut: a thread per address and
+    // poll, fine to dozens of peers; past that, a fixed pool of fetchers.
+    std::vector<std::pair<HostPort, std::future<std::optional<Reach>>>> asked;
+    for (const std::string& address : Addresses()) {
+      std::optional<HostPort> api = SplitAddress(address);
+      if (!api) continue;
+      auto answer = std::async(std::launch::async, Fetch, *api);
+      asked.emplace_back(*std::move(api), std::move(answer));
+    }
     std::vector<std::pair<Reach, std::string>> found;  // with its WebSocket
     absl::flat_hash_set<std::string> ids;
-    for (const std::string& address : Addresses()) {
-      const std::optional<HostPort> api = SplitAddress(address);
-      if (!api) continue;
-      std::optional<Reach> reach = Fetch(*api);
+    for (auto& [api, answer] : asked) {
+      std::optional<Reach> reach = answer.get();
       if (!reach || reach->id == options_.self ||
           !ids.insert(reach->id).second) {
         continue;
       }
       std::string url =
-          absl::StrCat("ws://", HostOfUrl(api->host), ":", reach->port);
+          absl::StrCat("ws://", HostOfUrl(api.host), ":", reach->port);
       found.emplace_back(*std::move(reach), std::move(url));
     }
     absl::c_sort(found, [](const auto& a, const auto& b) {
