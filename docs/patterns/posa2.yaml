@@ -272,7 +272,7 @@ patterns:
     related: [Active Object, Reactor, Proactor, Leader/Followers]
     here:
       - src/usb_dmx/usb_dmx_service.h — scans and opens on the strand; probes on short-lived threads that post their result back; a replaced probe is kept (replaced_probes_) until its result comes, never joined on the strand.
-      - src/peers/peer_directory.h — a polling thread reads all peers at once (one blocking HTTP fetch each) and publishes a table under a lock; its mDNS browse runs on a strand.
+      - src/peers/peer_directory.h — a polling thread reads all peers at once (one blocking HTTP fetch each) and publishes a table under a lock; its MdnsBrowser has a thread of its own.
       - src/discovery/mdns_announcer.h, src/discovery/mdns_browser.h — DNS-SD on threads of their own.
 
   - name: Leader/Followers

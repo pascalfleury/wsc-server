@@ -1,10 +1,16 @@
 #include "src/peers/peer_directory.h"
 
+#include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
+#include "absl/base/thread_annotations.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
@@ -15,10 +21,64 @@
 #include "libwsc/types.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
+#include "src/discovery/mdns_browser.h"
 #include "src/metrics/metrics.h"
 #include "src/peers/reach.h"
 
 namespace wsc_server {
+namespace {
+
+// Stands in for the OS's DNS-SD service; reset by each test that browses.
+struct FakeDnsSd {
+  absl::Mutex mutex;
+  int refusals ABSL_GUARDED_BY(mutex) = 0;       // of the next browses
+  uint16_t api_port ABSL_GUARDED_BY(mutex) = 0;  // of the server announced
+  MdnsBrowse* browse ABSL_GUARDED_BY(mutex) = nullptr;  // the one that runs
+};
+
+FakeDnsSd& DnsSd() {
+  static FakeDnsSd fake;
+  return fake;
+}
+
+}  // namespace
+
+// Linked instead of the library's: these are its OS seam (mdns_browser.h).
+struct MdnsBrowse {
+  asio::any_io_executor executor;
+  MdnsBrowseEvents events;
+};
+
+void MdnsBrowseDeleter::operator()(MdnsBrowse* browse) const {
+  {
+    const absl::MutexLock lock(DnsSd().mutex);
+    if (DnsSd().browse == browse) DnsSd().browse = nullptr;
+  }
+  delete browse;
+}
+
+absl::StatusOr<MdnsBrowsePtr> BrowseMdns(const asio::any_io_executor& executor,
+                                         std::span<const std::string> types,
+                                         MdnsBrowseEvents events,
+                                         size_t /*max_resolves*/) {
+  const absl::MutexLock lock(DnsSd().mutex);
+  if (DnsSd().refusals > 0) {
+    --DnsSd().refusals;
+    return absl::UnavailableError("no DNS-SD");
+  }
+  MdnsBrowsePtr browse(new MdnsBrowse{executor, std::move(events)});
+  DnsSd().browse = browse.get();
+  asio::post(executor,
+             [browse = browse.get(), type = types[0], port = DnsSd().api_port] {
+               browse->events.added(
+                   1, {.key = {.type = type, .name = "b"},
+                       .host = "127.0.0.1",
+                       .port = 8080,
+                       .txt = {{"id", "b"}, {"api", std::to_string(port)}}});
+             });
+  return browse;
+}
+
 namespace {
 
 using ::testing::ElementsAre;
@@ -50,6 +110,7 @@ class PlacementServer {
     if (thread_.joinable()) thread_.join();
   }
   [[nodiscard]] bool listening() const { return port_ > 0; }
+  [[nodiscard]] uint16_t port() const { return static_cast<uint16_t>(port_); }
   [[nodiscard]] std::string address() const {
     const bool v6 = host_.find(':') != std::string::npos;
     return (v6 ? "[" + host_ + "]" : host_) + ":" + std::to_string(port_);
@@ -92,9 +153,23 @@ class PeerDirectoryTest : public testing::Test {
     directory_->Start();
   }
 
+  // Finds its peers through FakeDnsSd, which refuses the first `refusals`
+  // browses and then announces the server at `api_port`.
+  void StartFinding(uint16_t api_port, int refusals) {
+    {
+      const absl::MutexLock lock(DnsSd().mutex);
+      DnsSd().refusals = refusals;
+      DnsSd().api_port = api_port;
+    }
+    directory_ = std::make_unique<PeerDirectory>(
+        io_.get_executor(), clock_,
+        PeerDirectory::Options{.self = "a", .listed = {}}, metrics_);
+    directory_->Start();
+  }
+
   // Waits until the directory knows `n` peers.
-  bool WaitKnown(size_t n) {
-    for (const absl::Time end = absl::Now() + kWait; absl::Now() < end;) {
+  bool WaitKnown(size_t n, absl::Duration wait = kWait) {
+    for (const absl::Time end = absl::Now() + wait; absl::Now() < end;) {
       if (directory_->Known().size() == n) return true;
       absl::SleepFor(absl::Milliseconds(20));
     }
@@ -152,6 +227,30 @@ TEST_F(PeerDirectoryTest, ASilentPeerDoesNotDelayTheOthers) {
   Start(std::move(listed));
   ASSERT_TRUE(WaitKnown(1));
   EXPECT_LT(absl::Now() - start, absl::Seconds(2));
+}
+
+TEST_F(PeerDirectoryTest, SearchesAgainWhenDnsSdWasNotReadyAtTheStart) {
+  PlacementServer peer(R"({"id": "b", "port": 8080, "outputs": ["artnet"]})");
+  StartFinding(peer.port(), /*refusals=*/1);
+  // The browser tries again after 10 s.
+  ASSERT_TRUE(WaitKnown(1, absl::Seconds(20)));
+  EXPECT_THAT(directory_->Known(), ElementsAre(Field(&Reach::id, "b")));
+}
+
+TEST_F(PeerDirectoryTest, KeepsThePeersFoundWhileDnsSdIsDown) {
+  PlacementServer peer(R"({"id": "b", "port": 8080, "outputs": ["artnet"]})");
+  StartFinding(peer.port(), /*refusals=*/0);
+  ASSERT_TRUE(WaitKnown(1));
+  {
+    const absl::MutexLock lock(DnsSd().mutex);
+    ASSERT_NE(DnsSd().browse, nullptr);
+    DnsSd().refusals = 1000;
+    asio::post(DnsSd().browse->executor, [browse = DnsSd().browse] {
+      browse->events.failed(absl::UnavailableError("DNS-SD stopped"));
+    });
+  }
+  // Over some polls: the peer still answers, so it stays.
+  EXPECT_FALSE(WaitKnown(0, 3 * PeerDirectory::kPoll));
 }
 
 }  // namespace

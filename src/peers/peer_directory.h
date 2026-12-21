@@ -72,16 +72,17 @@ class PeerDirectory final : public Peers {
   const Clock& clock_;
   const Options options_;
   Metrics& metrics_;
-  MdnsBrowsePtr browse_;
   mutable absl::Mutex mutex_;
-  MdnsServiceTable found_ ABSL_GUARDED_BY(mutex_);
+  std::vector<MdnsService> found_ ABSL_GUARDED_BY(mutex_);
   std::shared_ptr<const Table> known_ ABSL_GUARDED_BY(mutex_) =
       std::make_shared<const Table>();
   // By URL; kept until the end, since a link must outlive the io_context's
   // run.
   absl::flat_hash_map<std::string, std::unique_ptr<WscLink>> links_
       ABSL_GUARDED_BY(mutex_);
-  std::jthread poller_;  // the last member: stops first
+  // The last members: their threads use the rest.
+  std::unique_ptr<MdnsBrowser> browser_;
+  std::jthread poller_;
 };
 
 }  // namespace wsc_server

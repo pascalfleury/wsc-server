@@ -2,7 +2,6 @@
 
 #include <chrono>
 #include <condition_variable>
-#include <cstdint>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -61,8 +60,7 @@ PeerDirectory::PeerDirectory(asio::any_io_executor executor, const Clock& clock,
     : executor_(std::move(executor)),
       clock_(clock),
       options_(std::move(options)),
-      metrics_(metrics),
-      found_(options_.max_found) {}
+      metrics_(metrics) {}
 
 PeerDirectory::~PeerDirectory() {
   poller_.request_stop();
@@ -71,30 +69,15 @@ PeerDirectory::~PeerDirectory() {
 
 void PeerDirectory::Start() {
   if (options_.find) {
-    const std::vector<std::string> types = {std::string(kWscServiceType)};
-    // A strand: the io_context runs several threads, and a browse's
-    // handlers must not run at the same time.
-    absl::StatusOr<MdnsBrowsePtr> browse = BrowseMdns(
-        asio::make_strand(executor_), types,
-        {.added =
-             [this](uint32_t interface_index, MdnsService service) {
-               const absl::MutexLock lock(mutex_);
-               found_.Add(interface_index, std::move(service));
-             },
-         .removed =
-             [this](uint32_t interface_index, const MdnsServiceKey& key) {
-               const absl::MutexLock lock(mutex_);
-               found_.Remove(interface_index, key);
-             },
-         .failed =
-             [](const absl::Status& status) {
-               LOG(WARNING) << "finding peers stopped: " << status;
-             }});
-    if (browse.ok()) {
-      browse_ = *std::move(browse);
-    } else {
-      LOG(WARNING) << "no peers by mDNS: " << browse.status();
-    }
+    browser_ = std::make_unique<MdnsBrowser>(
+        std::vector<std::string>{std::string(kWscServiceType)},
+        options_.max_found, [this](const std::vector<MdnsService>& services) {
+          // Empty also when DNS-SD stops: the last ones stay, and the poll
+          // tells which still answer.
+          if (services.empty()) return;
+          const absl::MutexLock lock(mutex_);
+          found_ = services;
+        });
   }
   poller_ = std::jthread([this](const std::stop_token& stop) { Poll(stop); });
 }
@@ -102,7 +85,7 @@ void PeerDirectory::Start() {
 std::vector<std::string> PeerDirectory::Addresses() const {
   std::vector<std::string> addresses = options_.listed;
   const absl::MutexLock lock(mutex_);
-  for (const MdnsService& service : found_.Services()) {
+  for (const MdnsService& service : found_) {
     std::string_view id;
     std::string_view api;
     for (const auto& [key, value] : service.txt) {
