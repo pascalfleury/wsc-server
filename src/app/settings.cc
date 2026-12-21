@@ -488,17 +488,19 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
        .check = CheckOutput("/outputs/artnet", kPortAddresses),
        .apply = nullptr},
       {.path = "/outputs/wsc",
-       .schema = WithErrorCodes(Object(
-           {{"next",
-             Restart({{"type", "string"},
-                      {"pattern", "^(ws://[^/?#]+)?$"},
-                      {"maxLength", 270},
-                      {"description",
-                       "The next hop, ws://<host>:<port>: the server that "
-                       "gets what this one cannot output (DECISIONS.org "
-                       "D-46); empty: none."}})},
-            {"peers",
-             Restart({{"type", "array"},
+       .schema = WithErrorCodes(
+           Object(
+               {{"next",
+                 Restart({{"type", "string"},
+                          {"pattern", "^(ws://[^/?#]+)?$"},
+                          {"maxLength", 270},
+                          {"description",
+                           "The next hop, ws://<host>:<port>: the server that "
+                           "gets what this one cannot output (DECISIONS.org "
+                           "D-46); empty: none."}})},
+                {"peers",
+                 Restart(
+                     {{"type", "array"},
                       {"items",
                        {{"type", "string"},
                         {"pattern",
@@ -509,12 +511,12 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                        "The JSON APIs, <host>:<port> or [<IPv6>]:<port>, of "
                        "other servers that "
                        "are peers besides those that mDNS finds (D-46)."}})},
-            {"find_peers",
-             Restart({{"type", "boolean"},
-                      {"description",
-                       "Find the other servers on the network by mDNS, as "
-                       "peers (D-46)."}})}}),
-                                {{"bad_address", {"value"}}}),
+                {"find_peers",
+                 Restart({{"type", "boolean"},
+                          {"description",
+                           "Find the other servers on the network by mDNS, as "
+                           "peers (D-46)."}})}}),
+           {{"bad_address", {"value"}}}),
        .defaults = {{"next", ""},
                     {"peers", Json::array()},
                     {"find_peers", true}},
@@ -590,16 +592,19 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
            },
        .apply = nullptr},
       {.path = "/outputs/rdm",
-       .schema = WithErrorCodes(Object(
-           {{"enabled",
-             Restart(
-                 {{"type", "boolean"},
-                  {"description",
-                   "Find RDM devices through Art-Net gateways, USB DMX devices "
-                   "and the RDMnet Broker, and let consoles read and set "
-                   "their parameters."}})},
-            {"exclude",
-             Restart({{"type", "array"},
+       .schema = WithErrorCodes(
+           Object(
+               {{"enabled",
+                 Restart(
+                     {{"type", "boolean"},
+                      {"description",
+                       "Find RDM devices through Art-Net gateways, USB DMX "
+                       "devices "
+                       "and the RDMnet Broker, and let consoles read and set "
+                       "their parameters."}})},
+                {"exclude",
+                 Restart(
+                     {{"type", "array"},
                       {"maxItems", kPortAddresses.last + 1},
                       {"items",
                        {{"type", "integer"},
@@ -608,19 +613,19 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                       {"description",
                        "Art-Net Port-Addresses (0-32767) without RDM, for "
                        "lines whose devices misbehave when they get it."}})},
-            {"rdmnet_scope",
-             Restart({{"type", "string"},
-                      {"minLength", 1},
-                      {"maxLength", 62},
-                      {"description",
-                       "The scope whose RDMnet Broker the server uses."}})},
-            {"rdmnet_broker",
-             Restart({{"type", "string"},
-                      {"maxLength", 270},
-                      {"description",
-                       "The RDMnet Broker as <host>:<port>; empty: the one "
-                       "that the network announces for the scope."}})}}),
-                                {{"bad_address", {"value"}}}),
+                {"rdmnet_scope",
+                 Restart({{"type", "string"},
+                          {"minLength", 1},
+                          {"maxLength", 62},
+                          {"description",
+                           "The scope whose RDMnet Broker the server uses."}})},
+                {"rdmnet_broker",
+                 Restart({{"type", "string"},
+                          {"maxLength", 270},
+                          {"description",
+                           "The RDMnet Broker as <host>:<port>; empty: the one "
+                           "that the network announces for the scope."}})}}),
+           {{"bad_address", {"value"}}}),
        .defaults = {{"enabled", false},
                     {"exclude", Json::array()},
                     {"rdmnet_scope", "default"},
@@ -764,8 +769,7 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
                  .osc_path_bytes = cfg["limits"]["osc_path_bytes"].get<int>(),
                  .streams = cfg["limits"]["streams"].get<int>(),
                  .rdm_devices = cfg["limits"]["rdm_devices"].get<int>(),
-                 .stream_counters =
-                     cfg["limits"]["stream_counters"].get<int>(),
+                 .stream_counters = cfg["limits"]["stream_counters"].get<int>(),
                  .artnet_nodes = cfg["limits"]["artnet_nodes"].get<int>(),
                  .mdns_services = cfg["limits"]["mdns_services"].get<int>()},
   };

@@ -31,10 +31,8 @@ bool IsName(std::string_view host) {
   const std::vector<std::string_view> labels = absl::StrSplit(host, '.');
   for (const std::string_view label : labels) {
     if (label.empty() || label.size() > 63 || label.front() == '-' ||
-        label.back() == '-' ||
-        !absl::c_all_of(label, [](char c) {
-          return absl::ascii_isalnum(static_cast<unsigned char>(c)) ||
-                 c == '-';
+        label.back() == '-' || !absl::c_all_of(label, [](char c) {
+          return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '-';
         })) {
       return false;
     }

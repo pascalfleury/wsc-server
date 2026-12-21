@@ -11,8 +11,8 @@
 #include <utility>
 #include <vector>
 
-#include "absl/strings/str_cat.h"
 #include "absl/status/status.h"
+#include "absl/strings/str_cat.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
@@ -233,7 +233,9 @@ TEST_F(AppTest, ListsInTheSettingsAreCapped) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
   config::Json peers = config::Json::array();
-  for (int i = 0; i < 64; ++i) peers.push_back(absl::StrCat("10.0.0.", i, ":4516"));
+  for (int i = 0; i < 64; ++i) {
+    peers.push_back(absl::StrCat("10.0.0.", i, ":4516"));
+  }
   config::ConfigStore& store = (*app)->store();
   EXPECT_TRUE(store.Patch("/outputs/wsc/peers", peers).ok());
   peers.push_back("10.0.1.1:4516");
@@ -245,13 +247,15 @@ TEST_F(AppTest, AddressesAreCheckedWhenSaved) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
   config::ConfigStore& store = (*app)->store();
-  const auto codes = [&store](std::string_view path, const config::Json& value) {
+  const auto codes = [&store](std::string_view path,
+                              const config::Json& value) {
     return Codes(store.Patch(path, value).status());
   };
   using testing::ElementsAre;
   using testing::IsEmpty;
-  EXPECT_THAT(codes("/outputs/wsc/peers", {"[fe80::1]:4516", "desk.local:4516"}),
-              IsEmpty());
+  EXPECT_THAT(
+      codes("/outputs/wsc/peers", {"[fe80::1]:4516", "desk.local:4516"}),
+      IsEmpty());
   EXPECT_THAT(codes("/outputs/wsc/peers", {"10.0.0.256:4516"}),
               ElementsAre("bad_address"));
   EXPECT_THAT(codes("/outputs/wsc/next", "ws://[fe80::1]:4515"), IsEmpty());

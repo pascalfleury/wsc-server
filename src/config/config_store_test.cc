@@ -261,16 +261,15 @@ TEST_F(ConfigStoreTest, RegisterRejectsOverlapsAndBadFlags) {
 }
 
 TEST_F(ConfigStoreTest, RegisterRejectsASchemaWithAnUnboundedValue) {
-  const absl::Status status =
-      OpenStore()->Register({.path = "/outputs/wsc",
-                             .schema = Json::parse(R"({
+  const absl::Status status = OpenStore()->Register({.path = "/outputs/wsc",
+                                                     .schema = Json::parse(R"({
                                "type": "object", "additionalProperties": false,
                                "properties": {"peers": {"type": "array",
                                  "items": {"type": "string", "maxLength": 9}}}
                              })"),
-                             .defaults = Json::object(),
-                             .check = nullptr,
-                             .apply = nullptr});
+                                                     .defaults = Json::object(),
+                                                     .check = nullptr,
+                                                     .apply = nullptr});
   EXPECT_EQ(status.code(), absl::StatusCode::kInvalidArgument);
   EXPECT_THAT(status.message(),
               HasSubstr("/outputs/wsc/peers: an array without maxItems"));
@@ -308,18 +307,17 @@ TEST_F(ConfigStoreTest, NodeChecksRunAfterTheSchema) {
 
 TEST_F(ConfigStoreTest, ARestartOnlyCollectionIsOneValue) {
   const auto store = OpenStore();
-  ASSERT_TRUE(
-      store
-          ->Register({.path = "/usb_dmx/devices",
-                      .schema = Json::parse(R"({
+  ASSERT_TRUE(store
+                  ->Register({.path = "/usb_dmx/devices",
+                              .schema = Json::parse(R"({
                         "type": "object", "x-restart": true,
                         "maxProperties": 4,
                         "additionalProperties": {"enum": [{"universes": [3]}]}
                       })"),
-                      .defaults = Json::object(),
-                      .check = nullptr,
-                      .apply = nullptr})
-          .ok());
+                              .defaults = Json::object(),
+                              .check = nullptr,
+                              .apply = nullptr})
+                  .ok());
   ASSERT_TRUE(
       store->Patch("/usb_dmx/devices", {{"EN1", {{"universes", {3}}}}}).ok());
   EXPECT_EQ(store->PendingRestart(),

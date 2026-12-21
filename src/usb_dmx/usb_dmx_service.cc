@@ -143,7 +143,7 @@ void UsbDmxService::Probe(const KeyedDevice& device) {
           const auto it = probes_.find(key);
           if (it == probes_.end() || it->second.generation != generation) {
             replaced_probes_.erase(generation);  // its thread is ending
-            return;  // replaced by a replug's probe
+            return;                              // replaced by a replug's probe
           }
           probes_.erase(it);
           Apply(monitor_.OnProbed(key, info));

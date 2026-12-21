@@ -184,7 +184,8 @@ TEST_F(ArtNetStreamsTest, LeavesOutNodesOverTheLimit) {
   }
   EXPECT_EQ(capped.Nodes(kStart).size(), 2u);
   // Once the others fall silent, a new one is kept.
-  const absl::Time later = kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1);
+  const absl::Time later =
+      kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1);
   capped.OnPollReply({.ip = {10, 0, 0, 3}, .port_addresses = {1}}, later);
   const std::vector<ArtNetStreams::SeenNode> nodes = capped.Nodes(later);
   ASSERT_EQ(nodes.size(), 1u);

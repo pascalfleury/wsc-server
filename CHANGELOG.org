@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Developer checks: the sources pass the clang-format check again.
 
 * 0.3.0 (2026-12-20)
 - Limits: =/limits/artnet_nodes= and =/limits/mdns_services= cap the Art-Net nodes and the mDNS services (peers, RDMnet Brokers) that the server keeps from the network.

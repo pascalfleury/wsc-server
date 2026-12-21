@@ -125,9 +125,8 @@ absl::Status Dmx512Streams::Apply(SourceId source, const wsc::Packet& packet) {
                                        config_, channels.universe, counters)})
                .first;
     }
-    if (absl::Status status =
-            it->second.universe.Apply(source, target->priority,
-                                      channels.start_channel, channels.values);
+    if (absl::Status status = it->second.universe.Apply(
+            source, target->priority, channels.start_channel, channels.values);
         !status.ok()) {
       if (inserted) streams_.erase(it);
       return status;

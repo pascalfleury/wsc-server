@@ -17,8 +17,9 @@ namespace wsc_server::config {
 // nodes use: type, enum, minimum, maximum, minLength, maxLength, pattern,
 // properties, required, additionalProperties (false, or the schema of a
 // collection's members), items, maxItems and maxProperties. description,
-// default and the x- keywords are for people and clients. Returns one ValueError
-// per broken rule, its code the keyword; `path` is the value's JSON Pointer.
+// default and the x- keywords are for people and clients. Returns one
+// ValueError per broken rule, its code the keyword; `path` is the value's JSON
+// Pointer.
 std::vector<ValueError> CheckSchema(const Json& schema, const Json& value,
                                     std::string_view path);
 

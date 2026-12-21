@@ -46,8 +46,7 @@ class Link final : public CommandSender {
   // (BrokerFinder, with `max_services`).
   static absl::StatusOr<std::unique_ptr<Link>> Create(
       const asio::any_io_executor& executor, Controller::Config config,
-      std::optional<BrokerHost> broker, size_t max_services,
-      LinkEvents events);
+      std::optional<BrokerHost> broker, size_t max_services, LinkEvents events);
 
   void Send(uint32_t id, Command command) override;
 

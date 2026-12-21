@@ -141,8 +141,8 @@ TEST_F(PeerDirectoryTest, ASilentPeerDoesNotDelayTheOthers) {
   std::vector<asio::ip::tcp::acceptor> silent;
   std::vector<std::string> listed;
   for (int i = 0; i < 4; ++i) {
-    silent.emplace_back(io_, asio::ip::tcp::endpoint(
-                                 asio::ip::make_address("127.0.0.1"), 0));
+    silent.emplace_back(
+        io_, asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0));
     listed.push_back("127.0.0.1:" +
                      std::to_string(silent.back().local_endpoint().port()));
   }

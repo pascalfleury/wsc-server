@@ -19,8 +19,7 @@ Link::Link(const asio::any_io_executor& executor, LinkEvents events)
 
 absl::StatusOr<std::unique_ptr<Link>> Link::Create(
     const asio::any_io_executor& executor, Controller::Config config,
-    std::optional<BrokerHost> broker, size_t max_services,
-    LinkEvents events) {
+    std::optional<BrokerHost> broker, size_t max_services, LinkEvents events) {
   std::unique_ptr<Link> link =
       absl::WrapUnique(new Link(executor, std::move(events)));
   Link* self = link.get();

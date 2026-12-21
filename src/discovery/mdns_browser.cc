@@ -23,9 +23,8 @@ constexpr std::chrono::seconds kRetryInterval{10};
 bool MdnsServiceTable::Add(uint32_t interface_index, MdnsService service) {
   if (!services_.contains(service.key) && services_.size() >= max_) {
     LOG_EVERY_N_SEC(WARNING, 60)
-        << "mDNS: " << max_ << " services held already; "
-        << service.key.name << " (" << service.key.type
-        << ") is left out (/limits/mdns_services)";
+        << "mDNS: " << max_ << " services held already; " << service.key.name
+        << " (" << service.key.type << ") is left out (/limits/mdns_services)";
     return false;
   }
   auto& interfaces = services_[service.key];

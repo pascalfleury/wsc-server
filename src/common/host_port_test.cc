@@ -27,10 +27,13 @@ TEST(HostPortTest, ParsesIpv4Ipv6AndNames) {
 
 TEST(HostPortTest, RefusesWhatNoSocketReaches) {
   for (const std::string_view text :
-       {"", "desk", ":8888", "desk:", "desk:0", "desk:65536", "desk:x",
-        "fe80::1:4516", "[fe80::1:4516", "[desk]:80", "[10.0.0.5]:80",
-        "10.0.0.256:80", "10.0.0:80", "-desk:80", "desk-:80", "de sk:80",
-        "desk..local:80", ".:80", "desk..:80", "a/b:80", "10.0.0.5:80:80"}) {
+       {"",          "desk",           ":8888",
+        "desk:",     "desk:0",         "desk:65536",
+        "desk:x",    "fe80::1:4516",   "[fe80::1:4516",
+        "[desk]:80", "[10.0.0.5]:80",  "10.0.0.256:80",
+        "10.0.0:80", "-desk:80",       "desk-:80",
+        "de sk:80",  "desk..local:80", ".:80",
+        "desk..:80", "a/b:80",         "10.0.0.5:80:80"}) {
     EXPECT_FALSE(ParseHostPort(text).ok()) << text;
   }
 }

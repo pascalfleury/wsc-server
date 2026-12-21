@@ -234,10 +234,10 @@ void FindFaults(const Json& schema, const std::string& path,
       if (const auto properties = schema.find("properties");
           properties != schema.end() && properties->is_object()) {
         for (const auto& [key, member] : properties->items()) {
-          FindFaults(member,
-                     absl::StrCat(path, FormatPointer(
-                                            std::vector<std::string>{key})),
-                     faults);
+          FindFaults(
+              member,
+              absl::StrCat(path, FormatPointer(std::vector<std::string>{key})),
+              faults);
         }
       }
       const auto additional = schema.find("additionalProperties");
