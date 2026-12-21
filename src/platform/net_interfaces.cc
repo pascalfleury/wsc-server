@@ -5,7 +5,6 @@
 #include <cstring>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -13,6 +12,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "libwsc_server/asio.h"
+#include "src/platform/ip_address.h"
 
 #if defined(_WIN32)
 // clang-format off: winsock2.h must come before the other Windows headers.
@@ -58,13 +58,10 @@ bool Holds(const sockaddr* address, const asio::ip::address& wanted) {
 }
 
 absl::StatusOr<asio::ip::address> ParseAddress(std::string_view text) {
-  std::error_code error;
-  asio::ip::address address = asio::ip::make_address(std::string(text), error);
-  if (error) {
-    return absl::InvalidArgumentError(
-        absl::StrCat("\"", text, "\" is no IP address"));
-  }
-  return address;
+  if (const auto v4 = ParseIpv4(text)) return asio::ip::address_v4(*v4);
+  if (const auto v6 = ParseIpv6(text)) return asio::ip::address_v6(*v6);
+  return absl::InvalidArgumentError(
+      absl::StrCat("\"", text, "\" is no IP address"));
 }
 
 absl::Status NoInterfaceHas(std::string_view address) {

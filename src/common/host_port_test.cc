@@ -23,6 +23,8 @@ TEST(HostPortTest, ParsesIpv4Ipv6AndNames) {
             (HostPort{.host = "desk.local.", .port = 4516}));
   EXPECT_EQ(*ParseHostPort("rack-2:80"),
             (HostPort{.host = "rack-2", .port = 80}));
+  EXPECT_EQ(*ParseHostPort("[fe80::1%eth0]:80"),
+            (HostPort{.host = "fe80::1%eth0", .port = 80}));
 }
 
 TEST(HostPortTest, RefusesWhatNoSocketReaches) {

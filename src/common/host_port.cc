@@ -5,7 +5,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -17,7 +16,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "libwsc_server/asio.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 namespace {
@@ -67,11 +66,7 @@ absl::StatusOr<HostPort> ParseHostPort(std::string_view text) {
                   .port = static_cast<uint16_t>(port)};
 }
 
-bool IsIpv6(std::string_view host) {
-  std::error_code error;
-  (void)asio::ip::make_address_v6(std::string(host), error);
-  return !error;
-}
+bool IsIpv6(std::string_view host) { return ParseIpv6(host).has_value(); }
 
 std::string UrlHost(std::string_view host) {
   if (IsIpv6(host)) return absl::StrCat("[", host, "]");
@@ -83,11 +78,7 @@ std::string Dotted(const std::array<uint8_t, 4>& address) {
 }
 
 std::optional<std::array<uint8_t, 4>> ParseDotted(std::string_view text) {
-  std::error_code error;
-  const asio::ip::address_v4 address =
-      asio::ip::make_address_v4(std::string(text), error);
-  if (error) return std::nullopt;
-  return address.to_bytes();
+  return ParseIpv4(text);
 }
 
 }  // namespace wsc_server

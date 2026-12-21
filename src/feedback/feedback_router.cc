@@ -13,6 +13,7 @@
 #include "absl/time/time.h"
 #include "libwsc_server/asio.h"
 #include "src/common/config_error.h"
+#include "src/platform/ip_address.h"
 #include "src/shaping/source_id.h"
 
 namespace wsc_server {
@@ -47,13 +48,17 @@ std::optional<std::string> HostAddress(std::string_view text) {
   } else if (std::ranges::count(text, ':') == 1) {
     text = text.substr(0, text.find(':'));
   }
-  asio::error_code ec;
-  asio::ip::address address = asio::ip::make_address(std::string(text), ec);
-  if (ec) return std::nullopt;
-  if (address.is_v6() && address.to_v6().is_v4_mapped()) {
-    address = asio::ip::make_address_v4(asio::ip::v4_mapped, address.to_v6());
+  if (const auto v4 = ParseIpv4(text)) {
+    return asio::ip::address_v4(*v4).to_string();
   }
-  return address.to_string();
+  const auto v6 = ParseIpv6(text);
+  if (!v6) return std::nullopt;
+  const asio::ip::address_v6 address(*v6);
+  if (address.is_v4_mapped()) {
+    return asio::ip::make_address_v4(asio::ip::v4_mapped, address).to_string();
+  }
+  const size_t zone = std::min(text.find('%'), text.size());
+  return address.to_string().append(text.substr(zone));
 }
 
 FeedbackRouter::FeedbackRouter(const asio::any_io_executor& executor,

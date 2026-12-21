@@ -213,6 +213,7 @@ TEST(HostAddressTest, WritesEachAddressInOneWay) {
   EXPECT_EQ(HostAddress("[::ffff:10.0.0.1]:5000"), "10.0.0.1");
   EXPECT_EQ(HostAddress("[fe80:0::1]:5000"), "fe80::1");
   EXPECT_EQ(HostAddress("fe80::1"), "fe80::1");
+  EXPECT_EQ(HostAddress("[fe80:0::1%eth0]:5000"), "fe80::1%eth0");
   EXPECT_EQ(HostAddress("console.local"), std::nullopt);
   EXPECT_EQ(HostAddress("[::1"), std::nullopt);
   EXPECT_EQ(HostAddress(""), std::nullopt);

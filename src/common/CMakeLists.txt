@@ -6,7 +6,7 @@ wsc_target_defaults(wsc_common)
 target_compile_definitions(wsc_common PUBLIC JSON_NOEXCEPTION)
 target_link_libraries(wsc_common PUBLIC wsc_codec nlohmann_json::nlohmann_json
   absl::inlined_vector absl::status absl::statusor
-  PRIVATE wsc_asio absl::algorithm_container absl::cord absl::strings)
+  PRIVATE wsc_platform absl::algorithm_container absl::cord absl::strings)
 
 wsc_add_test(address_pattern_test wsc_common)
 wsc_add_test(config_error_test wsc_common)
