@@ -15,7 +15,9 @@ else()
   target_include_directories(wsc_discovery SYSTEM PUBLIC ${WSC_DNS_SD_INCLUDE})
   if(NOT APPLE)
     find_library(WSC_DNS_SD_LIBRARY dns_sd REQUIRED)
-    target_link_libraries(wsc_discovery PUBLIC ${WSC_DNS_SD_LIBRARY})
+    find_library(WSC_AVAHI_COMMON_LIBRARY avahi-common REQUIRED)
+    target_link_libraries(wsc_discovery PUBLIC ${WSC_DNS_SD_LIBRARY}
+      ${WSC_AVAHI_COMMON_LIBRARY})
   endif()
 endif()
 wsc_target_defaults(wsc_discovery)
@@ -26,3 +28,6 @@ target_link_libraries(wsc_discovery PUBLIC wsc_asio absl::any_invocable
 
 wsc_add_test(mdns_announcer_test wsc_discovery absl::synchronization)
 wsc_add_test(mdns_browser_test wsc_discovery absl::synchronization absl::time)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  wsc_add_test(avahi_memory_test wsc_discovery)
+endif()

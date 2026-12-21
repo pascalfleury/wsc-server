@@ -2,7 +2,11 @@
 
 #include <dns_sd.h>
 #include <poll.h>
+#ifdef __linux__
+#include <avahi-common/malloc.h>
+#endif
 
+#include <cstddef>
 #include <cstdlib>
 #include <memory>
 #include <system_error>
@@ -18,6 +22,19 @@ namespace {
 // while static objects are built, before any thread reads the environment.
 [[maybe_unused]] const bool kAvahiQuiet =
     setenv("AVAHI_COMPAT_NOWARN", "1", 0) == 0;
+
+#ifdef __linux__
+// Avahi's library calls a callback that DNSServiceResolve left unset when the
+// daemon stops during a resolve, and so crashes the server (libdns_sd 0.8). It
+// skips one that is null, so its memory starts as zeros.
+void* ZeroedMalloc(size_t size) { return std::calloc(1, size); }
+constexpr AvahiAllocator kZeroedMemory = {.malloc = &ZeroedMalloc,
+                                          .free = &std::free,
+                                          .realloc = &std::realloc,
+                                          .calloc = &std::calloc};
+[[maybe_unused]] const bool kAvahiZeroed =
+    (avahi_set_allocator(&kZeroedMemory), true);
+#endif
 
 }  // namespace
 
