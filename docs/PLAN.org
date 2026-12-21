@@ -133,7 +133,7 @@ CLOSED: [2026-12-21 Mon 15:43]
 - [X] RDM: hook the RDM module's tables into =DISCOVER=
 - [ ] Config API =/devices=, including the USB DMX device table
 
-* TODO Phase 11 — Interop
+* WIP Phase 11 — Interop
 - [X] Interop tests (=tests/interop/=) with the upstream JS client and gateway: the JS client against our server and against its own gateway, and our client against the JS gateway; levels to Art-Net, and keepalives
 - [X] Interop of cues and parameters: the JS client gets the same OSC from our server as from its gateway, except for the empty type tag string of a cue, which OSC 1.0 asks for and the gateway leaves out
 - [X] Chain of two servers, as a test with real processes: WSC client -> A -> sACN -> B -> Art-Net; the ArtDmx that comes out has the DMX values that the client sent
