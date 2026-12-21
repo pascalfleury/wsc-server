@@ -5,7 +5,7 @@
 # no_discovery/): these would need more system libraries for what the server
 # does not use.
 #
-# The patches make them safe against lengths that lie, which come from the
+# The patch makes RDMnet safe against lengths that lie, which come from the
 # network; fuzz/rdmnet_message_fuzzer.cc found them.
 vcpkg_check_linkage(ONLY_STATIC_LIBRARY)
 
@@ -13,9 +13,8 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO ETCLabs/RDM
     REF "v${VERSION}"
-    SHA512 5a7d27bcf6c82aa6f8656d211e90530de37b36531664bbdf4116f19a7d5587806db862224dfbf1755acd132ec790f8ea42c25c883f7882c3cc706a1a776a2c19
+    SHA512 5678696b5385dd24563bce8d21286ff76fcad9fa41c5c9756ab62b106498efc6ef0da9f5b05399ced8e1eb5aeb65aab9cf497363adcce6d621585c9752223244
     HEAD_REF main
-    PATCHES rdm-data-length.patch
 )
 vcpkg_from_github(
     OUT_SOURCE_PATH ETCPAL_PATH

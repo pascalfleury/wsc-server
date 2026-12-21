@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- RDM: ETC's RDM library is version 0.3.0.5, which has the length check that the server patched in before. To build from source, run =cmake --preset= again first.
 - Peers: the search by mDNS tries again every 10 s when Avahi (or the system's mDNS service) is not ready, e.g. at boot, or restarts.
 - Linux: the server no longer crashes when Avahi stops or restarts while it looks up a service.
 
