@@ -48,7 +48,7 @@ CLOSED: [2026-12-08 Tue 16:23]
 - [X] sACN output merge (=--sacn_merge=htp|ltp=) and loss action (=--sacn_loss_action=hold|release=) as flags; safe values and per-stream overrides come with the ConfigStore (phase 7)
 - Milestone: legacy console (sACN) -> server -> sACN out (=tests/sacn_input_test.cc= over loopback); with a real console and viewer still to check
 
-* TODO Phase 5 — USB DMX interfaces (F-50)
+* WIP Phase 5 — USB DMX interfaces (F-50)
 Design: [[file:USB_DMX.org][USB_DMX.org]]. Each step ends green before the next one starts.
 - [X] Log decisions D-33..D-36 (USB_DMX.org, decisions); add =src/usb_dmx/backend/<os>/= to CODING.org's OS-code rule
 - [X] =UniverseStream= (phase 4) is the per-stream shape both DMX-family adapters share; the DMX512 adapter keeps one per port
@@ -102,15 +102,17 @@ Each step ends green before the next one starts.
 - [X] Metrics (F-83): =/info/metrics=, counted since the start and since the last restart (=src/metrics/=)
 - [X] Service wrappers: systemd, Windows SCM, launchd; install/uninstall
 
-* TODO Phase 8 — Discovery (F-60, F-61)
+* DONE Phase 8 — Discodvery (F-60, F-61)
+CLOSED: [2026-12-21 Mon 15:43]
 - [X] MdnsAnnouncer on dns_sd.h (Linux through Avahi, macOS) and Windows DNS-SD; no built-in responder (D-10)
 - [X] MdnsBrowser (needed by downstream discovery)
 
-* TODO Phase 9 — OSC & MIDI out (F-50)
+* DONE Phase 9 — OSC & MIDI out (F-50)
+CLOSED: [2026-12-21 Mon 15:43]
 - [X] =TargetMap= (D-24), OSC adapter with dot-notation fallback
 - [X] MIDI adapter (libremidi, D-43): notes, CC, MSC, MTC
 
-* TODO Phase 10 — Feedback (F-40..F-45)
+* WIP Phase 10 — Feedback (F-40..F-45)
 - [X] FeedbackRouter, FeedbackRoutes (config), session return shaper
 - [X] MidiToWsc, OscToWsc
 - [X] RDM module: =RDM_*= query types (=EXT=), ArtRdm/ArtTod, retries, ACK_TIMER, ACK_OVERFLOW, cached discovery
@@ -122,7 +124,7 @@ Each step ends green before the next one starts.
 - [X] RDM UID in the prototype range
 - [ ] RDM UID with an ESTA manufacturer ID, before release
 
-* TODO Phase 10b — Downstream discovery (F-53..F-55)
+* WIP Phase 10b — Downstream discovery (F-53..F-55)
 - [ ] =DISCOVER= query type (=EXT=), device-table JSON envelope, change feedback
 - [ ] Art-Net: the node table from =ArtPollReply= (phase 6 keeps the subscriptions) in =DISCOVER=, with names, MAC and ports
 - [ ] sACN universe discovery listener
