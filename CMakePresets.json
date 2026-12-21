@@ -115,6 +115,7 @@
         "outputOnFailure": true
       },
       "environment": {
+        "DEBUGINFOD_URLS": "",
         "TSAN_OPTIONS": "suppressions=${sourceDir}/tools/tsan.supp halt_on_error=1"
       }
     }
