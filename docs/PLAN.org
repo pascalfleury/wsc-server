@@ -164,6 +164,7 @@ Fixes and proposals for upstream projects, and the IDs the server needs before r
 - [ ] WSC libraries, C++: =libwsc= as =bindings/cpp/=: README with protocol version, how to include it, API surface, deviations from the spec (WSC_UPSTREAM.org); its own CMake project, without this repo's =wsc_target_defaults= / =wsc_add_test=
 - [ ] WSC libraries, C++: if upstream wants the session layer, move =libwsc_server= out of the =wsc_server= namespace, give it its own CMake project and README, and name its targets as upstream prefers
 - [ ] WSC libraries, Dart: binding and session layer with the same split, once the C++ ones are accepted
+- [ ] Asio: comment on issue #274 (=make_address()= on Windows takes =10.0.1= and =10.0.0.5:80=) with our case; once it is fixed, =src/platform/ip_address.h= can go
 - [ ] ETC's RDMnet library: get the pull requests for broken messages from a Broker merged; once they are in a release, use it and drop =cmake/ports/etc-rdm/rdmnet-untrusted-messages.patch=
 - [ ] Art-Net (Artistic Licence): register an OEM code, and put the Art-Net credit in the user guide (ADAPTERS.org)
 - [ ] RDM (ESTA): get a manufacturer ID for the server's RDM UID, before release

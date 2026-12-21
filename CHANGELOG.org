@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Plan: phase 15 lists a comment on Asio's issue about Windows address parsing.
 - Plan: the open hardware tests and the outreach (upstream fixes and proposals, Art-Net and ESTA IDs) are phases 14 and 15 of =docs/PLAN.org=; the phases that only waited for them are closed.
 - RDM: the patch that keeps broken RDMnet messages from harming the server is smaller; it does the same as before. To build from source, run =cmake --preset= again first.
 - Developer notes: the Avahi 0.8 workaround in =src/discovery/dns_sd_operation.cc= is marked with when to remove it.
