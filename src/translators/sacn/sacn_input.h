@@ -27,6 +27,7 @@ struct SacnInputOptions {
   std::array<uint8_t, 4> interface_address{};
   uint16_t port = e131::kPort;         // 0: any free port (tests)
   absl::flat_hash_set<Uuid> own_cids;  // the server's sACN outputs
+  size_t max_sources = 16;             // of each input universe
 };
 
 // The E1.31 input (F-30..F-33): one UDP socket on port 5568, joined to the

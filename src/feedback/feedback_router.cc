@@ -59,18 +59,19 @@ std::optional<std::string> HostAddress(std::string_view text) {
 FeedbackRouter::FeedbackRouter(const asio::any_io_executor& executor,
                                const Clock& clock,
                                std::vector<FeedbackRoute> routes,
-                               Metrics& metrics)
+                               FeedbackLimits limits, Metrics& metrics)
     : strand_(asio::make_strand(executor)),
       timer_(strand_, [this] { Tick(); }),
       clock_(clock),
       routes_(std::move(routes)),
+      limits_(limits),
       params_(metrics.Stream({"feedback", "params"})),
       received_(metrics.At({"feedback", "received"})),
       events_sent_(metrics.At({"feedback", "events", "sent"})),
       dropped_(metrics.At({"feedback", "dropped"})) {}
 
 void FeedbackRouter::Publish(Feedback feedback) {
-  if (queued_.fetch_add(1) >= kMaxQueued) {
+  if (queued_.fetch_add(1) >= limits_.queued) {
     queued_.fetch_sub(1);
     dropped_.Add();
     return;
@@ -125,12 +126,12 @@ void FeedbackRouter::Deliver(const Feedback& feedback) {
       continue;
     }
     if (feedback.event) {
-      if (client->events.size() < kMaxEvents) {
+      if (client->events.size() < limits_.events) {
         client->events.push_back(text);
       } else {
         dropped_.Add();
       }
-    } else if (client->params.size() < kMaxParams ||
+    } else if (client->params.size() < limits_.params ||
                client->params.contains(key)) {
       // Nobody owns a feedback parameter, so this cannot fail.
       client->params.Update(SourceId::kNone, key, text, nullptr).IgnoreError();

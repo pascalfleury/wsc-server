@@ -142,9 +142,9 @@ struct ChannelRange {
 ** FeedbackRouter
 Delivers the messages of the return-path translators (MIDI, OSC) to the sessions. Each session has its own return shaper:
 - Parameters are streams of their latest value, at most every 10 ms, one per message that differs in more than its =value=.
-- Events (cues, notes, program changes, OSC messages without arguments) go out in order and are never merged; up to 1024 wait.
+- Events (cues, notes, program changes, OSC messages without arguments) go out in order and are never merged; up to =/limits/feedback_events= wait.
 - A session takes feedback while less than 16 KiB wait for its client (=FeedbackSink::ReadyForFeedback=). Otherwise values and events wait and the router asks again every 20 ms. So a slow client falls behind in steps, not in time, and ends with the last value.
-- Bounds on what the network sends: up to 4096 messages wait for the router, more are dropped and counted (=feedback/dropped=); a burst is delivered, then the sessions are served once. The OSC input drops paths longer than =/limits/osc_path_bytes= (256), since each path is a parameter key of each session.
+- Bounds on what the network sends: up to =/limits/feedback_queue= messages wait for the router, more are dropped and counted (=feedback/dropped=); a burst is delivered, then the sessions are served once. The OSC input drops paths longer than =/limits/osc_path_bytes= (256), since each path is a parameter key of each session.
 
 ** Delivery of unsolicited feedback
 - WSC has no subscribe message. Feedback is sent as =STATE_ANSWER(query_id = 0, format = JSON)= (spec 1.1.0's replacement for =STATE_NOTIFY=).

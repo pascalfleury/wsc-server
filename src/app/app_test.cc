@@ -17,6 +17,7 @@
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "src/app/settings.h"
 #include "src/common/config_error.h"
 #include "src/config/config_store.h"
 #include "src/usb_dmx/usb_dmx_config.h"
@@ -241,6 +242,31 @@ TEST_F(AppTest, ListsInTheSettingsAreCapped) {
   peers.push_back("10.0.1.1:4516");
   EXPECT_THAT(Codes(store.Patch("/outputs/wsc/peers", peers).status()),
               testing::ElementsAre("maxItems"));
+}
+
+// Each limit of the cfg reaches the member of its own name.
+TEST_F(AppTest, LimitsAreReadFromTheirOwnKeys) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  config::ConfigStore& store = (*app)->store();
+  ASSERT_TRUE(store
+                  .Patch("/limits", {{"artnet_nodes", 21},
+                                     {"mdns_services", 22},
+                                     {"sacn_sources", 23},
+                                     {"feedback_events", 24},
+                                     {"feedback_params", 25},
+                                     {"feedback_queue", 26},
+                                     {"rdmnet_commands", 27}})
+                  .ok());
+  const absl::StatusOr<Settings> settings = ReadSettings(*store.Get(""));
+  ASSERT_TRUE(settings.ok()) << settings.status();
+  EXPECT_EQ(settings->limits.artnet_nodes, 21);
+  EXPECT_EQ(settings->limits.mdns_services, 22);
+  EXPECT_EQ(settings->limits.sacn_sources, 23);
+  EXPECT_EQ(settings->limits.feedback_events, 24);
+  EXPECT_EQ(settings->limits.feedback_params, 25);
+  EXPECT_EQ(settings->limits.feedback_queue, 26);
+  EXPECT_EQ(settings->limits.rdmnet_commands, 27);
 }
 
 TEST_F(AppTest, AddressesAreCheckedWhenSaved) {

@@ -87,7 +87,7 @@ class SacnReceiverTest : public testing::Test {
   }
 
   RecordingSink sink_;
-  SacnReceiver receiver_{kUniverses, {kOwn}, sink_};
+  SacnReceiver receiver_{kUniverses, {kOwn}, 2, sink_};
 };
 
 TEST_F(SacnReceiverTest, HandsOnAUniverseWithItsPriority) {
@@ -110,6 +110,14 @@ TEST_F(SacnReceiverTest, HighestPriorityWinsAndEqualPrioritiesMergeHtp) {
   Receive({.cid = kBackup, .priority = 150, .sequence = 1, .slots = {5, 5}});
   EXPECT_THAT(sink_.events, ElementsAre("u1 p100 [10 200]", "u1 p100 [50 200]",
                                         "u1 p150 [5 5]"));
+}
+
+TEST_F(SacnReceiverTest, DropsPacketsFromSourcesOverTheLimit) {
+  Receive({.cid = kConsole, .slots = {10}});
+  Receive({.cid = kBackup, .slots = {20}});
+  sink_.events.clear();
+  Receive({.cid = Uuid::FromBytes({3}), .slots = {30}});
+  EXPECT_THAT(sink_.events, IsEmpty());
 }
 
 TEST_F(SacnReceiverTest, DropsOutOfOrderPackets) {

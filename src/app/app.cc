@@ -434,8 +434,12 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                       const artnet::RdmPacket& packet) {
                  if (rdm) rdm->OnRdm(from, packet);
                }});
-  FeedbackRouter feedback(io.get_executor(), clock, settings_.feedback_routes,
-                          metrics_);
+  FeedbackRouter feedback(
+      io.get_executor(), clock, settings_.feedback_routes,
+      {.events = static_cast<size_t>(settings_.limits.feedback_events),
+       .params = static_cast<size_t>(settings_.limits.feedback_params),
+       .queued = settings_.limits.feedback_queue},
+      metrics_);
   std::optional<usb_dmx::UsbRdm> usb_rdm;
   if (settings_.rdm_enabled) {
     usb_rdm = {.controller = ServerRdmUid(server_id_),
@@ -468,7 +472,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
          .label = store_->Get("/server/name").value().get<std::string>(),
          .version = std::string(Version())},
         settings_.rdmnet_broker,
-        static_cast<size_t>(settings_.limits.mdns_services),
+        {.services = static_cast<size_t>(settings_.limits.mdns_services),
+         .commands = static_cast<size_t>(settings_.limits.rdmnet_commands)},
         {.on_broker =
              [&rdm](const std::optional<rdmnet::BrokerAddress>& broker) {
                if (rdm) rdm->OnRdmnetBroker(broker);
@@ -569,13 +574,14 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
 
   std::unique_ptr<SacnInput> sacn_input;
   if (!settings_.sacn_input.empty()) {
-    absl::StatusOr<std::unique_ptr<SacnInput>> input =
-        SacnInput::Create(io.get_executor(), clock,
-                          {.routes = settings_.sacn_input,
-                           .interface_address = settings_.sacn_input_interface,
-                           .port = e131::kPort,
-                           .own_cids = {sacn_cid}},
-                          router, pool);
+    absl::StatusOr<std::unique_ptr<SacnInput>> input = SacnInput::Create(
+        io.get_executor(), clock,
+        {.routes = settings_.sacn_input,
+         .interface_address = settings_.sacn_input_interface,
+         .port = e131::kPort,
+         .own_cids = {sacn_cid},
+         .max_sources = static_cast<size_t>(settings_.limits.sacn_sources)},
+        router, pool);
     if (!input.ok()) return input.status();
     sacn_input = *std::move(input);
     sacn_input->Start();

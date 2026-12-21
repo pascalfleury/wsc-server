@@ -72,7 +72,7 @@ class FeedbackRouterTest : public testing::Test {
 };
 
 TEST_F(FeedbackRouterTest, SendsToEverySessionUntilItEnds) {
-  FeedbackRouter router(io_.get_executor(), clock_, {}, metrics_);
+  FeedbackRouter router(io_.get_executor(), clock_, {}, {}, metrics_);
   PacketHandlerLog log;
   {
     FeedbackSession a(std::make_unique<FakePacketHandler>(log), router,
@@ -92,7 +92,7 @@ TEST_F(FeedbackRouterTest, SendsToEverySessionUntilItEnds) {
 }
 
 TEST_F(FeedbackRouterTest, MergesValuesButNeverEvents) {
-  FeedbackRouter router(io_.get_executor(), clock_, {}, metrics_);
+  FeedbackRouter router(io_.get_executor(), clock_, {}, {}, metrics_);
   router.Connect(a_, "");
   for (int i = 1; i <= 3; ++i) Publish(router, Fader(i));
   for (int i = 1; i <= 3; ++i) Publish(router, Note(60));
@@ -106,7 +106,7 @@ TEST_F(FeedbackRouterTest, MergesValuesButNeverEvents) {
 // A tablet on a bad network: nothing piles up, yet it ends with the fader
 // where it is, and with every note.
 TEST_F(FeedbackRouterTest, ASlowClientGetsTheLatestValueLater) {
-  FeedbackRouter router(io_.get_executor(), clock_, {}, metrics_);
+  FeedbackRouter router(io_.get_executor(), clock_, {}, {}, metrics_);
   router.Connect(a_, "");
   router.Connect(b_, "");
   a_->ready = false;
@@ -124,32 +124,46 @@ TEST_F(FeedbackRouterTest, ASlowClientGetsTheLatestValueLater) {
 }
 
 TEST_F(FeedbackRouterTest, BoundsWhatWaitsForASlowClient) {
-  FeedbackRouter router(io_.get_executor(), clock_, {}, metrics_);
+  FeedbackRouter router(io_.get_executor(), clock_, {}, {.events = 7},
+                        metrics_);
   router.Connect(a_, "");
   a_->ready = false;
-  for (size_t i = 0; i < FeedbackRouter::kMaxEvents + 5; ++i) {
+  for (int i = 0; i < 7 + 5; ++i) {
     router.Publish(Note(1));
   }
   Poll();
   a_->ready = true;
   Publish(router, Fader(1));
-  EXPECT_THAT(a_->sent, SizeIs(FeedbackRouter::kMaxEvents + 1));
+  EXPECT_THAT(a_->sent, SizeIs(7 + 1));
   EXPECT_EQ(metrics_.At({"feedback", "dropped"}).value(), 5u);
+}
+
+TEST_F(FeedbackRouterTest, BoundsTheParametersOfAClient) {
+  FeedbackRouter router(io_.get_executor(), clock_, {}, {.params = 2},
+                        metrics_);
+  router.Connect(b_, "");
+  Poll();
+  for (int i = 0; i < 3; ++i) {
+    router.Publish(Fader(i, absl::StrCat("audio.track.", i, ".level")));
+  }
+  Poll();
+  EXPECT_THAT(b_->Take(), SizeIs(2));
+  EXPECT_EQ(metrics_.At({"feedback", "dropped"}).value(), 1u);
 }
 
 // A flood of OSC from the network cannot queue without end in front of the
 // router; what is queued is delivered, with one pass over the clients.
 TEST_F(FeedbackRouterTest, BoundsWhatWaitsForTheRouter) {
-  FeedbackRouter router(io_.get_executor(), clock_, {}, metrics_);
+  FeedbackRouter router(io_.get_executor(), clock_, {}, {.queued = 200},
+                        metrics_);
   router.Connect(b_, "");
   Poll();
-  for (int i = 0; i < FeedbackRouter::kMaxQueued + 3; ++i) {
+  for (int i = 0; i < 200 + 3; ++i) {
     router.Publish(Fader(i, absl::StrCat("audio.track.", i % 100, ".level")));
   }
   EXPECT_EQ(metrics_.At({"feedback", "dropped"}).value(), 3u);
   Poll();
-  EXPECT_EQ(metrics_.At({"feedback", "received"}).value(),
-            static_cast<uint64_t>(FeedbackRouter::kMaxQueued));
+  EXPECT_EQ(metrics_.At({"feedback", "received"}).value(), 200u);
   EXPECT_THAT(b_->Take(), SizeIs(100));  // the latest of each fader
   router.Publish(Fader(1));
   EXPECT_EQ(metrics_.At({"feedback", "dropped"}).value(), 3u);
@@ -168,7 +182,7 @@ TEST_F(FeedbackRouterTest, TheFirstMatchingRouteNamesTheSessions) {
         .address = pattern("audio.track.INDEX.mute"),
         .sessions = {}},
        {.source = "osc", .address = std::nullopt, .sessions = {"10.0.0.1"}}},
-      metrics_);
+      {}, metrics_);
   router.Connect(a_, "10.0.0.1:5000");
   router.Connect(b_, "[::ffff:10.0.0.2]:5000");
   Publish(router, Fader(1));
@@ -186,7 +200,7 @@ TEST_F(FeedbackRouterTest, TheFirstMatchingRouteNamesTheSessions) {
 }
 
 TEST_F(FeedbackRouterTest, ReplacesTextThatIsNotUtf8) {
-  FeedbackRouter router(io_.get_executor(), clock_, {}, metrics_);
+  FeedbackRouter router(io_.get_executor(), clock_, {}, {}, metrics_);
   router.Connect(a_, "");
   Publish(router, {.message = {{"value", "\xFF"}}, .address = {}});
   EXPECT_THAT(a_->Take(), ElementsAre("{\"value\":\"\xEF\xBF\xBD\"}"));

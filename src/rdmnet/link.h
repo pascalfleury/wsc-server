@@ -42,19 +42,21 @@ struct LinkEvents {
 // after the io_context has stopped.
 class Link final : public CommandSender {
  public:
-  // Connects to `broker`, or to the one it finds when there is none
-  // (BrokerFinder, with `max_services`).
+  struct Limits {            // /limits
+    size_t services = 64;    // BrokerFinder's `max_services`
+    size_t commands = 4096;  // waiting for an answer; the oldest is forgotten
+  };
+
+  // Connects to `broker`, or to the one it finds when there is none.
   static absl::StatusOr<std::unique_ptr<Link>> Create(
       const asio::any_io_executor& executor, Controller::Config config,
-      std::optional<BrokerHost> broker, size_t max_services, LinkEvents events);
+      std::optional<BrokerHost> broker, Limits limits, LinkEvents events);
 
   void Send(uint32_t id, Command command) override;
 
  private:
-  // What the library never answers is forgotten in the end.
-  static constexpr size_t kMaxSent = 4096;
-
-  Link(const asio::any_io_executor& executor, LinkEvents events);
+  Link(const asio::any_io_executor& executor, size_t max_commands,
+       LinkEvents events);
 
   // On the strand.
   void OnBroker(const BrokerAddress& broker);
@@ -62,6 +64,7 @@ class Link final : public CommandSender {
   std::optional<uint32_t> TakeId(uint32_t sequence);
 
   asio::strand<asio::any_io_executor> strand_;
+  const size_t max_commands_;
   LinkEvents events_;
   bool connected_ = false;
   std::map<uint32_t, uint32_t> sent_;  // ids by sequence number

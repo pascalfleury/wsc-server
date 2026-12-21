@@ -36,12 +36,13 @@ class SacnReceiver {
  public:
   // E1.31 E131_NETWORK_DATA_LOSS_TIMEOUT.
   static constexpr absl::Duration kLossTimeout = absl::Milliseconds(2500);
-  static constexpr size_t kMaxSourcesPerUniverse = 16;
 
   // Packets from `own_cids` (the server's own sACN outputs) are ignored, so
-  // an output on an input universe cannot loop back.
+  // an output on an input universe cannot loop back. Each universe takes
+  // `max_sources` at once; packets from one more are dropped.
   SacnReceiver(std::span<const uint16_t> universes,
-               absl::flat_hash_set<Uuid> own_cids, SacnUniverseSink& sink);
+               absl::flat_hash_set<Uuid> own_cids, size_t max_sources,
+               SacnUniverseSink& sink);
 
   // Handles one received datagram; anything that is not a usable E1.31
   // packet for a configured universe is dropped.
@@ -58,11 +59,14 @@ class SacnReceiver {
     absl::Time last_seen;
   };
   struct Universe {
+    explicit Universe(size_t max_sources)
+        : merge({.arbitration = Arbitration::kPriorityHtp,
+                 .max_sources = max_sources,
+                 .partial_dmx = true,
+                 .ranges = {}}) {}
+
     absl::flat_hash_map<Uuid, Source> sources;
-    UniverseMerge merge{{.arbitration = Arbitration::kPriorityHtp,
-                         .max_sources = kMaxSourcesPerUniverse,
-                         .partial_dmx = true,
-                         .ranges = {}}};
+    UniverseMerge merge;
     uint16_t held_for = 0;  // sync address the latest data waits for; 0: none
   };
   struct SyncState {

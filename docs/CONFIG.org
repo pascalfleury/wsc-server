@@ -31,7 +31,7 @@ The paths each component owns:
 | =cfg=   | =/inputs/midi=            | =ports=                                                                                                                                                                           | MIDI input        |
 | =cfg=   | =/inputs/osc=             | =port=                                                                                                                                                                            | OSC input         |
 | =cfg=   | =/feedback=               | =routes=                                                                                                                                                                          | FeedbackRouter    |
-| =cfg=   | =/limits=                 | =connections=, =idle_s=, =next_hop_silence_s=, =osc_path_bytes=, =streams=, =rdm_devices=, =stream_counters=, =artnet_nodes=, =mdns_services=                                                                      | each limit, below |
+| =cfg=   | =/limits=                 | =connections=, =idle_s=, =next_hop_silence_s=, =osc_path_bytes=, =streams=, =rdm_devices=, =stream_counters=, =artnet_nodes=, =mdns_services=, =sacn_sources=, =feedback_events=, =feedback_params=, =feedback_queue=, =rdmnet_commands=                                                                      | each limit, below |
 | =cfg=   | =/usb_dmx/devices/{key}=  | =kind=, =universes=, =rdm=, =rdm_timeout_ms=                                                                                                                                      | USB DMX service   |
 | =info=  | =/server=                 | =id=, =name=, =version=, =port=, =api_port=, =generation=, =started=, =last_restart=                                                                                              | =App=             |
 | =info=  | =/config=                 | =pending_restart=, =api_restart=                                                                                                                                                  | =ConfigStore=     |
@@ -129,6 +129,11 @@ The =cfg= tree is one JSON document held by the =ConfigStore=, under its lock; c
 | =stream_counters=    |    4096 | output streams with counters of their own in =/info/metrics=, kept after the stream ends; a client chooses destinations and universes, so further streams count together under =other= |
 | =artnet_nodes=       |    1024 | Art-Net nodes kept from their =ArtPollReply=; anybody on the network can send one, so one more is left out until another falls silent                                                  |
 | =mdns_services=      |      64 | services each mDNS search keeps (peers, RDMnet Brokers); anybody on the network can announce one, so one more is left out until another goes                                           |
+| =sacn_sources=       |      16 | sACN sources of each input universe at once; packets from one more are dropped                                                                                                         |
+| =feedback_events=    |    1024 | feedback events that wait for each console that does not keep up; further ones are dropped                                                                                             |
+| =feedback_params=    |    4096 | feedback parameters whose latest value is kept for each console; further ones are dropped                                                                                              |
+| =feedback_queue=     |    4096 | feedback messages that wait to be handed to the consoles; further ones are dropped                                                                                                     |
+| =rdmnet_commands=    |    4096 | RDM commands sent through RDMnet that wait for an answer; past that, the oldest is forgotten                                                                                           |
 
 * Values from defaults, flags and the store
 Each =cfg= value comes from the first of these layers that sets it:

@@ -36,6 +36,14 @@ struct FeedbackRoute {
   std::vector<std::string> sessions;      // HostAddress() of the clients
 };
 
+// What the router holds at most (/limits); more is dropped.
+struct FeedbackLimits {
+  // Per session: events that wait, and parameters that are remembered.
+  size_t events = 1024;
+  size_t params = 4096;
+  int queued = 4096;  // messages published and not delivered yet
+};
+
 // Delivers feedback to the sessions (F-41, F-44, DATAPATH.org): the first
 // route that matches a message says which sessions get it; without one, all
 // do. Each session has its own streams of latest values and its own queue of
@@ -45,15 +53,11 @@ struct FeedbackRoute {
 class FeedbackRouter {
  public:
   static constexpr absl::Duration kMinSendInterval = absl::Milliseconds(10);
-  // Per session: events that wait, and parameters that are remembered.
-  static constexpr size_t kMaxEvents = 1024;
-  static constexpr size_t kMaxParams = 4096;
-  // Messages published and not delivered yet; more are dropped.
-  static constexpr int kMaxQueued = 4096;
 
   // Counts into `metrics` under /feedback.
   FeedbackRouter(const asio::any_io_executor& executor, const Clock& clock,
-                 std::vector<FeedbackRoute> routes, Metrics& metrics);
+                 std::vector<FeedbackRoute> routes, FeedbackLimits limits,
+                 Metrics& metrics);
 
   void Publish(Feedback feedback);
 
@@ -80,6 +84,7 @@ class FeedbackRouter {
   DeadlineTimer timer_;
   const Clock& clock_;
   const std::vector<FeedbackRoute> routes_;
+  const FeedbackLimits limits_;
   const StreamCounters params_;
   Counter& received_;
   Counter& events_sent_;

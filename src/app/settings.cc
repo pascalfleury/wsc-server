@@ -693,7 +693,26 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
             {"mdns_services",
              Count(1, 4096,
                    "Services each mDNS search keeps: peers and RDMnet "
-                   "Brokers; one more is left out until another goes.")}}),
+                   "Brokers; one more is left out until another goes.")},
+            {"sacn_sources", Count(1, 1024,
+                                   "sACN sources of each input universe at "
+                                   "once; packets from one more are dropped.")},
+            {"feedback_events",
+             Count(1, 65536,
+                   "Feedback events that wait for each console that does not "
+                   "keep up; further ones are dropped.")},
+            {"feedback_params",
+             Count(1, 65536,
+                   "Feedback parameters whose latest value is kept for each "
+                   "console; further ones are dropped.")},
+            {"feedback_queue",
+             Count(1, 65536,
+                   "Feedback messages that wait to be handed to the consoles; "
+                   "further ones are dropped.")},
+            {"rdmnet_commands",
+             Count(1, 65536,
+                   "RDM commands sent through RDMnet that wait for an answer; "
+                   "past that, the oldest is forgotten.")}}),
        .defaults = {{"connections", defaults.limits.connections},
                     {"idle_s", defaults.limits.idle_s},
                     {"next_hop_silence_s", defaults.limits.next_hop_silence_s},
@@ -702,7 +721,12 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                     {"rdm_devices", defaults.limits.rdm_devices},
                     {"stream_counters", defaults.limits.stream_counters},
                     {"artnet_nodes", defaults.limits.artnet_nodes},
-                    {"mdns_services", defaults.limits.mdns_services}},
+                    {"mdns_services", defaults.limits.mdns_services},
+                    {"sacn_sources", defaults.limits.sacn_sources},
+                    {"feedback_events", defaults.limits.feedback_events},
+                    {"feedback_params", defaults.limits.feedback_params},
+                    {"feedback_queue", defaults.limits.feedback_queue},
+                    {"rdmnet_commands", defaults.limits.rdmnet_commands}},
        .check = nullptr,
        .apply = nullptr},
       {.path = "/feedback",
@@ -771,7 +795,13 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
                  .rdm_devices = cfg["limits"]["rdm_devices"].get<int>(),
                  .stream_counters = cfg["limits"]["stream_counters"].get<int>(),
                  .artnet_nodes = cfg["limits"]["artnet_nodes"].get<int>(),
-                 .mdns_services = cfg["limits"]["mdns_services"].get<int>()},
+                 .mdns_services = cfg["limits"]["mdns_services"].get<int>(),
+                 .sacn_sources = cfg["limits"]["sacn_sources"].get<int>(),
+                 .feedback_events = cfg["limits"]["feedback_events"].get<int>(),
+                 .feedback_params = cfg["limits"]["feedback_params"].get<int>(),
+                 .feedback_queue = cfg["limits"]["feedback_queue"].get<int>(),
+                 .rdmnet_commands =
+                     cfg["limits"]["rdmnet_commands"].get<int>()},
   };
   absl::StatusOr<std::optional<rdmnet::BrokerHost>> broker =
       ReadBroker(cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>());

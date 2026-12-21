@@ -48,7 +48,8 @@ SacnInput::SacnInput(asio::strand<asio::any_io_executor> strand,
       interface_(options.interface_address),
       port_(socket_.local_endpoint().port()),
       bridge_(options.routes, router, pool),
-      receiver_(bridge_.universes(), options.own_cids, *this) {}
+      receiver_(bridge_.universes(), options.own_cids, options.max_sources,
+                *this) {}
 
 void SacnInput::Start() {
   asio::post(strand_, [this] { Receive(); });
