@@ -6,11 +6,16 @@ After=network-online.target
 [Service]
 ExecStart=/usr/bin/wsc-server --state_dir=/var/lib/wsc-server
 Restart=on-failure
-# No account to create; dialout opens USB DMX ports (60-wsc-server-usb-dmx.rules),
-# audio opens MIDI ports.
-DynamicUser=yes
-SupplementaryGroups=dialout audio
+# The account and its groups are from sysusers.d/wsc-server.conf. Not
+# DynamicUser=: D-Bus, and so Avahi, may refuse such an account, and the server
+# is then not announced.
+User=stage
 StateDirectory=wsc-server
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=strict
+RestrictSUIDSGID=yes
 
 [Install]
 WantedBy=multi-user.target

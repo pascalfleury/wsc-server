@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Linux packages: the service runs as the new account =stage=, so it is announced over mDNS and finds peers; an upgrade keeps its settings and server ID.
 - Limits: =/limits/sacn_sources=, =/limits/feedback_events=, =/limits/feedback_params=, =/limits/feedback_queue= and =/limits/rdmnet_commands= set caps that were fixed before.
 - Developer checks: the ThreadSanitizer tests no longer wait for a debug information server.
 - Developer checks: the sources pass the clang-format check again.

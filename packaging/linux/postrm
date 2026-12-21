@@ -1,7 +1,8 @@
 #!/bin/sh
 # deb postrm and rpm %postun: forgets the removed unit. A deb purge also
-# deletes the state: the configuration and the server ID (DynamicUser keeps
-# it under /var/lib/private).
+# deletes the state: the configuration and the server ID (under
+# /var/lib/private if only version 0.3.0 or older ran). The account "stage"
+# stays, so that its number is not given to another one.
 set -e
 case "$1" in remove | purge | 0) ;; *) exit 0 ;; esac
 if [ "$1" = purge ]; then

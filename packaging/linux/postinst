@@ -1,10 +1,12 @@
 #!/bin/sh
-# deb postinst and rpm %post: makes systemd see the unit, but neither enables
-# nor starts it: the user does (systemctl enable --now wsc-server). On an
-# upgrade a running service restarts on the new version. deb passes
-# "configure", rpm 1 (install) or 2 (upgrade).
+# deb postinst and rpm %post: creates the service's account and makes systemd
+# see the unit, but neither enables nor starts it: the user does (systemctl
+# enable --now wsc-server). On an upgrade a running service restarts on the new
+# version. deb passes "configure", rpm 1 (install) or 2 (upgrade).
 set -e
 case "$1" in configure | 1 | 2) ;; *) exit 0 ;; esac
+systemd-sysusers wsc-server.conf ||
+  echo "wsc-server: no account \"stage\", the service cannot start" >&2
 [ -d /run/systemd/system ] || exit 0  # no systemd running, e.g. a container
 systemctl daemon-reload
 systemctl try-restart wsc-server.service ||

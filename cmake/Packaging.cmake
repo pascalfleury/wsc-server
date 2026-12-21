@@ -35,6 +35,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   install(TARGETS wsc-server RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
   install(FILES packaging/linux/wsc-server.service
     DESTINATION lib/systemd/system)
+  install(FILES packaging/linux/sysusers.conf
+    DESTINATION lib/sysusers.d RENAME wsc-server.conf)
   install(FILES packaging/udev/60-wsc-server-usb-dmx.rules
     DESTINATION lib/udev/rules.d)
   install(FILES ${licenses}
@@ -86,7 +88,8 @@ if(WSC_LICENSE)
   set(CPACK_RPM_PACKAGE_LICENSE ${WSC_LICENSE})
 endif()
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION /usr/lib/udev
-  /usr/lib/udev/rules.d /usr/lib/systemd /usr/lib/systemd/system)
+  /usr/lib/udev/rules.d /usr/lib/systemd /usr/lib/systemd/system
+  /usr/lib/sysusers.d)
 set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE ${pkg}/linux/postinst)
 set(CPACK_RPM_PRE_UNINSTALL_SCRIPT_FILE ${pkg}/linux/prerm)
 set(CPACK_RPM_POST_UNINSTALL_SCRIPT_FILE ${pkg}/linux/postrm)
