@@ -27,6 +27,8 @@ namespace {
 // Avahi's library calls a callback that DNSServiceResolve left unset when the
 // daemon stops during a resolve, and so crashes the server (libdns_sd 0.8). It
 // skips one that is null, so its memory starts as zeros.
+// shortcut: needed up to Avahi 0.8; remove this and avahi_memory_test.cc once
+// the oldest supported Linux has Avahi 0.9 (Avahi commit dffd549).
 void* ZeroedMalloc(size_t size) { return std::calloc(1, size); }
 constexpr AvahiAllocator kZeroedMemory = {.malloc = &ZeroedMalloc,
                                           .free = &std::free,
