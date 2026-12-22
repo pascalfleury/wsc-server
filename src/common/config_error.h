@@ -39,6 +39,9 @@ absl::Status Error(std::string_view code, std::string_view message,
                    Json params = Json::object(),
                    const std::vector<ValueError>& details = {});
 
+// not_found, for a path no node has.
+absl::Status NotFound(std::string_view path);
+
 // validation_failed with `details`, one per rejected value.
 absl::Status ValidationFailed(const std::vector<ValueError>& details);
 

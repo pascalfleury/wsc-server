@@ -13,15 +13,6 @@
 #include "src/config/schema_check.h"
 
 namespace wsc_server::config {
-namespace {
-
-absl::Status NotFound(std::string_view path) {
-  return Error(kNotFound, absl::StrCat("no such path: \"", path, "\""),
-               {{"path", path}});
-}
-
-}  // namespace
-
 absl::Status LiveTree::Register(Node node) {
   absl::StatusOr<Pointer> path = ParsePointer(node.path);
   if (!path.ok()) return path.status();

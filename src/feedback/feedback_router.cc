@@ -13,6 +13,7 @@
 #include "absl/time/time.h"
 #include "libwsc_server/asio.h"
 #include "src/common/config_error.h"
+#include "src/common/json_text.h"
 #include "src/platform/ip_address.h"
 #include "src/shaping/source_id.h"
 
@@ -23,11 +24,6 @@ using config::Json;
 
 // How soon to ask again whether a slow client keeps up.
 constexpr absl::Duration kRetry = absl::Milliseconds(20);
-
-// Devices may send text that is not UTF-8.
-std::string Dump(const Json& json) {
-  return json.dump(-1, ' ', false, Json::error_handler_t::replace);
-}
 
 // Whether the route takes the message.
 bool Takes(const FeedbackRoute& route, const Feedback& feedback) {
@@ -117,12 +113,13 @@ void FeedbackRouter::Deliver(const Feedback& feedback) {
   const auto route = std::ranges::find_if(
       routes_,
       [&feedback](const FeedbackRoute& r) { return Takes(r, feedback); });
-  const auto text = std::make_shared<const std::string>(Dump(feedback.message));
+  const auto text =
+      std::make_shared<const std::string>(config::DumpJson(feedback.message));
   std::string key;
   if (!feedback.event) {
     Json item = feedback.message;
     item.erase("value");
-    key = Dump(item);
+    key = config::DumpJson(item);
   }
   for (auto& [id, client] : clients_) {
     if (route != routes_.end() &&

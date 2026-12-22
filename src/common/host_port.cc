@@ -59,7 +59,7 @@ absl::StatusOr<HostPort> ParseHostPort(std::string_view text) {
   std::string_view host = text.substr(0, colon);
   if (absl::ConsumePrefix(&host, "[")) {
     if (!absl::ConsumeSuffix(&host, "]") || !IsIpv6(host)) return bad();
-  } else if (!ParseDotted(host) && !IsName(host)) {
+  } else if (!ParseIpv4(host) && !IsName(host)) {
     return bad();
   }
   return HostPort{.host = std::string(host),
@@ -75,10 +75,6 @@ std::string UrlHost(std::string_view host) {
 
 std::string Dotted(const std::array<uint8_t, 4>& address) {
   return absl::StrJoin(address, ".");
-}
-
-std::optional<std::array<uint8_t, 4>> ParseDotted(std::string_view text) {
-  return ParseIpv4(text);
 }
 
 }  // namespace wsc_server

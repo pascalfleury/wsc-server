@@ -54,6 +54,11 @@ absl::Status Error(std::string_view code, std::string_view message, Json params,
   return status;
 }
 
+absl::Status NotFound(std::string_view path) {
+  return Error(kNotFound, absl::StrCat("no such path: \"", path, "\""),
+               {{"path", path}});
+}
+
 absl::Status ValidationFailed(const std::vector<ValueError>& details) {
   const size_t n = details.size();
   return Error(kValidationFailed,

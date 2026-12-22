@@ -22,6 +22,7 @@
 #include "src/common/host_port.h"
 #include "src/outputs/dmx512/dmx512_adapter.h"
 #include "src/outputs/local_networks.h"
+#include "src/platform/ip_address.h"
 #include "src/usb_dmx/api/device_table.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 #include "src/usb_dmx/api/usb_id.h"
@@ -121,7 +122,7 @@ absl::StatusOr<Reach> ReachFromJson(const Json& json) {
       if (!network.is_object()) return NotReach("a network is no object");
       const auto dotted = [&network](const char* key) {
         const Json value = network.value(key, Json());
-        return value.is_string() ? ParseDotted(value.get<std::string>())
+        return value.is_string() ? ParseIpv4(value.get<std::string>())
                                  : std::nullopt;
       };
       const auto address = dotted("address");

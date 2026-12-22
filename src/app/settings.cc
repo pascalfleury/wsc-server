@@ -22,6 +22,7 @@
 #include "src/common/config_error.h"
 #include "src/common/host_port.h"
 #include "src/config/json_pointer.h"
+#include "src/platform/ip_address.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/widget.h"
 
@@ -297,7 +298,7 @@ std::vector<ValueError> CheckSacnInput(const Json& subtree) {
                       .params = {{"value", text}}});
   }
   const std::string interface = subtree["interface"].get<std::string>();
-  if (!interface.empty() && !ParseDotted(interface)) {
+  if (!interface.empty() && !ParseIpv4(interface)) {
     errors.push_back(
         {.path = "/inputs/sacn/interface",
          .code = "bad_address",
@@ -839,7 +840,7 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
   }
   // The node's check passed: empty, or an address.
   settings.sacn_input_interface =
-      ParseDotted(input["interface"].get<std::string>())
+      ParseIpv4(input["interface"].get<std::string>())
           .value_or(std::array<uint8_t, 4>{});
   return settings;
 }

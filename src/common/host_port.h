@@ -3,7 +3,6 @@
 
 #include <array>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 
@@ -32,9 +31,6 @@ std::string UrlHost(std::string_view host);
 
 // "a.b.c.d"
 std::string Dotted(const std::array<uint8_t, 4>& address);
-
-// The IPv4 address "a.b.c.d"; nullopt for anything else.
-std::optional<std::array<uint8_t, 4>> ParseDotted(std::string_view text);
 
 }  // namespace wsc_server
 

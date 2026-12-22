@@ -1,7 +1,5 @@
 #include "src/common/host_port.h"
 
-#include <array>
-#include <cstdint>
 #include <string_view>
 
 #include "absl/status/statusor.h"
@@ -46,14 +44,8 @@ TEST(HostPortTest, UrlHostBracketsIpv6Only) {
   EXPECT_EQ(UrlHost("desk.local"), "desk.local");
 }
 
-TEST(HostPortTest, DottedRoundTrips) {
-  constexpr std::array<uint8_t, 4> kAddress = {192, 168, 1, 255};
-  EXPECT_EQ(Dotted(kAddress), "192.168.1.255");
-  EXPECT_EQ(ParseDotted("192.168.1.255"), kAddress);
-  for (const std::string_view text :
-       {"", "192.168.1", "192.168.1.256", "192.168.1.1:80", "::1", "desk"}) {
-    EXPECT_FALSE(ParseDotted(text).has_value()) << text;
-  }
+TEST(HostPortTest, WritesAnAddressWithDots) {
+  EXPECT_EQ(Dotted({192, 168, 1, 255}), "192.168.1.255");
 }
 
 }  // namespace

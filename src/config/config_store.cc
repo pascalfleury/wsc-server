@@ -69,11 +69,6 @@ bool RestartOnly(const Json& schema) {
                                 schema.value("x-restart-api", false));
 }
 
-absl::Status NotFound(std::string_view path) {
-  return Error(kNotFound, absl::StrCat("no such path: \"", path, "\""),
-               {{"path", path}});
-}
-
 }  // namespace
 
 absl::StatusOr<std::unique_ptr<ConfigStore>> ConfigStore::Open(

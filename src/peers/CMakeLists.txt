@@ -8,8 +8,8 @@ target_link_libraries(wsc_peers PUBLIC wsc_asio wsc_codec wsc_common wsc_config
   wsc_discovery wsc_metrics wsc_output_dmx512 wsc_output_wsc wsc_outputs wsc_routing wsc_shaping wsc_usb_dmx_api
   nlohmann_json::nlohmann_json absl::flat_hash_map absl::inlined_vector
   absl::statusor absl::synchronization absl::time
-  PRIVATE httplib::httplib absl::algorithm_container absl::flat_hash_set
-  absl::log absl::status absl::strings)
+  PRIVATE wsc_platform httplib::httplib absl::algorithm_container
+  absl::flat_hash_set absl::log absl::status absl::strings)
 
 wsc_add_test(reach_test wsc_peers)
 wsc_add_test(peer_directory_test wsc_peers httplib::httplib)
