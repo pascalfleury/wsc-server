@@ -34,7 +34,8 @@ absl::Status UniverseStream::Apply(SourceId source, uint8_t priority,
       !status.ok() || values.empty()) {
     return status;
   }
-  Publish();
+  // Ignored, with nobody else there: the last frame stays.
+  if (!merge_.empty()) Publish();
   return absl::OkStatus();
 }
 

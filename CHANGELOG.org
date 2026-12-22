@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- A console that writes only to locked channels no longer turns off the lights that the universe holds.
 - The server no longer ends when it cannot start again after a network change; it tries again every second until it can.
 - A server that booted without its saved settings tries them again when the network changes, and =/info/server/last_restart= keeps the error until they run.
 - A network interface that disappears while the server starts is logged and left out of the sACN multicast; it stopped the whole start.

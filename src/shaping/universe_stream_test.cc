@@ -94,5 +94,26 @@ TEST(UniverseStreamTest, ReleaseWaitsForLockedRanges) {
   EXPECT_TRUE(stream.Locks().empty());
 }
 
+// Nobody controls the universe any more; a write that is ignored must not
+// put its other channels to 0.
+TEST(UniverseStreamTest, AnIgnoredWriteKeepsTheHeldFrame) {
+  UniverseStreamConfig config = Config(LossAction::kHold);
+  config.ranges[kUniverse] = {{.first = 1,
+                               .last = 1,
+                               .merge = ChannelRange::Merge::kExclusive,
+                               .on_loss = RangeLoss::kHold,
+                               .safe_value = {}}};
+  UniverseStream stream(config, kUniverse);
+  ASSERT_TRUE(stream.Apply(kA, 100, 1, std::vector<uint8_t>{5, 200}).ok());
+  ASSERT_NE(stream.Poll(kStart), nullptr);
+  EXPECT_EQ(stream.Remove(kA), UniverseStream::Removal::kRemaining);
+
+  ASSERT_TRUE(stream.Apply(kB, 100, 1, std::vector<uint8_t>{9}).ok());
+  const UniverseFrame* frame = stream.Poll(kStart + absl::Seconds(1));
+  ASSERT_NE(frame, nullptr);
+  EXPECT_THAT(frame->channels().first(2), ElementsAre(5, 200));
+  EXPECT_EQ(stream.priority(), 100);
+}
+
 }  // namespace
 }  // namespace wsc_server
