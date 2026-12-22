@@ -28,6 +28,7 @@
 #include "src/peers/reach.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/controller.h"
+#include "src/shaping/range_locks.h"
 #include "src/shaping/universe_stream.h"
 #include "src/usb_dmx/api/device_table.h"
 #include "src/usb_dmx/api/dmx_ports.h"
@@ -116,14 +117,14 @@ std::vector<DeviceTable::Device> MidiDevices(const MidiPorts::Table& outputs,
                                              const MidiPorts::Table& inputs);
 
 // Runs its argument on an output's strand with the output's streams.
-using WithStreams =
-    std::function<void(absl::AnyInvocable<void(std::span<const NamedStream>)>)>;
+using WithStreams = std::function<void(
+    absl::AnyInvocable<void(std::span<UniverseStream* const>)>)>;
 
-// Registers the state node /outputs/{output}/locks: the exclusive ranges
-// whose owner was lost (D-23), keyed "<universe>:<first>-<last>@<where>".
-// A merge patch that sets a key to null releases that range.
+// Registers the state node /outputs/{output}/locks: those of `locks` that
+// are the output's (D-23), keyed "<universe>:<first>-<last>@<where>". A merge
+// patch that sets a key to null releases that range, also in the streams.
 absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
-                           const WithStreams& with_streams);
+                           RangeLocks& locks, const WithStreams& with_streams);
 
 }  // namespace wsc_server
 

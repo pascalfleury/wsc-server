@@ -118,9 +118,10 @@ class StreamsAdapter final : public OutputAdapter {
   }
 
   // Runs `use` on the strand with each stream.
-  void WithStreams(absl::AnyInvocable<void(std::span<const NamedStream>)> use) {
+  void WithStreams(
+      absl::AnyInvocable<void(std::span<UniverseStream* const>)> use) {
     Post([use = std::move(use)](Streams& streams, absl::Time) mutable {
-      use(streams.Named());
+      use(streams.Universes());
     });
   }
 

@@ -57,15 +57,15 @@ class Dmx512Streams {
   // Takes the source out of every stream; a port whose stream is released is
   // given back.
   void Remove(SourceId source);
-  // Each stream ("port <id>"), for its locked ranges (D-23).
-  std::vector<NamedStream> Named();
+  // Each stream, for its locked ranges (D-23). All ports of a universe share
+  // their name, "all": a port's number may be another's after a restart.
+  std::vector<UniverseStream*> Universes();
   // Sends every stream that is due; returns the next deadline.
   absl::Time Tick(absl::Time now);
 
  private:
   struct Stream {
     std::shared_ptr<usb_dmx::DmxPort> port;
-    uint16_t universe_id;
     UniverseStream universe;
   };
 

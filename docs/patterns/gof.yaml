@@ -292,7 +292,7 @@ patterns:
     cpp: Ranges, std::span, begin/end. Expose std::span<const T> instead of the container.
     related: [Composite, Visitor]
     here:
-      - src/outputs/streams_adapter.h — WithStreams hands out std::span<const NamedStream>.
+      - src/outputs/streams_adapter.h — WithStreams hands out std::span<UniverseStream* const>.
 
   - name: Mediator
     category: behavioral

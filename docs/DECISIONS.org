@@ -257,7 +257,7 @@ Art-Net 4 forbids broadcasting ArtDmx: a controller unicasts each universe to th
 :END:
 The server exposes =cfg= (settings, persisted), =state= (runtime, writable) and =info= (read-only), as WLED does. Each component owns nodes at paths in these trees and may hand a key to another node. Clients read any subtree and write partial trees as JSON Merge Patch (RFC 7386); a =cfg= patch applies fully or not at all. Stored settings override command-line flags, which override defaults; each layer stays readable so a client can show where a flag differs. Clients get changes pushed as server-sent events, each a merge patch with the tree's revision. The API takes no shape from the planned web UI. Design: CONFIG.org.
 
-* D-40 Settings apply by restarting the server in its process (amended by D-47, D-48)
+* D-40 Settings apply by restarting the server in its process (amended by D-47, D-48, D-49)
 :PROPERTIES:
 :DATE: 2026-12-11
 :STATUS: confirmed
@@ -412,3 +412,19 @@ Param<int> connections{{.path = "/limits/connections",
 Range tables never change under a running show: a change of who owns a motor's channels while it moves needs safety rules of its own (D-23). The server's name already applies at once (D-29), and the interface list of D-47 does too.
 
 *Alternatives.* A table for the limits alone: removes most of the repetition, but nothing applies without a restart. Components that read the =ConfigStore= by path: no declarations to pass on, but every layer then depends on the config, and a misspelled path shows only when it runs.
+
+* D-49 Locked ranges stay locked whatever restarts
+:PROPERTIES:
+:DATE: 2026-12-22
+:STATUS: confirmed
+:END:
+The lock of an exclusive range whose owner was lost (D-23) stays until an operator releases it, also when the server restarts, crashes or loses power. Otherwise the next console to write would move the machine. The =App= keeps the locks with their loss values and saves each change to =<state_dir>/locks.json= right away. Amends D-40: these are the only levels that carry across a restart.
+
+*Rules.*
+- A lock belongs to an output, a universe and a destination. DMX512 locks belong to the universe on all its ports, named =all=: the server numbers the ports as it finds them, so a number may be another port's after a restart.
+- After a restart the server sends nothing for a lock by itself. The locked channels go out with their loss values once a console writes the universe. A machine must not move because a computer was switched on.
+- A lock holds also when the settings that run have no such range, since a server on its fallback settings has no range tables.
+- A restart locks nothing: the server ends the sessions itself then, and no console is lost. A range that had an owner goes to the first console that writes it.
+- A lock file that cannot be read stops the start, as a broken =config.json= does. Starting without it would release every lock unseen. Removing the file releases them all.
+
+*Alternatives.* In memory only: a crash or a power cut releases the locks. Sending the loss values from the start: right for a safe value, but a held speed would start a motor with nobody at a console.

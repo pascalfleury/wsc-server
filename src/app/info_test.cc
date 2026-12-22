@@ -1,5 +1,6 @@
 #include "src/app/info.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -9,6 +10,7 @@
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
 #include "src/common/config_error.h"
+#include "src/shaping/range_locks.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_stream.h"
 
@@ -167,17 +169,18 @@ TEST(InfoTest, LocksListAndReleaseLockedRanges) {
                        .merge = ChannelRange::Merge::kExclusive,
                        .on_loss = RangeLoss::kSafeValue,
                        .safe_value = {0, 0}}};
-  UniverseStream stream(config, 4);
+  RangeLocks locks;
+  config.locks = &locks;
+  UniverseStream stream(
+      config, {.output = "sacn", .where = "239.255.0.4:5568", .universe = 4});
   constexpr SourceId kSource{1};
   ASSERT_TRUE(stream.Apply(kSource, 100, 10, std::vector<uint8_t>{9, 9}).ok());
   ASSERT_EQ(stream.Remove(kSource), UniverseStream::Removal::kRemaining);
 
   config::LiveTree state;
-  ASSERT_TRUE(RegisterLocks(state, "sacn", [&stream](auto use) {
-                const NamedStream named{.where = "239.255.0.4:5568",
-                                        .universe = 4,
-                                        .stream = &stream};
-                use(std::span(&named, 1));
+  ASSERT_TRUE(RegisterLocks(state, "sacn", locks, [&stream](auto use) {
+                const std::array<UniverseStream*, 1> streams = {&stream};
+                use(streams);
               }).ok());
   constexpr std::string_view kKey = "4:10-11@239.255.0.4:5568";
   EXPECT_EQ(state.Get("/outputs/sacn/locks").value(),
@@ -193,6 +196,7 @@ TEST(InfoTest, LocksListAndReleaseLockedRanges) {
       "validation_failed");
   ASSERT_TRUE(state.Patch("/outputs/sacn/locks", {{kKey, nullptr}}).ok());
   EXPECT_TRUE(stream.Locks().empty());
+  EXPECT_TRUE(locks.All().empty());
   EXPECT_EQ(state.Get("/outputs/sacn/locks").value(), config::Json::object());
   // Idempotent: releasing it again changes nothing.
   EXPECT_TRUE(state.Patch("/outputs/sacn/locks", {{kKey, nullptr}}).ok());

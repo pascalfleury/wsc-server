@@ -17,6 +17,7 @@
 #include "absl/time/time.h"
 #include "src/api/api_server.h"
 #include "src/app/info.h"
+#include "src/app/lock_file.h"
 #include "src/app/settings.h"
 #include "src/config/config_store.h"
 #include "src/config/live_tree.h"
@@ -71,6 +72,7 @@ class App {
   // What the JSON API serves; thread-safe.
   [[nodiscard]] config::ConfigStore& store() { return *store_; }
   [[nodiscard]] const config::LiveTree& info() const { return info_; }
+  [[nodiscard]] config::LiveTree& state() { return state_; }
 
  private:
   // kRestart: with the saved settings. kAgain: with those asked for before,
@@ -78,8 +80,8 @@ class App {
   enum class Outcome : uint8_t { kStop, kRestart, kAgain };
 
   App(const Uuid& server_id, Options options,
-      std::unique_ptr<config::ConfigStore> store, config::Json cfg,
-      Settings settings);
+      std::unique_ptr<config::ConfigStore> store,
+      std::unique_ptr<LockFile> locks, config::Json cfg, Settings settings);
 
   // Builds the components from settings_, runs them until a stop or
   // restart request, and tears them down again. Fails, having torn down
@@ -103,6 +105,7 @@ class App {
   Uuid server_id_;
   Options options_;
   std::unique_ptr<config::ConfigStore> store_;
+  std::unique_ptr<LockFile> locks_;
   config::Json cfg_;   // the effective cfg settings_ came from
   Settings settings_;  // what the current generation runs with
   // Counts across restarts; the components of each generation count into it.

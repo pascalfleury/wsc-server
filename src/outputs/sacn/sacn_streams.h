@@ -74,7 +74,7 @@ class SacnStreams {
   void Remove(SourceId source);
 
   // Each stream, for its locked ranges (D-23).
-  std::vector<NamedStream> Named();
+  std::vector<UniverseStream*> Universes();
 
   // Sends every stream that is due, and every kAnnounceInterval the list of the
   // universes sent by multicast (E1.31 section 4.3); returns the next deadline
@@ -95,9 +95,9 @@ class SacnStreams {
     }
   };
   struct Stream {
-    Stream(const UniverseStreamConfig& config, uint16_t universe_id,
+    Stream(const UniverseStreamConfig& config, StreamName name,
            StreamCounters counters)
-        : universe(config, universe_id, counters) {}
+        : universe(config, std::move(name), counters) {}
 
     UniverseStream universe;
     UniverseFrame last_sent;  // repeated in the termination packets

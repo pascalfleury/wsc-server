@@ -1,6 +1,6 @@
 # The application object: the only target that may depend on every module.
 add_library(wsc_app app.cc app.h feedback_settings.cc feedback_settings.h
-  info.cc info.h midi_settings.cc midi_settings.h
+  info.cc info.h lock_file.cc lock_file.h midi_settings.cc midi_settings.h
   osc_settings.cc osc_settings.h
   settings.cc settings.h target_map_settings.cc target_map_settings.h)
 wsc_target_defaults(wsc_app)
@@ -17,3 +17,4 @@ target_link_libraries(wsc_app PUBLIC wsc_api wsc_config wsc_core wsc_discovery w
 
 wsc_add_test(app_test wsc_app)
 wsc_add_test(info_test wsc_app)
+wsc_add_test(lock_file_test wsc_app)

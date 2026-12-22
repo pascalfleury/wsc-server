@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- A locked channel range stays locked until an operator releases it, also when the server restarts, crashes or loses power; it is kept in =locks.json= next to =config.json=. The locks of DMX512 are named =@all= instead of =@port N=.
 - A console that writes only to locked channels no longer turns off the lights that the universe holds.
 - The server no longer ends when it cannot start again after a network change; it tries again every second until it can.
 - A server that booted without its saved settings tries them again when the network changes, and =/info/server/last_restart= keeps the error until they run.

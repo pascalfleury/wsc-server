@@ -68,7 +68,11 @@ absl::Status SacnStreams::Apply(SourceId source, const wsc::Packet& packet) {
   }
   if (inserted) {
     it = streams_
-             .try_emplace(key, config_.stream, key.universe, CountersFor(key))
+             .try_emplace(key, config_.stream,
+                          StreamName{.output = std::string(kName),
+                                     .where = ToString(key.destination),
+                                     .universe = key.universe},
+                          CountersFor(key))
              .first;
   }
   if (absl::Status status = it->second.universe.Apply(
@@ -172,14 +176,11 @@ void SacnStreams::SendDatagram(const Ipv4Endpoint& to, uint16_t universe,
   }
 }
 
-std::vector<NamedStream> SacnStreams::Named() {
-  std::vector<NamedStream> named;
-  for (auto& [key, stream] : streams_) {
-    named.push_back({.where = ToString(key.destination),
-                     .universe = key.universe,
-                     .stream = &stream.universe});
-  }
-  return named;
+std::vector<UniverseStream*> SacnStreams::Universes() {
+  std::vector<UniverseStream*> universes;
+  universes.reserve(streams_.size());
+  for (auto& [key, stream] : streams_) universes.push_back(&stream.universe);
+  return universes;
 }
 
 StreamCounters SacnStreams::CountersFor(const Key& key) {

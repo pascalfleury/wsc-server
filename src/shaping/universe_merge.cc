@@ -6,6 +6,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -14,6 +15,10 @@
 #include "libwsc/error.h"
 
 namespace wsc_server {
+
+std::string_view ToString(RangeLoss loss) {
+  return loss == RangeLoss::kSafeValue ? "safe_value" : "hold";
+}
 
 UniverseMerge::UniverseMerge(Config config) : config_(std::move(config)) {
   merge_.fill(config_.arbitration == Arbitration::kPriorityLtp
@@ -30,7 +35,6 @@ UniverseMerge::UniverseMerge(Config config) : config_(std::move(config)) {
                              .on_loss = range.on_loss,
                              .owner = std::nullopt,
                              .owner_priority = 0,
-                             .locked = false,
                              .holds = false});
     }
     for (size_t channel = range.first; channel <= range.last; ++channel) {
@@ -39,6 +43,13 @@ UniverseMerge::UniverseMerge(Config config) : config_(std::move(config)) {
       merge_[i] = range.merge;
       safe_on_loss_[i] = range.on_loss == RangeLoss::kSafeValue;
       safe_value_[i] = k < range.safe_value.size() ? range.safe_value[k] : 0;
+    }
+  }
+  locks_ = std::move(config_.locks);
+  for (const LockedRange& lock : locks_) {
+    std::ranges::copy(lock.values, held_.begin() + (lock.first - 1));
+    for (Exclusive& range : exclusives_) {
+      range.holds |= range.first <= lock.last && lock.first <= range.last;
     }
   }
 }
@@ -53,16 +64,8 @@ absl::Status UniverseMerge::Apply(SourceId source, uint8_t priority,
   }
   // Locked channels ignore writes (F-29); a write to nothing else is no
   // source, or its priority would take the rest of the universe.
-  const auto locked = [this](size_t channel) {
-    return std::ranges::any_of(exclusives_, [channel](const Exclusive& range) {
-      return range.locked && range.first <= channel && channel <= range.last;
-    });
-  };
-  if (std::ranges::all_of(std::views::iota(size_t{start_channel},
-                                           start_channel + values.size()),
-                          locked)) {
-    return absl::OkStatus();
-  }
+  const size_t end = start_channel + values.size() - 1;
+  if (Locked(start_channel, end)) return absl::OkStatus();
   auto it = std::ranges::find(sources_, source, &Source::id);
   if (it == sources_.end()) {
     if (sources_.size() >= config_.max_sources) {
@@ -81,9 +84,10 @@ absl::Status UniverseMerge::Apply(SourceId source, uint8_t priority,
   std::ranges::fill(it->written.begin() + (start_channel - 1),
                     it->written.begin() + (start_channel - 1) + values.size(),
                     writes_);
-  const size_t end = start_channel + values.size() - 1;
   for (Exclusive& range : exclusives_) {
-    if (range.locked || range.last < start_channel || range.first > end) {
+    if (range.last < start_channel || range.first > end ||
+        Locked(std::max(range.first, start_channel),
+               std::min<size_t>(range.last, end))) {
       continue;
     }
     if (!range.owner ||
@@ -102,11 +106,16 @@ bool UniverseMerge::Remove(SourceId source) {
   for (Exclusive& range : exclusives_) {
     if (range.owner != source) continue;
     for (size_t i = range.first - 1; i < range.last; ++i) {
+      if (Locked(i + 1, i + 1)) continue;
       held_[i] = safe_on_loss_[i] ? safe_value_[i] : last[i];
     }
     range.owner.reset();
-    range.locked = true;
     range.holds = true;
+    locks_.push_back({.first = range.first,
+                      .last = range.last,
+                      .on_loss = range.on_loss,
+                      .values = {held_.begin() + (range.first - 1),
+                                 held_.begin() + range.last}});
   }
   sources_.erase(it);
   return true;
@@ -116,7 +125,7 @@ UniverseFrame UniverseMerge::LossFrame(const UniverseFrame& last) const {
   UniverseFrame frame = last;
   size_t extent = last.size;
   for (size_t i = 0; i < frame.data.size(); ++i) {
-    if (merge_[i] == ChannelRange::Merge::kExclusive) {
+    if (merge_[i] == ChannelRange::Merge::kExclusive || Locked(i + 1, i + 1)) {
       frame.data[i] = held_[i];
     } else if (safe_on_loss_[i]) {
       frame.data[i] = safe_value_[i];
@@ -129,25 +138,21 @@ UniverseFrame UniverseMerge::LossFrame(const UniverseFrame& last) const {
   return frame;
 }
 
-std::vector<LockedRange> UniverseMerge::Locks() const {
-  std::vector<LockedRange> locks;
-  for (const Exclusive& range : exclusives_) {
-    if (range.locked) {
-      locks.push_back(
-          {.first = range.first, .last = range.last, .on_loss = range.on_loss});
-    }
-  }
-  return locks;
+bool UniverseMerge::Release(uint16_t first, uint16_t last) {
+  return std::erase_if(locks_, [first, last](const LockedRange& lock) {
+           return lock.first == first && lock.last == last;
+         }) > 0;
 }
 
-bool UniverseMerge::Release(uint16_t first, uint16_t last) {
-  for (Exclusive& range : exclusives_) {
-    if (range.locked && range.first == first && range.last == last) {
-      range.locked = false;
-      return true;
-    }
-  }
-  return false;
+bool UniverseMerge::Locked(size_t first, size_t last) const {
+  return !locks_.empty() &&
+         std::ranges::all_of(
+             std::views::iota(first, last + 1), [this](size_t channel) {
+               return std::ranges::any_of(
+                   locks_, [channel](const LockedRange& lock) {
+                     return lock.first <= channel && channel <= lock.last;
+                   });
+             });
 }
 
 const UniverseMerge::Source* UniverseMerge::Find(SourceId source) const {
@@ -202,6 +207,11 @@ UniverseFrame UniverseMerge::Merged() const {
     } else if (owner == nullptr && range.holds) {
       extent = std::max<size_t>(extent, range.last);
     }
+  }
+  for (const LockedRange& lock : locks_) {
+    std::copy(held_.begin() + (lock.first - 1), held_.begin() + lock.last,
+              frame.data.begin() + (lock.first - 1));
+    extent = std::max<size_t>(extent, lock.last);
   }
   frame.size = config_.partial_dmx ? extent : frame.data.size();
   return frame;

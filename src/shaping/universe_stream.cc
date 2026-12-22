@@ -2,28 +2,35 @@
 
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "absl/status/status.h"
+#include "src/shaping/range_locks.h"
+#include "src/shaping/universe_merge.h"
 
 namespace wsc_server {
 
 namespace {
 
 UniverseMerge::Config MergeConfig(const UniverseStreamConfig& config,
-                                  uint16_t universe) {
+                                  const StreamName& name) {
   UniverseMerge::Config merge = config.merge;
-  if (const auto it = config.ranges.find(universe); it != config.ranges.end()) {
+  if (const auto it = config.ranges.find(name.universe);
+      it != config.ranges.end()) {
     merge.ranges = it->second;
   }
+  if (config.locks != nullptr) merge.locks = config.locks->Of(name);
   return merge;
 }
 
 }  // namespace
 
 UniverseStream::UniverseStream(const UniverseStreamConfig& config,
-                               uint16_t universe, StreamCounters counters)
-    : loss_action_(config.loss_action),
-      merge_(MergeConfig(config, universe)),
+                               StreamName name, StreamCounters counters)
+    : name_(std::move(name)),
+      locks_(config.locks),
+      loss_action_(config.loss_action),
+      merge_(MergeConfig(config, name_)),
       slot_(config.limits, counters) {}
 
 absl::Status UniverseStream::Apply(SourceId source, uint8_t priority,
@@ -41,6 +48,7 @@ absl::Status UniverseStream::Apply(SourceId source, uint8_t priority,
 
 UniverseStream::Removal UniverseStream::Remove(SourceId source) {
   if (!merge_.Remove(source)) return Removal::kNotASource;
+  if (locks_ != nullptr) locks_->Add(name_, merge_.Locks());
   if (!merge_.empty()) {
     Publish();
     return Removal::kRemaining;
@@ -54,6 +62,11 @@ UniverseStream::Removal UniverseStream::Remove(SourceId source) {
     slot_.Update(last_);
   }
   return Removal::kRemaining;
+}
+
+bool UniverseStream::Release(uint16_t first, uint16_t last) {
+  if (locks_ != nullptr) locks_->Release(name_, first, last);
+  return merge_.Release(first, last);
 }
 
 void UniverseStream::Publish() {

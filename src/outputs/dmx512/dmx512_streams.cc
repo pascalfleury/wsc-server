@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -74,15 +75,11 @@ bool Dmx512Streams::Reaches(const usb_dmx::DmxPortDirectory& ports,
   return !target.ok() || !ports.Find(target->ports).empty();
 }
 
-std::vector<NamedStream> Dmx512Streams::Named() {
-  std::vector<NamedStream> named;
-  named.reserve(streams_.size());
-  for (auto& [id, stream] : streams_) {
-    named.push_back({.where = absl::StrCat("port ", id),
-                     .universe = stream.universe_id,
-                     .stream = &stream.universe});
-  }
-  return named;
+std::vector<UniverseStream*> Dmx512Streams::Universes() {
+  std::vector<UniverseStream*> universes;
+  universes.reserve(streams_.size());
+  for (auto& [id, stream] : streams_) universes.push_back(&stream.universe);
+  return universes;
 }
 
 void Dmx512Streams::Remove(SourceId source) {
@@ -120,9 +117,12 @@ absl::Status Dmx512Streams::Apply(SourceId source, const wsc::Packet& packet) {
       it = streams_
                .try_emplace(port->id(),
                             Stream{.port = port,
-                                   .universe_id = channels.universe,
                                    .universe = UniverseStream(
-                                       config_, channels.universe, counters)})
+                                       config_,
+                                       {.output = std::string(kName),
+                                        .where = "all",
+                                        .universe = channels.universe},
+                                       counters)})
                .first;
     }
     if (absl::Status status = it->second.universe.Apply(

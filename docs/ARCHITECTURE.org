@@ -173,14 +173,14 @@ libwsc/                 codec (static lib, no I/O); testing/: encoded packets fo
 libwsc_server/          sessions, WebSocket and WebRTC transports, asio.h; hooks: clock, frame,
                         packet_handler; testing/: fakes for the hooks
 src/
-├── app/                app, settings (the App's cfg nodes), info (its info nodes)
+├── app/                app, settings (the App's cfg nodes), info (its info nodes), lock_file (the locked ranges, saved)
 ├── core/               identity, uuid, atomic_file, version
 ├── config/             config_store (cfg layers, validation, persistence), live_tree (state, info), schema_check, json_pointer, merge_patch
 ├── common/             config_error (cfg value errors), json_text, address_pattern
 ├── memory/             frame_pool
 ├── metrics/            metrics: the counters, kept by the App across restarts
 ├── routing/            router (forward, stateless)
-├── shaping/            universe_merge (arbiter), universe_stream, param_streams, stream_slot, event_queue
+├── shaping/            universe_merge (arbiter), universe_stream, range_locks, param_streams, stream_slot, event_queue
 ├── feedback/           feedback_router (routes and a return shaper per session), feedback_session
 ├── artnet/             Art-Net codec: ArtDmx, ArtSync, ArtPollReply, ArtTodRequest, ArtRdm out; ArtPoll, ArtPollReply, ArtTodData, ArtRdm in
 ├── rdm/                RDM (E1.20) messages, through ETC's library

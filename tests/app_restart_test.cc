@@ -13,6 +13,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -348,6 +349,158 @@ TEST_F(AppRestartTest, ListsAnSacnSourceEverywhere) {
            .type = wsc::QueryType::kDiscover, .target_id = "", .extra = {}}}));
   EXPECT_TRUE(WaitForAnswer(client, 7, lists_it).is_array());
   EXPECT_TRUE(lists_it((*app)->info().Get("/sacn/devices").value()));
+}
+
+// The channels 1-4 of sACN universe 7 move a machine: they belong to one
+// console, and lock when it is lost (D-23).
+class RangeLocksTest : public AppRestartTest {
+ protected:
+  static constexpr std::string_view kLocks = "/outputs/sacn/locks";
+
+  // The server in `dir_`; stops when it goes.
+  class Server {
+   public:
+    explicit Server(const std::filesystem::path& dir) {
+      auto app = App::Create(
+          {.state_dir = dir,
+           .cfg_flags = {
+               {"server",
+                {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}},
+               {"outputs",
+                {{"sacn",
+                  {{"ranges",
+                    {{"7",
+                      config::Json::array({{{"first", 1},
+                                            {"last", 4},
+                                            {"merge", "exclusive"},
+                                            {"on_loss", "hold"}}})}}}}}}}}});
+      if (!app.ok()) {
+        ADD_FAILURE() << app.status();
+        return;
+      }
+      app_ = *std::move(app);
+      runner_ =
+          std::thread([this] { app_->Run(stop_.get_token()).IgnoreError(); });
+      EXPECT_TRUE(WaitForGeneration(*app_, 1));
+    }
+    ~Server() {
+      stop_.request_stop();
+      if (runner_.joinable()) runner_.join();
+    }
+    App& operator*() { return *app_; }
+    App* operator->() { return app_.get(); }
+
+    void Restart() {
+      const uint64_t before = app_->generation();
+      app_->RequestRestart();
+      EXPECT_TRUE(WaitForGeneration(*app_, before + 1));
+    }
+    config::Json Locks() { return app_->state().Get(kLocks).value(); }
+    config::Json WaitForLocks() {
+      for (int i = 0; i < 500 && Locks().empty(); ++i) {
+        absl::SleepFor(absl::Milliseconds(10));
+      }
+      return Locks();
+    }
+    std::string Url() {
+      return absl::StrCat("ws://127.0.0.1:",
+                          app_->info().Get("/server/port").value().get<int>(),
+                          "/ws");
+    }
+
+   private:
+    std::unique_ptr<App> app_;
+    std::stop_source stop_;
+    std::thread runner_;
+  };
+
+  RangeLocksTest() { receiver_.non_blocking(true); }
+
+  // Sends channels 1-5 to the receiver and waits for a frame that has them on
+  // channel 5, which any console may set. Returns its channels 1-5.
+  std::vector<uint8_t> Play(Client& client,
+                            const std::vector<uint8_t>& levels) {
+    std::vector<uint8_t> to = {127, 0, 0, 1};
+    const uint16_t port = receiver_.local_endpoint().port();
+    to.push_back(static_cast<uint8_t>(port >> 8));
+    to.push_back(static_cast<uint8_t>(port & 0xff));
+    EXPECT_TRUE(client.WaitOpen());
+    client.Send(EncodeOrDie(
+        {.header = {.flags = wsc::flags::kTransport | wsc::flags::kGateway,
+                    .id = 1},
+         .transport =
+             wsc::TransportDescriptor{.protocol = wsc::Protocol::kSacn,
+                                      .iface = wsc::Iface::kUdp,
+                                      .addr_type = wsc::AddrType::kIpv4,
+                                      .addr_data = to,
+                                      .params = {}},
+         .body = wsc::StreamChannels{
+             .universe = 7, .start_channel = 1, .values = levels}}));
+    std::array<uint8_t, e131::kMaxPacketSize> buffer{};
+    for (int i = 0; i < 500; ++i) {
+      asio::error_code ec;
+      const size_t n = receiver_.receive(asio::buffer(buffer), 0, ec);
+      if (!ec && n == buffer.size()) {
+        const auto channels = std::span(buffer).last(512).first(5);
+        if (channels[4] == levels[4]) return {channels.begin(), channels.end()};
+      }
+      if (ec) absl::SleepFor(absl::Milliseconds(10));
+    }
+    return {};
+  }
+  // A console that sets the machine's channels and is lost.
+  void LoseTheOwner(Server& server) {
+    {
+      Client owner(server.Url());
+      EXPECT_EQ(Play(owner, {10, 20, 30, 40, 50}),
+                (std::vector<uint8_t>{10, 20, 30, 40, 50}));
+    }
+    EXPECT_EQ(server.WaitForLocks().size(), 1u);
+  }
+
+  asio::io_context io_;
+  asio::ip::udp::socket receiver_{io_,
+                                  {asio::ip::make_address_v4("127.0.0.1"), 0}};
+};
+
+TEST_F(RangeLocksTest, StayUntilReleasedWhateverRestarts) {
+  config::Json locks;
+  {
+    Server server(dir_);
+    LoseTheOwner(server);
+    locks = server.Locks();
+    server.Restart();
+    EXPECT_EQ(server.Locks(), locks);
+    // The other console plays its lights; the machine stays where it was.
+    Client other(server.Url());
+    EXPECT_EQ(Play(other, {99, 99, 99, 99, 77}),
+              (std::vector<uint8_t>{10, 20, 30, 40, 77}));
+  }
+  {
+    Server server(dir_);  // the process starts again
+    EXPECT_EQ(server.Locks(), locks);
+    Client other(server.Url());
+    EXPECT_EQ(Play(other, {99, 99, 99, 99, 78}),
+              (std::vector<uint8_t>{10, 20, 30, 40, 78}));
+    ASSERT_EQ(locks.size(), 1u);
+    ASSERT_TRUE(
+        server->state().Patch(kLocks, {{locks.begin().key(), nullptr}}).ok());
+    EXPECT_TRUE(server.Locks().empty());
+    EXPECT_EQ(Play(other, {99, 99, 99, 99, 79}),
+              (std::vector<uint8_t>{99, 99, 99, 99, 79}));
+  }
+  Server server(dir_);
+  EXPECT_TRUE(server.Locks().empty());
+}
+
+// The server ends the sessions itself then: their consoles are not lost.
+TEST_F(RangeLocksTest, ARestartLocksNothing) {
+  Server server(dir_);
+  Client owner(server.Url());
+  EXPECT_FALSE(Play(owner, {10, 20, 30, 40, 50}).empty());
+  server.Restart();
+  absl::SleepFor(absl::Milliseconds(100));
+  EXPECT_TRUE(server.Locks().empty());
 }
 
 }  // namespace

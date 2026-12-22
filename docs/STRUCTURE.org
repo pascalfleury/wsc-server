@@ -158,6 +158,7 @@ class RdmAdapter
 class WscLink
 class UniverseStream
 class UniverseMerge
+class RangeLocks
 class "StreamSlot<T>" as StreamSlot
 class SacnInput
 class FeedbackRouter
@@ -186,6 +187,7 @@ StreamsAdapter *-- Dmx512Streams
 SacnStreams *-- "many" UniverseStream
 ArtNetStreams *-- "many" UniverseStream
 UniverseStream *-- UniverseMerge
+UniverseStream --> RangeLocks : keeps its locks
 UniverseStream *-- StreamSlot
 WsServer --> FramePool : AcquireCopy()
 interface FeedbackSink

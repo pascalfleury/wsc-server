@@ -180,21 +180,26 @@ absl::StatusOr<std::unique_ptr<App>> App::Create(const Options& options) {
   absl::StatusOr<std::unique_ptr<config::ConfigStore>> store =
       config::ConfigStore::Open(options.state_dir / "config.json");
   if (!store.ok()) return store.status();
+  absl::StatusOr<std::unique_ptr<LockFile>> locks =
+      LockFile::Open(options.state_dir / "locks.json");
+  if (!locks.ok()) return locks.status();
   RETURN_IF_ERROR(RegisterSettings(**store, options.cfg_flags));
   absl::StatusOr<config::Json> cfg = (*store)->Get("");
   if (!cfg.ok()) return cfg.status();
   absl::StatusOr<Settings> settings = ReadSettings(*cfg);
   if (!settings.ok()) return settings.status();
   return absl::WrapUnique(new App(*server_id, options, *std::move(store),
-                                  *std::move(cfg), *std::move(settings)));
+                                  *std::move(locks), *std::move(cfg),
+                                  *std::move(settings)));
 }
 
 App::App(const Uuid& server_id, Options options,
-         std::unique_ptr<config::ConfigStore> store, config::Json cfg,
-         Settings settings)
+         std::unique_ptr<config::ConfigStore> store,
+         std::unique_ptr<LockFile> locks, config::Json cfg, Settings settings)
     : server_id_(server_id),
       options_(std::move(options)),
       store_(std::move(store)),
+      locks_(std::move(locks)),
       cfg_(std::move(cfg)),
       settings_(std::move(settings)) {}
 
@@ -429,6 +434,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   sacn_config.stream.merge.arbitration = settings_.sacn_arbitration;
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
   sacn_config.stream.ranges = settings_.sacn_ranges;
+  sacn_config.stream.locks = &locks_->locks();
   sacn_config.max_streams = static_cast<size_t>(settings_.limits.streams);
   SacnAdapter sacn(
       io.get_executor(), clock, std::move(sacn_config), **udp, metrics_,
@@ -450,6 +456,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   artnet_config.stream.merge.arbitration = settings_.artnet_arbitration;
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   artnet_config.stream.ranges = settings_.artnet_ranges;
+  artnet_config.stream.locks = &locks_->locks();
   artnet_config.max_streams = static_cast<size_t>(settings_.limits.streams);
   artnet_config.max_nodes = static_cast<size_t>(settings_.limits.artnet_nodes);
   const absl::Duration artnet_poll_interval =
@@ -585,6 +592,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   });
   UniverseStreamConfig dmx512_config;
   dmx512_config.ranges = settings_.dmx512_ranges;
+  dmx512_config.locks = &locks_->locks();
   Dmx512Adapter dmx512(io.get_executor(), clock, std::move(dmx512_config),
                        usb_dmx, metrics_, {.devices = &dmx512_devices});
   RETURN_IF_ERROR(router.Register(dmx512));
@@ -701,6 +709,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   asio::steady_timer sweep(io);
   SweepPeriodically(sweep, pool);
 
+  locks_->locks().Pause(false);
   std::vector<std::jthread> threads;
   threads.reserve(ThreadCount());
   for (unsigned i = 0; i < ThreadCount(); ++i) {
@@ -748,9 +757,14 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   const auto with = [](auto& adapter) {
     return [&adapter](auto use) { adapter.WithStreams(std::move(use)); };
   };
-  absl::Status started = RegisterLocks(state_, "sacn", with(sacn));
-  if (started.ok()) started = RegisterLocks(state_, "artnet", with(artnet));
-  if (started.ok()) started = RegisterLocks(state_, "dmx512", with(dmx512));
+  absl::Status started =
+      RegisterLocks(state_, "sacn", locks_->locks(), with(sacn));
+  if (started.ok()) {
+    started = RegisterLocks(state_, "artnet", locks_->locks(), with(artnet));
+  }
+  if (started.ok()) {
+    started = RegisterLocks(state_, "dmx512", locks_->locks(), with(dmx512));
+  }
   if (started.ok()) {
     started = RegisterGenerationInfo(
         info_, {.ws = **ws,
@@ -796,6 +810,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
             << " running, WebSocket on port " << (*ws)->port()
             << " /ws, JSON API on port " << api_->port() << " /api/v1";
   const Outcome outcome = WaitForStopOrRestart(interfaces);
+  locks_->locks().Pause(true);
   remove_info();
   ws->reset();  // closes the connections first
   stop_threads();

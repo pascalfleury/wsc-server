@@ -430,33 +430,27 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
 }
 
 absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
-                           const WithStreams& with_streams) {
+                           RangeLocks& locks, const WithStreams& with_streams) {
   const std::string path = absl::StrCat("/outputs/", output, "/locks");
-  const auto key = [](const NamedStream& named, const LockedRange& lock) {
-    return absl::StrCat(named.universe, ":", lock.first, "-", lock.last, "@",
-                        named.where);
-  };
-  // Runs `use` on the strand and waits for its answer; null on timeout.
-  const auto on_strand = [with_streams](auto use) {
-    // Shared: the post may run after a timed-out wait.
-    auto promise = std::make_shared<std::promise<Json>>();
-    std::future<Json> result = promise->get_future();
-    with_streams(
-        [promise, use = std::move(use)](std::span<const NamedStream> streams) {
-          promise->set_value(use(streams));
-        });
-    if (result.wait_for(kStrandWait) != std::future_status::ready) {
-      return Json();
+  // The output's locks, by key.
+  const auto by_key = [&locks, output = std::string(output)] {
+    std::map<std::string, RangeLock> found;
+    for (RangeLock& lock : locks.All()) {
+      if (lock.stream.output != output) continue;
+      std::string key =
+          absl::StrCat(lock.stream.universe, ":", lock.range.first, "-",
+                       lock.range.last, "@", lock.stream.where);
+      found.try_emplace(std::move(key), std::move(lock));
     }
-    return result.get();
+    return found;
   };
   return state.Register(
       {.path = path,
        .schema = {{"type", "object"},
                   {"description",
                    "Exclusive channel ranges whose owner was lost: they keep "
-                   "their loss values until released by setting the key to "
-                   "null (D-23)."},
+                   "their loss values, also across restarts, until released by "
+                   "setting the key to null (D-23, D-49)."},
                   {"additionalProperties",
                    Object({{"universe", {{"type", "integer"}}},
                            {"first", {{"type", "integer"}}},
@@ -464,25 +458,19 @@ absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
                            {"on_loss", {{"type", "string"}}},
                            {"where", {{"type", "string"}}}})}},
        .get =
-           [on_strand, key] {
-             return on_strand([key](std::span<const NamedStream> streams) {
-               Json locks = Json::object();
-               for (const NamedStream& named : streams) {
-                 for (const LockedRange& lock : named.stream->Locks()) {
-                   locks[key(named, lock)] = {
-                       {"universe", named.universe},
-                       {"first", lock.first},
-                       {"last", lock.last},
-                       {"on_loss", lock.on_loss == RangeLoss::kSafeValue
-                                       ? "safe_value"
-                                       : "hold"},
-                       {"where", named.where}};
-                 }
-               }
-               return locks;
-             });
+           [by_key] {
+             Json list = Json::object();
+             for (const auto& [key, lock] : by_key()) {
+               list[key] = {{"universe", lock.stream.universe},
+                            {"first", lock.range.first},
+                            {"last", lock.range.last},
+                            {"on_loss", ToString(lock.range.on_loss)},
+                            {"where", lock.stream.where}};
+             }
+             return list;
            },
-       .patch = [on_strand, key, path](const Json& patch) -> absl::Status {
+       .patch = [by_key, &locks, with_streams,
+                 path](const Json& patch) -> absl::Status {
          std::vector<config::ValueError> errors;
          if (!patch.is_object()) {
            errors.push_back(
@@ -503,20 +491,27 @@ absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
            }
          }
          if (!errors.empty()) return config::ValidationFailed(errors);
-         // Releasing a lock that is not there changes nothing. The patch is
-         // copied: the post may run after a timed-out wait.
-         const Json done =
-             on_strand([patch, key](std::span<const NamedStream> streams) {
-               for (const NamedStream& named : streams) {
-                 for (const LockedRange& lock : named.stream->Locks()) {
-                   if (patch.contains(key(named, lock))) {
-                     named.stream->Release(lock.first, lock.last);
-                   }
-                 }
+         // Releasing a lock that is not there changes nothing. On the strand,
+         // or a stream could start with a lock that is being released. The
+         // patch is copied and the promise shared: the post may run after a
+         // timed-out wait.
+         auto promise = std::make_shared<std::promise<void>>();
+         const std::future<void> done = promise->get_future();
+         with_streams([patch, by_key, &locks,
+                       promise](std::span<UniverseStream* const> streams) {
+           for (const auto& [key, lock] : by_key()) {
+             if (!patch.contains(key)) continue;
+             // Its stream may not have started since the restart.
+             locks.Release(lock.stream, lock.range.first, lock.range.last);
+             for (UniverseStream* stream : streams) {
+               if (stream->name() == lock.stream) {
+                 stream->Release(lock.range.first, lock.range.last);
                }
-               return Json(true);
-             });
-         if (done.is_null()) {
+             }
+           }
+           promise->set_value();
+         });
+         if (done.wait_for(kStrandWait) != std::future_status::ready) {
            return config::Error(config::kInternal,
                                 absl::StrCat(path, " did not answer"), {});
          }

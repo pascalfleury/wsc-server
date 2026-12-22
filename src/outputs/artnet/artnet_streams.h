@@ -95,7 +95,7 @@ class ArtNetStreams {
   void Remove(SourceId source);
 
   // Each stream, for its locked ranges (D-23).
-  std::vector<NamedStream> Named();
+  std::vector<UniverseStream*> Universes();
 
   // Records a node from its ArtPollReply, received at `now`; Tick() forgets it
   // when it falls silent.
@@ -134,9 +134,9 @@ class ArtNetStreams {
     absl::Time last_seen;
   };
   struct Stream {
-    Stream(const UniverseStreamConfig& config, uint16_t universe_id,
+    Stream(const UniverseStreamConfig& config, StreamName name,
            StreamCounters counters)
-        : universe(config, universe_id, counters) {}
+        : universe(config, std::move(name), counters) {}
 
     UniverseStream universe;
     uint8_t sequence = 0;  // of the last packet sent; 0 before the first

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -25,6 +26,8 @@ enum class RangeLoss : uint8_t {
   kHold,       // keep the last value
   kSafeValue,  // the range's safe value
 };
+
+std::string_view ToString(RangeLoss loss);  // as in the settings
 
 // How one channel range of a DMX-family universe merges and what it does on
 // loss (DATAPATH.org, "Channel ranges"). Ranges do not overlap; channels
@@ -51,6 +54,7 @@ struct LockedRange {
   uint16_t first;
   uint16_t last;
   RangeLoss on_loss;
+  std::vector<uint8_t> values;  // its loss values, one per channel
 
   friend bool operator==(const LockedRange&, const LockedRange&) = default;
 };
@@ -78,6 +82,9 @@ class UniverseMerge {
     size_t max_sources = 8;
     bool partial_dmx = false;  // F-27
     RangeTable ranges;         // checked when saved (F-29)
+    // Locked from the start, also where `ranges` has no exclusive range: the
+    // settings that run may lack the table (a fallback).
+    std::vector<LockedRange> locks = {};
   };
 
   explicit UniverseMerge(Config config);
@@ -97,7 +104,7 @@ class UniverseMerge {
   // loss action applied.
   [[nodiscard]] UniverseFrame LossFrame(const UniverseFrame& last) const;
 
-  [[nodiscard]] std::vector<LockedRange> Locks() const;
+  [[nodiscard]] const std::vector<LockedRange>& Locks() const { return locks_; }
   // Unlocks the locked range first..last, which keeps its values until a
   // source writes it; false when no such range is locked.
   bool Release(uint16_t first, uint16_t last);
@@ -125,11 +132,12 @@ class UniverseMerge {
     RangeLoss on_loss;
     std::optional<SourceId> owner;
     uint8_t owner_priority = 0;
-    bool locked = false;
     bool holds = false;  // held_ has its loss values
   };
 
   [[nodiscard]] const Source* Find(SourceId source) const;
+  // Whether all of the channels first..last are locked.
+  [[nodiscard]] bool Locked(size_t first, size_t last) const;
 
   Config config_;
   std::vector<Source> sources_;  // few per universe: a scan beats a map
@@ -139,9 +147,10 @@ class UniverseMerge {
   std::array<ChannelRange::Merge, UniverseBuffer::kChannels> merge_{};
   std::array<bool, UniverseBuffer::kChannels> safe_on_loss_{};
   std::array<uint8_t, UniverseBuffer::kChannels> safe_value_{};
-  // Exclusive channels while their range has no owner.
+  // Exclusive channels while their range has no owner, and locked ones.
   std::array<uint8_t, UniverseBuffer::kChannels> held_{};
   std::vector<Exclusive> exclusives_;
+  std::vector<LockedRange> locks_;  // few, mostly none
 };
 
 }  // namespace wsc_server

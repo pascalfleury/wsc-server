@@ -147,7 +147,7 @@ TEST(UniverseMergeTest, LostOwnerLocksTheRangeUntilReleased) {
   ASSERT_TRUE(merge.Remove(kA));
 
   EXPECT_THAT(merge.Locks(),
-              ElementsAre(LockedRange{1, 2, RangeLoss::kSafeValue}));
+              ElementsAre(LockedRange{1, 2, RangeLoss::kSafeValue, {5, 6}}));
   ASSERT_TRUE(merge.Apply(kB, 100, 1, Values({7, 7, 9})).ok());  // ignored
   EXPECT_THAT(merge.Merged().channels().first(3), ElementsAre(5, 6, 9));
 
@@ -180,6 +180,22 @@ TEST(UniverseMergeTest, LossFrameAppliesEachRangesLossAction) {
   const UniverseFrame last = merge.Merged();
   ASSERT_TRUE(merge.Remove(kA));
   EXPECT_THAT(merge.LossFrame(last).channels().first(3), ElementsAre(40, 2, 3));
+}
+
+// The table changed at a restart: channel 2 is locked still, 3 is new.
+TEST(UniverseMergeTest, ALockCoversPartOfAnExclusiveRange) {
+  UniverseMerge::Config config =
+      WithRanges({Range(2, 3, ChannelRange::Merge::kExclusive)});
+  config.locks = {{1, 2, RangeLoss::kHold, {5, 6}}};
+  UniverseMerge merge(std::move(config));
+  ASSERT_TRUE(merge.Apply(kA, 100, 1, Values({9, 9, 9})).ok());
+  EXPECT_THAT(merge.Merged().channels().first(3), ElementsAre(5, 6, 9));
+  const UniverseFrame last = merge.Merged();
+  ASSERT_TRUE(merge.Remove(kA));
+  EXPECT_THAT(merge.LossFrame(last).channels().first(3), ElementsAre(5, 6, 9));
+  EXPECT_THAT(merge.Locks(),
+              ElementsAre(LockedRange{1, 2, RangeLoss::kHold, {5, 6}},
+                          LockedRange{2, 3, RangeLoss::kHold, {6, 9}}));
 }
 
 }  // namespace
