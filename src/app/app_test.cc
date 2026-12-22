@@ -263,10 +263,12 @@ TEST_F(AppTest, LimitsAreReadFromTheirOwnKeys) {
   ASSERT_TRUE(store.Patch("/outputs/artnet/poll_ms", 3000).ok());
   EXPECT_FALSE(store.Patch("/outputs/artnet/poll_ms", 999).ok());
   ASSERT_TRUE(store.Patch("/discovery/osc_refresh_s", 300).ok());
+  ASSERT_TRUE(store.Patch("/discovery/osc_timeout_ms", 500).ok());
   const absl::StatusOr<Settings> settings = ReadSettings(*store.Get(""));
   ASSERT_TRUE(settings.ok()) << settings.status();
   EXPECT_EQ(settings->artnet_poll_ms, 3000);
   EXPECT_EQ(settings->osc_refresh_s, 300);
+  EXPECT_EQ(settings->osc_timeout_ms, 500);
   EXPECT_EQ(settings->limits.artnet_nodes, 21);
   EXPECT_EQ(settings->limits.mdns_services, 22);
   EXPECT_EQ(settings->limits.sacn_sources, 23);

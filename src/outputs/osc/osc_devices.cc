@@ -20,9 +20,11 @@ namespace wsc_server {
 
 using config::Json;
 
-OscDevices::OscDevices(DeviceTable& devices, absl::Duration refresh)
+OscDevices::OscDevices(DeviceTable& devices, absl::Duration refresh,
+                       absl::Duration timeout)
     : devices_(devices),
       refresh_(refresh),
+      timeout_(timeout),
       thread_([this](const std::stop_token& stop) { Run(stop); }) {}
 
 OscDevices::~OscDevices() {
@@ -70,8 +72,8 @@ void OscDevices::Run(const std::stop_token& stop) {
         }
       }
     }
-    // shortcut: one after the other, and a silent device takes 4 s; ask
-    // several at once when networks have dozens of them.
+    // shortcut: one after the other, and a silent device holds up the others
+    // for its timeout; ask several at once when networks have dozens of them.
     for (const MdnsService& service : ask) {
       if (stop.stop_requested()) return;
       Ask(service);
@@ -81,7 +83,7 @@ void OscDevices::Run(const std::stop_token& stop) {
 
 void OscDevices::Ask(const MdnsService& service) {
   absl::StatusOr<Json> details =
-      FetchOscQuery({.host = service.host, .port = service.port});
+      FetchOscQuery({.host = service.host, .port = service.port}, timeout_);
   LOG_IF_EVERY_N_SEC(INFO, !details.ok(), 60)
       << "OSCQuery at " << UrlHost(service.host) << ":" << service.port << ": "
       << details.status();

@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "src/common/config_error.h"
 #include "src/common/host_port.h"
 
@@ -23,8 +24,10 @@ inline constexpr size_t kMaxOscMethodBytes = size_t{32} * 1024;
 config::Json OscQueryDetails(const config::Json& host_info,
                              const config::Json& root);
 
-// Asks the device at `server`. Blocks for up to a few seconds.
-absl::StatusOr<config::Json> FetchOscQuery(const HostPort& server);
+// Asks the device at `server`. Blocks: `timeout` is for the connection, and
+// again for each of its two answers.
+absl::StatusOr<config::Json> FetchOscQuery(const HostPort& server,
+                                           absl::Duration timeout);
 
 }  // namespace wsc_server
 

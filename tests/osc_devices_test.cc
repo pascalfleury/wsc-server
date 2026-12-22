@@ -21,6 +21,8 @@ namespace {
 
 using config::Json;
 
+constexpr absl::Duration kTimeout = absl::Seconds(2);
+
 MdnsService Service(std::string type, uint16_t port) {
   return {.key = {.type = std::move(type), .name = "Desk"},
           .host = "127.0.0.1",
@@ -48,6 +50,7 @@ class OscDevicesTest : public ::testing::Test {
         return;
       }
       ++asked_;
+      absl::SleepFor(absl::Milliseconds(delay_ms_.load()));
       response.set_content(
           R"({"FULL_PATH": "/level", "TYPE": "f", "VALUE": [0.5]})",
           "application/json");
@@ -62,6 +65,7 @@ class OscDevicesTest : public ::testing::Test {
   }
 
   std::atomic<int> asked_ = 0;
+  std::atomic<int> delay_ms_ = 0;  // before the device answers
   uint16_t port_ = 0;
   DeviceTable table_{"osc", {}, nullptr};
 
@@ -71,7 +75,7 @@ class OscDevicesTest : public ::testing::Test {
 };
 
 TEST_F(OscDevicesTest, ListsServicesAndAsksThoseWithOscQuery) {
-  OscDevices devices(table_, absl::Hours(1));
+  OscDevices devices(table_, absl::Hours(1), kTimeout);
   devices.OnServices(
       {Service("_osc._udp", 9000), Service("_oscjson._tcp", port_)});
   // Listed at once, before any answer.
@@ -109,14 +113,29 @@ TEST_F(OscDevicesTest, ListsServicesAndAsksThoseWithOscQuery) {
 }
 
 TEST_F(OscDevicesTest, AsksAgainAfterTheRefreshTime) {
-  OscDevices devices(table_, absl::Milliseconds(20));
+  OscDevices devices(table_, absl::Milliseconds(20), kTimeout);
   devices.OnServices({Service("_oscjson._tcp", port_)});
   EXPECT_TRUE(Eventually([&] { return asked_ >= 3; }));
 }
 
+TEST_F(OscDevicesTest, WaitsForASlowDeviceAsLongAsItIsTold) {
+  delay_ms_ = 400;
+  {
+    OscDevices impatient(table_, absl::Hours(1), absl::Milliseconds(100));
+    impatient.OnServices({Service("_oscjson._tcp", port_)});
+    EXPECT_TRUE(Eventually([&] { return asked_ == 1; }));
+    absl::SleepFor(absl::Milliseconds(600));
+    EXPECT_FALSE(table_.Entries()[0].contains("details"));
+  }
+  OscDevices patient(table_, absl::Hours(1), absl::Seconds(5));
+  patient.OnServices({Service("_oscjson._tcp", port_)});
+  EXPECT_TRUE(
+      Eventually([&] { return table_.Entries()[0].contains("details"); }));
+}
+
 TEST_F(OscDevicesTest, StopsAtOnceWhileItWaits) {
   const absl::Time begin = absl::Now();
-  { const OscDevices devices(table_, absl::Hours(1)); }
+  { const OscDevices devices(table_, absl::Hours(1), kTimeout); }
   EXPECT_LT(absl::Now() - begin, absl::Seconds(2));
 }
 

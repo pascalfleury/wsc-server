@@ -675,9 +675,15 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
             {"osc_refresh_s",
              Count(5, 86400,
                    "Seconds after which an OSCQuery device is asked again for "
-                   "its methods.")}}),
+                   "its methods.")},
+            {"osc_timeout_ms",
+             Count(100, 30000,
+                   "Milliseconds that an OSCQuery device has to take the "
+                   "connection, and again for each of its two answers. A "
+                   "restart of the server may wait as long.")}}),
        .defaults = {{"enabled", defaults.discovery_enabled},
-                    {"osc_refresh_s", defaults.osc_refresh_s}},
+                    {"osc_refresh_s", defaults.osc_refresh_s},
+                    {"osc_timeout_ms", defaults.osc_timeout_ms}},
        .check = nullptr,
        .apply = nullptr},
       {.path = "/limits",
@@ -822,6 +828,7 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .wsc_find_peers = cfg["outputs"]["wsc"]["find_peers"].get<bool>(),
       .discovery_enabled = cfg["discovery"]["enabled"].get<bool>(),
       .osc_refresh_s = cfg["discovery"]["osc_refresh_s"].get<int>(),
+      .osc_timeout_ms = cfg["discovery"]["osc_timeout_ms"].get<int>(),
       .limits = {.connections = cfg["limits"]["connections"].get<int>(),
                  .idle_s = cfg["limits"]["idle_s"].get<int>(),
                  .next_hop_silence_s =

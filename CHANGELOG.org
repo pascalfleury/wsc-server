@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- =/discovery/osc_timeout_ms= sets how long an OSCQuery device may take to answer (default 2000 ms).
 - =/outputs/artnet/poll_ms= sets how often Art-Net nodes are asked who they are (default 2500 ms).
 - sACN output: announces the universes it sends by multicast every 10 s, so that sACN viewers list the server.
 - =DISCOVER= and =/info/midi/devices= list the MIDI devices, with maker and model where a device answers an Identity Request.

@@ -27,8 +27,10 @@ class OscDevices {
   static constexpr std::array<std::string_view, 3> kServiceTypes = {
       "_osc._udp", "_osc._tcp", kOscQueryType};
 
-  // `devices` must outlive this.
-  OscDevices(DeviceTable& devices, absl::Duration refresh);
+  // `timeout`: how long a device may take (FetchOscQuery()). `devices` must
+  // outlive this.
+  OscDevices(DeviceTable& devices, absl::Duration refresh,
+             absl::Duration timeout);
   ~OscDevices();
   OscDevices(const OscDevices&) = delete;
   OscDevices& operator=(const OscDevices&) = delete;
@@ -51,6 +53,7 @@ class OscDevices {
 
   DeviceTable& devices_;
   const absl::Duration refresh_;
+  const absl::Duration timeout_;
   absl::Mutex mutex_;
   std::map<MdnsServiceKey, Known> known_ ABSL_GUARDED_BY(mutex_);
   bool changed_ ABSL_GUARDED_BY(mutex_) = false;

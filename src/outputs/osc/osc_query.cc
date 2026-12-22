@@ -8,6 +8,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
 #include "httplib.h"
 #include "src/common/config_error.h"
 #include "src/common/host_port.h"
@@ -95,12 +96,14 @@ Json OscQueryDetails(const Json& host_info, const Json& root) {
   return details;
 }
 
-absl::StatusOr<Json> FetchOscQuery(const HostPort& server) {
+absl::StatusOr<Json> FetchOscQuery(const HostPort& server,
+                                   absl::Duration timeout) {
   httplib::Client client(server.host, server.port);
-  client.set_connection_timeout(std::chrono::seconds(1));
-  client.set_read_timeout(std::chrono::seconds(1));
+  const std::chrono::milliseconds limit = absl::ToChronoMilliseconds(timeout);
+  client.set_connection_timeout(limit);
+  client.set_read_timeout(limit);
   // For a whole answer: the read timeout starts again at each byte.
-  client.set_max_timeout(std::chrono::seconds(2));
+  client.set_max_timeout(limit);
   client.set_payload_max_length(kMaxAnswerBytes);
   const absl::StatusOr<Json> root = Get(client, "/");
   if (!root.ok()) return root.status();

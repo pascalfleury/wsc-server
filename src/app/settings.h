@@ -95,6 +95,7 @@ struct Settings {
   // OSCQuery device again for its methods.
   bool discovery_enabled = true;
   int osc_refresh_s = 60;
+  int osc_timeout_ms = 2000;  // for its connection, and for each answer
   Limits limits;
 };
 

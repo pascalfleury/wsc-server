@@ -684,7 +684,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     } else {
       LOG(WARNING) << "sACN sources are not listed: " << discovery.status();
     }
-    osc_finder.emplace(osc_devices, absl::Seconds(settings_.osc_refresh_s));
+    osc_finder.emplace(osc_devices, absl::Seconds(settings_.osc_refresh_s),
+                       absl::Milliseconds(settings_.osc_timeout_ms));
     osc_browser.emplace(
         std::vector<std::string>(OscDevices::kServiceTypes.begin(),
                                  OscDevices::kServiceTypes.end()),
