@@ -117,14 +117,14 @@ CLOSED: [2026-12-22 Tue 00:17]
 - [X] RDMnet Controller via ETCLabs/RDMnet (Broker discovery, unsolicited responses as feedback)
 - [X] RDM UID in the prototype range
 
-* WIP Phase 10b — Downstream discovery (F-53..F-55)
-- [ ] =DISCOVER= query type (=EXT=), device-table JSON envelope, change feedback
-- [ ] Art-Net: the node table from =ArtPollReply= (phase 6 keeps the subscriptions) in =DISCOVER=, with names, MAC and ports
-- [ ] sACN universe discovery listener
-- [ ] OSC: DNS-SD browse, OSCQuery namespace fetch
-- [ ] MIDI: port enumeration, Identity Request
+* DONE Phase 10b — Downstream discovery (F-53..F-55)
+- [X] =DISCOVER= query type (=EXT=), device-table JSON envelope, change feedback
+- [X] Art-Net: the node table from =ArtPollReply= (phase 6 keeps the subscriptions) in =DISCOVER=, with names, MAC and ports
+- [X] sACN universe discovery listener
+- [X] OSC: DNS-SD browse, OSCQuery namespace fetch
+- [X] MIDI: port enumeration, Identity Request
 - [X] RDM: hook the RDM module's tables into =DISCOVER=
-- [ ] Config API =/devices=, including the USB DMX device table
+- [X] Config API: =/info/{protocol}/devices=, including the USB DMX device table
 
 * WIP Phase 11 — Interop
 - [X] Interop tests (=tests/interop/=) with the upstream JS client and gateway: the JS client against our server and against its own gateway, and our client against the JS gateway; levels to Art-Net, and keepalives
@@ -153,6 +153,7 @@ What only real devices can show. Each check runs on Linux, macOS and Windows whe
 - [ ] USB DMX, plug and replug: an Enttec Pro and an Open DMX dongle; =usb_dmx_list= shows both; =wsc-send= drives fixtures through each, and output resumes after a replug
 - [ ] USB DMX with a DMX analyser: device detection and serial numbers, Open DMX timing (on macOS: measure the break; libftdi1 fallback only if it is off), Pro, Pro Mk2 port 2, ultraDMX; unplug and replug during output
 - [ ] RDM over USB DMX: real widgets (USB_DMX.org, open points)
+- [ ] Discovery: real sACN sources, OSCQuery devices and MIDI devices that answer an Identity Request show up in =DISCOVER=
 - [ ] RDMnet: real devices, and a Broker other than ETC's
 - [ ] Linux packages: USB DMX widgets and MIDI ports work with the service running as =stage=
 
