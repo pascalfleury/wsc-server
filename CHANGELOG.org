@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- A test of the locked channel ranges no longer fails now and then; the server is unchanged.
 - A restart no longer waits for a peer or an OSC device that does not answer; the outputs were off for up to 5 seconds.
 - A locked channel range stays locked until an operator releases it, also when the server restarts, crashes or loses power; it is kept in =locks.json= next to =config.json=. The locks of DMX512 are named =@all= instead of =@port N=.
 - A console that writes only to locked channels no longer turns off the lights that the universe holds.

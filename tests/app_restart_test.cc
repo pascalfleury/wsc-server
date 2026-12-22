@@ -383,7 +383,8 @@ class RangeLocksTest : public AppRestartTest {
           std::thread([this] { app_->Run(stop_.get_token()).IgnoreError(); });
       EXPECT_TRUE(WaitForGeneration(*app_, 1));
     }
-    ~Server() {
+    ~Server() { Stop(); }
+    void Stop() {
       stop_.request_stop();
       if (runner_.joinable()) runner_.join();
     }
@@ -488,6 +489,7 @@ TEST_F(RangeLocksTest, StayUntilReleasedWhateverRestarts) {
     EXPECT_TRUE(server.Locks().empty());
     EXPECT_EQ(Play(other, {99, 99, 99, 99, 79}),
               (std::vector<uint8_t>{99, 99, 99, 99, 79}));
+    server.Stop();  // before `other` goes: a lost owner locks them again
   }
   Server server(dir_);
   EXPECT_TRUE(server.Locks().empty());
