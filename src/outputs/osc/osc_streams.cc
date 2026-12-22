@@ -49,7 +49,8 @@ OscStreams::OscStreams(Config config, DatagramSender& sender, Metrics& metrics)
     : config_(std::move(config)),
       sender_(sender),
       params_(config_.min_send_interval,
-              metrics.Stream({"outputs", std::string(kName), "params"})),
+              metrics.Stream({"outputs", std::string(kName), "params"}),
+              config_.max_streams),
       cues_sent_(metrics.At({"outputs", std::string(kName), "cues", "sent"})),
       send_errors_(metrics.At({"outputs", std::string(kName), "send_errors"})) {
 }

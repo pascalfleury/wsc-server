@@ -675,7 +675,8 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                    "path is kept per console as feedback.")},
             {"streams", Count(1, 65536,
                               "Streams (destination and universe) of each of "
-                              "the sACN and Art-Net outputs at once; one more "
+                              "the sACN and Art-Net outputs, and parameters "
+                              "of the OSC output, at once; one more "
                               "is refused with CONFIG_ERROR.")},
             {"rdm_devices", Count(1, 65536,
                                   "RDM devices the server holds from Art-Net "

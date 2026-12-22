@@ -531,8 +531,10 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   Dmx512Adapter dmx512(io.get_executor(), clock, std::move(dmx512_config),
                        usb_dmx, metrics_);
   RETURN_IF_ERROR(router.Register(dmx512));
-  OscAdapter osc(io.get_executor(), clock, {.map = settings_.osc_map}, **udp,
-                 metrics_, {.enabled = true, .networks = networks_seen});
+  OscAdapter osc(io.get_executor(), clock,
+                 {.map = settings_.osc_map,
+                  .max_streams = static_cast<size_t>(settings_.limits.streams)},
+                 **udp, metrics_, {.enabled = true, .networks = networks_seen});
   RETURN_IF_ERROR(router.Register(osc));
   MidiPorts midi_ports(
       settings_.midi_ports, settings_.midi_inputs,

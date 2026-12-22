@@ -4,12 +4,14 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
 
 #include "absl/container/btree_map.h"
 #include "absl/status/status.h"
+#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "libwsc/error.h"
 #include "src/shaping/policy.h"
@@ -33,17 +35,25 @@ class ParamStreams {
  public:
   using Loss = ParamLoss<Value>;
 
-  ParamStreams(absl::Duration min_send_interval, StreamCounters counters)
+  ParamStreams(absl::Duration min_send_interval, StreamCounters counters,
+               size_t max_streams = std::numeric_limits<size_t>::max())
       : limits_{.min_send_interval = min_send_interval,
                 .keepalive_interval = absl::ZeroDuration()},
-        counters_(counters) {}
+        counters_(counters),
+        max_streams_(max_streams) {}
 
   // Stores the newest value. With `on_loss`, which must outlive this, the
-  // source becomes the owner. CONFIG_ERROR when another source is.
+  // source becomes the owner. CONFIG_ERROR when another source is, or for one
+  // parameter more than `max_streams`.
   absl::Status Update(SourceId source, const auto& key, Value value,
                       const Loss* on_loss) {
     auto it = streams_.find(key);
     if (it == streams_.end()) {
+      if (streams_.size() >= max_streams_) {
+        return wsc::Error(wsc::ErrorCode::kConfigError,
+                          absl::StrCat("already ", max_streams_,
+                                       " parameters (/limits/streams)"));
+      }
       it =
           streams_
               .try_emplace(Key(key),
@@ -140,6 +150,7 @@ class ParamStreams {
 
   const RateLimits limits_;
   const StreamCounters counters_;
+  const size_t max_streams_;
   Map streams_;
   std::vector<typename Map::value_type*> due_;  // reused by Poll()
 };

@@ -281,6 +281,23 @@ TEST_F(OscStreamsTest, RejectsWhatOscCannotCarry) {
   EXPECT_THAT(TakeSent(), IsEmpty());
 }
 
+TEST_F(OscStreamsTest, RefusesOneParameterOverTheLimit) {
+  OscStreams streams({.map = {}, .max_streams = 2}, sender_, metrics_);
+  const auto at = [](uint16_t index) {
+    return Param({Segment::Token(0x01), Segment::Token(0x10),
+                  Segment::Index(index), Segment::Token(0x40)},
+                 1);
+  };
+  EXPECT_TRUE(Apply(streams, at(1)).ok());
+  EXPECT_TRUE(Apply(streams, at(2)).ok());
+  EXPECT_EQ(wsc::GetErrorCode(Apply(streams, at(3))),
+            wsc::ErrorCode::kConfigError);
+  EXPECT_TRUE(Apply(streams, at(1)).ok());  // one it has already
+  // Unused for over a minute: forgotten, so there is room again.
+  streams.Tick(kStart + absl::Minutes(2));
+  EXPECT_TRUE(Apply(streams, at(3), kStart + absl::Minutes(2)).ok());
+}
+
 TEST(OscAdapterTest, SendsAndReportsOnItsStrand) {
   asio::io_context io;
   FakeClock clock;
