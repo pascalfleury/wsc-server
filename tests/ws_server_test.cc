@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
@@ -74,6 +75,16 @@ TEST_F(WsServerTest, ForgetsTheSessionWhenItsClientGoes) {
   EXPECT_THAT(harness_.server().Sessions(), testing::IsEmpty());
   // Its handler went with it: the router took the source out.
   EXPECT_THAT(harness_.sacn().Removed(), testing::SizeIs(1));
+}
+
+TEST_F(WsServerTest, FailsWhenThePortIsTaken) {
+  asio::io_context io;
+  const SystemClock clock;
+  FramePool pool(clock);
+  const auto second =
+      WsServer::Create({.port = harness_.port(), .bind_address = "127.0.0.1"},
+                       io.get_executor(), nullptr, pool, clock);
+  EXPECT_EQ(second.status().code(), absl::StatusCode::kUnavailable);
 }
 
 TEST(WsServerLimitsTest, ClosesAWebSocketThatStartsNoSession) {

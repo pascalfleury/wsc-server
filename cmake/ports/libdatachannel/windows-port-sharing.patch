@@ -1,0 +1,20 @@
+--- a/src/impl/tcpserver.cpp
++++ b/src/impl/tcpserver.cpp
+@@ -127,12 +127,15 @@
+ 		if (mSock == INVALID_SOCKET)
+ 			throw std::runtime_error("TCP server socket creation failed");
+ 
+-		const sockopt_t enabled = 1;
+ 		const sockopt_t disabled = 0;
+ 
+-		// Enable REUSEADDR
++#ifndef _WIN32
++		const sockopt_t enabled = 1;
++
++		// Enable REUSEADDR (on Windows, it would share the port with other listeners)
+ 		::setsockopt(mSock, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char *>(&enabled),
+ 		             sizeof(enabled));
++#endif
+ 
+ 		// Listen on both IPv6 and IPv4
+ 		if (ai->ai_family == AF_INET6)

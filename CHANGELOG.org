@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Windows: the server no longer starts when another program already has the WebSocket port; the two could share it unnoticed.
 - The load test counts only what the server delays, not the machine that runs it.
 - Windows: DMX universes go out at up to 44 Hz; the system's coarse timer held them to about 32 Hz.
 - The server no longer starts when another program already has the port of the JSON API; the two shared it unnoticed.
