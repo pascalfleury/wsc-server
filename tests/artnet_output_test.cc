@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "libwsc/packet.h"
@@ -156,6 +157,7 @@ TEST(ArtNetOutputTest, PollsWhileActiveAndReportsTheNodesThatAnswer) {
                           .reply_port = 0,
                           .poll_to = {{.address = {127, 0, 0, 1},
                                        .port = node.local_endpoint().port()}},
+                          .poll_interval = absl::Milliseconds(400),
                           .strict = false,
                           .short_name = "s",
                           .long_name = "l",
@@ -170,6 +172,8 @@ TEST(ArtNetOutputTest, PollsWhileActiveAndReportsTheNodesThatAnswer) {
       Receive(node, std::chrono::milliseconds(300)).has_value();
   (*listener)->SetActive(true);
   const std::optional<std::vector<uint8_t>> poll = Receive(node);
+  const bool polled_again =
+      Receive(node, std::chrono::milliseconds(2000)).has_value();
   std::array<uint8_t, artnet::kPollReplySize> reply{};
   asio::error_code ec;
   // A broadcast ArtPoll reaches its sender too, which answers it: the server
@@ -200,14 +204,17 @@ TEST(ArtNetOutputTest, PollsWhileActiveAndReportsTheNodesThatAnswer) {
   const bool answered =
       got.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
   (*listener)->SetActive(false);
-  const bool polled_after = Receive(node, ArtNetListener::kPollInterval +
-                                              std::chrono::milliseconds(300))
-                                .has_value();
+  // One may be on its way already.
+  while (Receive(node, std::chrono::milliseconds(50))) {
+  }
+  const bool polled_after =
+      Receive(node, std::chrono::milliseconds(700)).has_value();
   work.reset();
   io.stop();
   runner.join();
 
   EXPECT_FALSE(polled_idle) << "polled before any stream";
+  EXPECT_TRUE(polled_again) << "not polled at the interval";
   EXPECT_FALSE(polled_after) << "polled after the last stream";
   if (!poll) FAIL() << "no ArtPoll within 5 s";
   EXPECT_THAT(std::span(*poll).subspan(8, 2), ElementsAre(0x00, 0x20));

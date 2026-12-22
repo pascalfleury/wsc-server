@@ -150,14 +150,14 @@ absl::Time ArtNetStreams::ForgetSilentNodes(absl::Time now) {
   absl::Time next = absl::InfiniteFuture();
   absl::erase_if(nodes_, [&](const auto& entry) {
     const auto& [key, node] = entry;
-    if (now - node.last_seen > kNodeTimeout) {
+    if (now - node.last_seen > config_.node_timeout) {
       if (config_.devices != nullptr) {
         config_.devices->Remove(DeviceId(key.ip, key.bind_index));
       }
       return true;
     }
-    next =
-        std::min(next, node.last_seen + kNodeTimeout + absl::Milliseconds(1));
+    next = std::min(
+        next, node.last_seen + config_.node_timeout + absl::Milliseconds(1));
     return false;
   });
   return next;

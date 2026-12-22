@@ -169,9 +169,9 @@ TEST_F(ArtNetStreamsTest, StrictForgetsNodesThatStopAnswering) {
       {.ip = {10, 0, 0, 1}, .bind_index = 0, .port_addresses = {7}}, kStart);
   const std::vector<uint8_t> values(4, 1);
   ASSERT_TRUE(strict.Apply(kSource, Channels(7, 1, values, true)).ok());
-  strict.Tick(kStart + ArtNetStreams::kNodeTimeout);
+  strict.Tick(kStart + ArtNetConfig{}.node_timeout);
   EXPECT_EQ(sender_.sent.size(), 1u);
-  strict.Tick(kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1));
+  strict.Tick(kStart + ArtNetConfig{}.node_timeout + absl::Seconds(1));
   EXPECT_EQ(sender_.sent.size(), 1u);  // the keepalive found no subscriber
 }
 
@@ -194,7 +194,7 @@ TEST_F(ArtNetStreamsTest, LeavesOutNodesOverTheLimit) {
   EXPECT_THAT(Ids(table), ElementsAre("10.0.0.1/0", "10.0.0.2/0"));
   // Once the others fall silent, a new one is kept.
   capped.OnPollReply({.ip = {10, 0, 0, 3}, .port_addresses = {1}},
-                     kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1));
+                     kStart + ArtNetConfig{}.node_timeout + absl::Seconds(1));
   EXPECT_THAT(Ids(table), ElementsAre("10.0.0.3/0"));
 }
 
@@ -226,7 +226,7 @@ TEST_F(ArtNetStreamsTest, ListsTheNodesThatAnswer) {
                   "esta": "6574"}}])"));
   // Without a stream, the tick that forgets it is still asked for.
   const absl::Time next = streams.Tick(kStart);
-  EXPECT_LE(next, kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1));
+  EXPECT_LE(next, kStart + ArtNetConfig{}.node_timeout + absl::Seconds(1));
   EXPECT_EQ(table.Entries().size(), 1u);
   EXPECT_EQ(streams.Tick(next), absl::InfiniteFuture());
   EXPECT_EQ(table.Entries().size(), 0u);

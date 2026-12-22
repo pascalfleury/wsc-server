@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- =/outputs/artnet/poll_ms= sets how often Art-Net nodes are asked who they are (default 2500 ms).
 - sACN output: announces the universes it sends by multicast every 10 s, so that sACN viewers list the server.
 - =DISCOVER= and =/info/midi/devices= list the MIDI devices, with maker and model where a device answers an Identity Request.
 - =DISCOVER= and =/info/osc/devices= list the OSC devices that announce themselves by mDNS, with their methods where they have OSCQuery.

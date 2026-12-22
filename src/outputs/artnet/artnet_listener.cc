@@ -195,7 +195,7 @@ void ArtNetListener::Poll() {
   if (artnet::EncodePoll(poll).ok()) {
     for (const Ipv4Endpoint& to : options_.poll_to) SendNow(to, poll);
   }
-  poll_timer_.expires_after(kPollInterval);
+  poll_timer_.expires_after(absl::ToChronoNanoseconds(options_.poll_interval));
   poll_timer_.async_wait([this](const asio::error_code& ec) {
     if (!ec && polling_) Poll();
   });

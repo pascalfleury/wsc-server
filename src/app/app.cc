@@ -449,6 +449,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   artnet_config.stream.ranges = settings_.artnet_ranges;
   artnet_config.max_streams = static_cast<size_t>(settings_.limits.streams);
   artnet_config.max_nodes = static_cast<size_t>(settings_.limits.artnet_nodes);
+  const absl::Duration artnet_poll_interval =
+      absl::Milliseconds(settings_.artnet_poll_ms);
+  artnet_config.node_timeout = NodeTimeout(artnet_poll_interval);
   artnet_config.devices = &artnet_devices;
   ArtNetAdapter artnet(io.get_executor(), clock, std::move(artnet_config),
                        **udp, metrics_,
@@ -464,6 +467,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
       ArtNetListener::Create(
           io.get_executor(),
           {.poll_to = artnet_broadcasts,
+           .poll_interval = artnet_poll_interval,
            .strict = settings_.artnet_strict,
            .always_poll =
                settings_.rdm_enabled ||

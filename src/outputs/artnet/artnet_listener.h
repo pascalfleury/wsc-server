@@ -2,7 +2,6 @@
 #define WSC_SERVER_SRC_OUTPUTS_ARTNET_ARTNET_LISTENER_H_
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -13,6 +12,7 @@
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "libwsc_server/asio.h"
 #include "src/artnet/artnet.h"
 #include "src/outputs/datagram_sender.h"
@@ -22,9 +22,10 @@ namespace wsc_server {
 struct ArtNetListenerOptions {
   uint16_t port = artnet::kPort;        // 0: any free port (tests)
   uint16_t reply_port = artnet::kPort;  // where pollers listen
-  // Where to send an ArtPoll every 2.5 s while active: the directed
+  // Where to send an ArtPoll every `poll_interval` while active: the directed
   // broadcast address of each interface. Empty: no polling.
   std::vector<Ipv4Endpoint> poll_to;
+  absl::Duration poll_interval = absl::Milliseconds(2500);
   // Art-Net 4 to the letter (D-38): no reply to a targeted ArtPoll (the
   // server has no ports in any range), and a random delay of up to 1 s
   // before each reply. Otherwise every ArtPoll gets an immediate reply, as
@@ -55,14 +56,12 @@ struct ArtNetListenerOptions {
 // run; destroy it only after the io_context has stopped.
 class ArtNetListener final : public DatagramSender {
  public:
-  static constexpr std::chrono::milliseconds kPollInterval{2500};
-
   static absl::StatusOr<std::unique_ptr<ArtNetListener>> Create(
       const asio::any_io_executor& executor, ArtNetListenerOptions options);
 
   // Starts receiving; call once.
   void Start();
-  // Starts polling (at once, then every kPollInterval) or stops it. Thread-
+  // Starts polling (at once, then every poll_interval) or stops it. Thread-
   // safe.
   void SetActive(bool active);
   // Sends from the listener's strand, so a failure is only logged. Thread-

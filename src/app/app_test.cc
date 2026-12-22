@@ -254,16 +254,23 @@ TEST_F(AppTest, LimitsAreReadFromTheirOwnKeys) {
                   .Patch("/limits", {{"artnet_nodes", 21},
                                      {"mdns_services", 22},
                                      {"sacn_sources", 23},
+                                     {"sacn_discovered", 28},
                                      {"feedback_events", 24},
                                      {"feedback_params", 25},
                                      {"feedback_queue", 26},
                                      {"rdmnet_commands", 27}})
                   .ok());
+  ASSERT_TRUE(store.Patch("/outputs/artnet/poll_ms", 3000).ok());
+  EXPECT_FALSE(store.Patch("/outputs/artnet/poll_ms", 999).ok());
+  ASSERT_TRUE(store.Patch("/discovery/osc_refresh_s", 300).ok());
   const absl::StatusOr<Settings> settings = ReadSettings(*store.Get(""));
   ASSERT_TRUE(settings.ok()) << settings.status();
+  EXPECT_EQ(settings->artnet_poll_ms, 3000);
+  EXPECT_EQ(settings->osc_refresh_s, 300);
   EXPECT_EQ(settings->limits.artnet_nodes, 21);
   EXPECT_EQ(settings->limits.mdns_services, 22);
   EXPECT_EQ(settings->limits.sacn_sources, 23);
+  EXPECT_EQ(settings->limits.sacn_discovered, 28);
   EXPECT_EQ(settings->limits.feedback_events, 24);
   EXPECT_EQ(settings->limits.feedback_params, 25);
   EXPECT_EQ(settings->limits.feedback_queue, 26);

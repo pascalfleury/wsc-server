@@ -24,6 +24,11 @@
 
 namespace wsc_server {
 
+// How long a node may be silent when it is polled every `poll_interval`.
+constexpr absl::Duration NodeTimeout(absl::Duration poll_interval) {
+  return 2 * poll_interval + absl::Milliseconds(500);
+}
+
 struct ArtNetConfig {
   // 44 Hz at most, repeated at least every second (ADAPTERS.org); priority +
   // HTP merge, hold on loss (D-22, D-23).
@@ -51,6 +56,9 @@ struct ArtNetConfig {
   // Nodes heard from at once: anybody on the network can send ArtPollReply,
   // so one more is left out until another falls silent.
   size_t max_nodes = 1024;
+  // A node that has not answered an ArtPoll for this long is gone: two polls
+  // of the listener and some time to answer.
+  absl::Duration node_timeout = NodeTimeout(absl::Milliseconds(2500));
   // Lists the nodes heard from (DISCOVER); null: nobody asks. Must outlive
   // the streams.
   DeviceTable* devices = nullptr;
@@ -69,9 +77,6 @@ class ArtNetStreams {
   using Sender = DatagramSender;
   static constexpr std::array kProtocols = {wsc::Protocol::kArtNet};
   static constexpr std::array kIfaces = {wsc::Iface::kUdp};
-  // A node that has not answered an ArtPoll for this long is gone: the
-  // listener polls every 2.5 s and nodes answer within 3 s (Art-Net 4).
-  static constexpr absl::Duration kNodeTimeout = absl::Milliseconds(5500);
 
   // Counts into `metrics` under /outputs/artnet (CONFIG.org, "Metrics").
   ArtNetStreams(ArtNetConfig config, DatagramSender& sender, Metrics& metrics)

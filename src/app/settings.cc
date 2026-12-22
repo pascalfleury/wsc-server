@@ -479,13 +479,20 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
              Restart({{"type", "boolean"},
                       {"description",
                        "Follow Art-Net 4 to the letter instead of doing as "
-                       "QLC+ does (D-38)."}})}}),
+                       "QLC+ does (D-38)."}})},
+            {"poll_ms",
+             Count(1000, 10000,
+                   "Milliseconds between two ArtPolls, which ask the nodes "
+                   "who they are. Art-Net 4 asks for 2500 to 3000. A node "
+                   "that is silent for two of them and half a second is "
+                   "gone.")}}),
        .defaults = {{"enabled", true},
                     {"merge", "htp"},
                     {"loss_action", "hold"},
                     {"ranges", Json::object()},
                     {"sync", false},
-                    {"strict", false}},
+                    {"strict", false},
+                    {"poll_ms", defaults.artnet_poll_ms}},
        .check = CheckOutput("/outputs/artnet", kPortAddresses),
        .apply = nullptr},
       {.path = "/outputs/wsc",
@@ -801,6 +808,7 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .artnet_enabled = artnet["enabled"].get<bool>(),
       .artnet_sync = artnet["sync"].get<bool>(),
       .artnet_strict = artnet["strict"].get<bool>(),
+      .artnet_poll_ms = artnet["poll_ms"].get<int>(),
       .rdm_enabled = cfg["outputs"]["rdm"]["enabled"].get<bool>(),
       .rdm_excluded =
           cfg["outputs"]["rdm"]["exclude"].get<std::set<uint16_t>>(),

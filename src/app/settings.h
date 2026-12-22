@@ -75,6 +75,7 @@ struct Settings {
   bool artnet_enabled = true;
   bool artnet_sync = false;
   bool artnet_strict = false;
+  int artnet_poll_ms = 2500;
   // RDM, and the Art-Net Port-Addresses it leaves alone.
   bool rdm_enabled = false;
   std::set<uint16_t> rdm_excluded;
