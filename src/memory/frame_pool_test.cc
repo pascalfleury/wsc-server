@@ -6,11 +6,14 @@
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/base/config.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
 #include "libwsc_server/frame.h"
@@ -99,6 +102,26 @@ TEST(FramePoolTest, FrameIsFreeWhenLastOwnerReleases) {
   b.reset();
   EXPECT_EQ(pool.stats().bytes_in_use, 0u);
   EXPECT_EQ(pool.stats().bytes_free, 100u);
+}
+
+// Nothing but the reference count orders the last read before the reuse; the
+// thread sanitizer checks that the pool gets this right.
+TEST(FramePoolTest, ReusesAFrameThatAnotherThreadReadLast) {
+  FakeClock clock;
+  FramePool pool(clock);
+  std::shared_ptr<Frame> frame = AcquireOrDie(pool, 16);
+  const Frame* const address = frame.get();
+  size_t read = 1;
+  std::thread reader([&read, frame = std::move(frame)]() mutable {
+    read = frame->bytes().size();
+    frame.reset();
+  });
+  // Not joined before: that would order them too.
+  absl::SleepFor(absl::Milliseconds(100));
+  const std::shared_ptr<Frame> again = AcquireOrDie(pool, 16);
+  reader.join();
+  EXPECT_EQ(again.get(), address);
+  EXPECT_EQ(read, 0u);
 }
 
 TEST(FramePoolTest, ReusesAFreeFrameWithinTheWasteLimit) {

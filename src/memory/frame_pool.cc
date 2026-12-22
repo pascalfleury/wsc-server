@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/config.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
@@ -22,6 +23,10 @@ namespace {
 // the fence orders our reuse after the last owner's release.
 bool IsFree(const std::shared_ptr<Frame>& frame) {
   if (frame.use_count() != 1) return false;
+#ifdef ABSL_HAVE_THREAD_SANITIZER
+  // It does not know fences, but sees that dropping a reference acquires.
+  std::shared_ptr<Frame>(frame).reset();
+#endif
   std::atomic_thread_fence(std::memory_order_acquire);
   return true;
 }
