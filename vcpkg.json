@@ -1,6 +1,6 @@
 {
   "name": "wsc-server",
-  "version-string": "0.3.3",
+  "version-string": "0.3.4",
   "description": "Web Show Control (WSC) gateway server",
   "homepage": "http://wsc-server.dramacontrol.org",
   "license": "GPL-3.0-or-later",
