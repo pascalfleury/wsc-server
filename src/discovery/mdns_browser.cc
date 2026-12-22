@@ -21,10 +21,11 @@ constexpr std::chrono::seconds kRetryInterval{10};
 }  // namespace
 
 bool MdnsServiceTable::Add(uint32_t interface_index, MdnsService service) {
-  if (!services_.contains(service.key) && services_.size() >= max_) {
+  if (!services_.contains(service.key) && services_.size() >= max_.Get()) {
     LOG_EVERY_N_SEC(WARNING, 60)
-        << "mDNS: " << max_ << " services held already; " << service.key.name
-        << " (" << service.key.type << ") is left out (/limits/mdns_services)";
+        << "mDNS: " << max_.Get() << " services held already; "
+        << service.key.name << " (" << service.key.type
+        << ") is left out (/limits/mdns_services)";
     return false;
   }
   auto& interfaces = services_[service.key];
@@ -57,8 +58,8 @@ std::vector<MdnsService> MdnsServiceTable::Services() const {
   return services;
 }
 
-MdnsBrowser::MdnsBrowser(std::vector<std::string> types, size_t max_services,
-                         OnChange on_change)
+MdnsBrowser::MdnsBrowser(std::vector<std::string> types,
+                         Live<size_t> max_services, OnChange on_change)
     : types_(std::move(types)),
       on_change_(std::move(on_change)),
       table_(max_services),

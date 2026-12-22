@@ -18,6 +18,7 @@
 #include "libwsc_server/packet_handler.h"
 #include "libwsc_server/rtc_transports.h"
 #include "libwsc_server/session_host.h"
+#include "libwsc_server/value.h"
 #include "rtc/rtc.h"
 
 namespace wsc_server {
@@ -45,11 +46,11 @@ class WsServer {
     uint16_t port = 4515;      // the upstream gateway's port; 0 = any free one
     std::string bind_address;  // empty = all interfaces
     // WebSockets and peer connections at once; one more is closed.
-    int max_connections = 256;
+    Live<int> max_connections = 256;
     // A WebSocket without a session or a peer, or a peer connection without
     // a WSC data channel, is closed after this long; a session has its own
     // 5 s timeout.
-    absl::Duration idle_timeout = absl::Seconds(10);
+    Live<absl::Duration> idle_timeout = absl::Seconds(10);
   };
 
   static absl::StatusOr<std::unique_ptr<WsServer>> Create(

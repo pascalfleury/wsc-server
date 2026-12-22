@@ -10,6 +10,7 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/time/time.h"
+#include "libwsc_server/value.h"
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/outputs/device_table.h"
@@ -30,7 +31,7 @@ class SacnSources {
 
   // Anybody on the network can send: one more than `max_sources` is left out
   // until another falls silent. `devices` must outlive this.
-  SacnSources(size_t max_sources, DeviceTable& devices)
+  SacnSources(Live<size_t> max_sources, DeviceTable& devices)
       : max_sources_(max_sources), devices_(devices) {}
 
   // A page of the list of the source at `from`; the table gets the source
@@ -49,7 +50,7 @@ class SacnSources {
     absl::Time last_seen;
   };
 
-  const size_t max_sources_;
+  const Live<size_t> max_sources_;
   DeviceTable& devices_;
   absl::flat_hash_map<Uuid, Source> sources_;  // by CID
 };

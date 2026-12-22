@@ -14,6 +14,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "libwsc/error.h"
+#include "libwsc_server/value.h"
 #include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/stream_slot.h"
@@ -36,7 +37,7 @@ class ParamStreams {
   using Loss = ParamLoss<Value>;
 
   ParamStreams(absl::Duration min_send_interval, StreamCounters counters,
-               size_t max_streams = std::numeric_limits<size_t>::max())
+               Live<size_t> max_streams = std::numeric_limits<size_t>::max())
       : limits_{.min_send_interval = min_send_interval,
                 .keepalive_interval = absl::ZeroDuration()},
         counters_(counters),
@@ -49,9 +50,9 @@ class ParamStreams {
                       const Loss* on_loss) {
     auto it = streams_.find(key);
     if (it == streams_.end()) {
-      if (streams_.size() >= max_streams_) {
+      if (streams_.size() >= max_streams_.Get()) {
         return wsc::Error(wsc::ErrorCode::kConfigError,
-                          absl::StrCat("already ", max_streams_,
+                          absl::StrCat("already ", max_streams_.Get(),
                                        " parameters (/limits/streams)"));
       }
       it =
@@ -150,7 +151,7 @@ class ParamStreams {
 
   const RateLimits limits_;
   const StreamCounters counters_;
-  const size_t max_streams_;
+  const Live<size_t> max_streams_;
   Map streams_;
   std::vector<typename Map::value_type*> due_;  // reused by Poll()
 };

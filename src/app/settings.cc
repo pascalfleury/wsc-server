@@ -72,14 +72,6 @@ Json Port(std::string_view description) {
                   {"description", description}});
 }
 
-// An integer limit from `minimum` to `maximum`.
-Json Count(int minimum, int maximum, std::string_view description) {
-  return Restart({{"type", "integer"},
-                  {"minimum", minimum},
-                  {"maximum", maximum},
-                  {"description", description}});
-}
-
 Json Merge() {
   return Restart({{"type", "string"},
                   {"enum", {"htp", "ltp"}},
@@ -410,15 +402,33 @@ LossAction ToLossAction(const Json& action) {
   return action == "release" ? LossAction::kRelease : LossAction::kHold;
 }
 
+// Adds the settings of `live` that belong to `node`, which has no apply yet.
+void AddLive(config::ConfigNode& node, const LiveSettings& live) {
+  std::vector<config::NumberParam*> params;
+  for (config::NumberParam* param : live.all) {
+    if (param->node() != node.path) continue;
+    node.schema["properties"][param->key()] = param->Schema();
+    node.defaults[param->key()] = param->spec().initial;
+    params.push_back(param);
+  }
+  if (params.empty()) return;
+  node.apply = [params = std::move(params)](const Json& subtree) {
+    for (config::NumberParam* param : params) {
+      param->Set(subtree[param->key()].get<int>());
+    }
+  };
+}
+
 }  // namespace
 
-absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
+absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags,
+                              LiveSettings& live) {
   const auto flags_at = [&flags](std::string_view path) {
     const Json* subtree = config::Find(flags, *config::ParsePointer(path));
     return subtree != nullptr ? *subtree : Json::object();
   };
   const Settings defaults;
-  const std::array<config::ConfigNode, 15> nodes = {{
+  std::array<config::ConfigNode, 15> nodes = {{
       {.path = "/server",
        .schema = Object(
            {{"name",
@@ -489,20 +499,13 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
              Restart({{"type", "boolean"},
                       {"description",
                        "Follow Art-Net 4 to the letter instead of doing as "
-                       "QLC+ does (D-38)."}})},
-            {"poll_ms",
-             Count(1000, 10000,
-                   "Milliseconds between two ArtPolls, which ask the nodes "
-                   "who they are. Art-Net 4 asks for 2500 to 3000. A node "
-                   "that is silent for two of them and half a second is "
-                   "gone.")}}),
+                       "QLC+ does (D-38)."}})}}),
        .defaults = {{"enabled", true},
                     {"merge", "htp"},
                     {"loss_action", "hold"},
                     {"ranges", Json::object()},
                     {"sync", false},
-                    {"strict", false},
-                    {"poll_ms", defaults.artnet_poll_ms}},
+                    {"strict", false}},
        .check = CheckOutput("/outputs/artnet", kPortAddresses),
        .apply = nullptr},
       {.path = "/outputs/wsc",
@@ -681,101 +684,13 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                        "nodes all the time and not only while Art-Net is "
                        "sent, listen for sACN sources, browse for OSC "
                        "devices, and ask MIDI devices who they are. RDM has "
-                       "its own switch, /outputs/rdm/enabled."}})},
-            {"osc_refresh_s",
-             Count(5, 86400,
-                   "Seconds after which an OSCQuery device is asked again for "
-                   "its methods.")},
-            {"osc_timeout_ms",
-             Count(100, 30000,
-                   "Milliseconds that an OSCQuery device has to take the "
-                   "connection, and again for each of its two answers. A "
-                   "restart of the server may wait as long.")}}),
-       .defaults = {{"enabled", defaults.discovery_enabled},
-                    {"osc_refresh_s", defaults.osc_refresh_s},
-                    {"osc_timeout_ms", defaults.osc_timeout_ms}},
+                       "its own switch, /outputs/rdm/enabled."}})}}),
+       .defaults = {{"enabled", defaults.discovery_enabled}},
        .check = nullptr,
        .apply = nullptr},
-      {.path = "/limits",
-       .schema = Object(
-           {{"connections",
-             Count(1, 4096,
-                   "WebSockets and WebRTC peer connections at once; one more "
-                   "is closed.")},
-            {"idle_s",
-             Count(1, 3600,
-                   "Seconds after which a connection that has started no "
-                   "WSC session is closed.")},
-            {"next_hop_silence_s",
-             Count(1, 600,
-                   "Seconds the next hop may stay silent, not even answering "
-                   "keepalives, before the link to it is closed and opened "
-                   "again.")},
-            {"osc_path_bytes",
-             Count(16, 8192,
-                   "Bytes of the longest OSC path the OSC input takes; each "
-                   "path is kept per console as feedback.")},
-            {"streams", Count(1, 65536,
-                              "Streams (destination and universe) of each of "
-                              "the sACN and Art-Net outputs, and parameters "
-                              "of the OSC output, at once; one more "
-                              "is refused with CONFIG_ERROR.")},
-            {"rdm_devices", Count(1, 65536,
-                                  "RDM devices the server holds from Art-Net "
-                                  "gateways, and from RDMnet gateways; a table "
-                                  "that would make more is dropped.")},
-            {"stream_counters",
-             Count(1, 1048576,
-                   "Output streams with counters of their own in "
-                   "/info/metrics, kept after the stream ends; further "
-                   "streams count together under \"other\".")},
-            {"artnet_nodes",
-             Count(1, 65536,
-                   "Art-Net nodes the server keeps from their ArtPollReply; "
-                   "one more is left out until another falls silent.")},
-            {"mdns_services",
-             Count(1, 4096,
-                   "Services each mDNS search keeps: peers, RDMnet "
-                   "Brokers and OSC devices; one more is left out until "
-                   "another goes.")},
-            {"sacn_sources", Count(1, 1024,
-                                   "sACN sources of each input universe at "
-                                   "once; packets from one more are dropped.")},
-            {"sacn_discovered",
-             Count(1, 4096,
-                   "sACN sources listed from their universe discovery; one "
-                   "more is left out until another falls silent.")},
-            {"feedback_events",
-             Count(1, 65536,
-                   "Feedback events that wait for each console that does not "
-                   "keep up; further ones are dropped.")},
-            {"feedback_params",
-             Count(1, 65536,
-                   "Feedback parameters whose latest value is kept for each "
-                   "console; further ones are dropped.")},
-            {"feedback_queue",
-             Count(1, 65536,
-                   "Feedback messages that wait to be handed to the consoles; "
-                   "further ones are dropped.")},
-            {"rdmnet_commands",
-             Count(1, 65536,
-                   "RDM commands sent through RDMnet that wait for an answer; "
-                   "past that, the oldest is forgotten.")}}),
-       .defaults = {{"connections", defaults.limits.connections},
-                    {"idle_s", defaults.limits.idle_s},
-                    {"next_hop_silence_s", defaults.limits.next_hop_silence_s},
-                    {"osc_path_bytes", defaults.limits.osc_path_bytes},
-                    {"streams", defaults.limits.streams},
-                    {"rdm_devices", defaults.limits.rdm_devices},
-                    {"stream_counters", defaults.limits.stream_counters},
-                    {"artnet_nodes", defaults.limits.artnet_nodes},
-                    {"mdns_services", defaults.limits.mdns_services},
-                    {"sacn_sources", defaults.limits.sacn_sources},
-                    {"sacn_discovered", defaults.limits.sacn_discovered},
-                    {"feedback_events", defaults.limits.feedback_events},
-                    {"feedback_params", defaults.limits.feedback_params},
-                    {"feedback_queue", defaults.limits.feedback_queue},
-                    {"rdmnet_commands", defaults.limits.rdmnet_commands}},
+      {.path = "/limits",  // all in LiveSettings
+       .schema = Object(Json::object()),
+       .defaults = Json::object(),
        .check = nullptr,
        .apply = nullptr},
       {.path = "/feedback",
@@ -789,11 +704,13 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
            },
        .apply = nullptr},
   }};
-  for (const config::ConfigNode& node : nodes) {
+  for (config::ConfigNode& node : nodes) {
+    AddLive(node, live);
     if (absl::Status status = store.Register(node, flags_at(node.path));
         !status.ok()) {
       return Explain(status);
     }
+    if (node.apply) node.apply(store.Get(node.path).value());
   }
   return absl::OkStatus();
 }
@@ -824,7 +741,6 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .artnet_enabled = artnet["enabled"].get<bool>(),
       .artnet_sync = artnet["sync"].get<bool>(),
       .artnet_strict = artnet["strict"].get<bool>(),
-      .artnet_poll_ms = artnet["poll_ms"].get<int>(),
       .rdm_enabled = cfg["outputs"]["rdm"]["enabled"].get<bool>(),
       .rdm_excluded =
           cfg["outputs"]["rdm"]["exclude"].get<std::set<uint16_t>>(),
@@ -837,25 +753,6 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
           cfg["outputs"]["wsc"]["peers"].get<std::vector<std::string>>(),
       .wsc_find_peers = cfg["outputs"]["wsc"]["find_peers"].get<bool>(),
       .discovery_enabled = cfg["discovery"]["enabled"].get<bool>(),
-      .osc_refresh_s = cfg["discovery"]["osc_refresh_s"].get<int>(),
-      .osc_timeout_ms = cfg["discovery"]["osc_timeout_ms"].get<int>(),
-      .limits = {.connections = cfg["limits"]["connections"].get<int>(),
-                 .idle_s = cfg["limits"]["idle_s"].get<int>(),
-                 .next_hop_silence_s =
-                     cfg["limits"]["next_hop_silence_s"].get<int>(),
-                 .osc_path_bytes = cfg["limits"]["osc_path_bytes"].get<int>(),
-                 .streams = cfg["limits"]["streams"].get<int>(),
-                 .rdm_devices = cfg["limits"]["rdm_devices"].get<int>(),
-                 .stream_counters = cfg["limits"]["stream_counters"].get<int>(),
-                 .artnet_nodes = cfg["limits"]["artnet_nodes"].get<int>(),
-                 .mdns_services = cfg["limits"]["mdns_services"].get<int>(),
-                 .sacn_sources = cfg["limits"]["sacn_sources"].get<int>(),
-                 .sacn_discovered = cfg["limits"]["sacn_discovered"].get<int>(),
-                 .feedback_events = cfg["limits"]["feedback_events"].get<int>(),
-                 .feedback_params = cfg["limits"]["feedback_params"].get<int>(),
-                 .feedback_queue = cfg["limits"]["feedback_queue"].get<int>(),
-                 .rdmnet_commands =
-                     cfg["limits"]["rdmnet_commands"].get<int>()},
   };
   absl::StatusOr<std::optional<rdmnet::BrokerHost>> broker =
       ReadBroker(cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>());

@@ -11,6 +11,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/status/statusor.h"
 #include "libwsc_server/asio.h"
+#include "libwsc_server/value.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/broker_finder.h"
 #include "src/rdmnet/controller.h"
@@ -42,9 +43,10 @@ struct LinkEvents {
 // after the io_context has stopped.
 class Link final : public CommandSender {
  public:
-  struct Limits {            // /limits
-    size_t services = 64;    // BrokerFinder's `max_services`
-    size_t commands = 4096;  // waiting for an answer; the oldest is forgotten
+  struct Limits {                // /limits
+    Live<size_t> services = 64;  // BrokerFinder's `max_services`
+    Live<size_t> commands =
+        4096;  // waiting for an answer; the oldest is forgotten
   };
 
   // Connects to `broker`, or to the one it finds when there is none.
@@ -55,7 +57,7 @@ class Link final : public CommandSender {
   void Send(uint32_t id, Command command) override;
 
  private:
-  Link(const asio::any_io_executor& executor, size_t max_commands,
+  Link(const asio::any_io_executor& executor, Live<size_t> max_commands,
        LinkEvents events);
 
   // On the strand.
@@ -64,7 +66,7 @@ class Link final : public CommandSender {
   std::optional<uint32_t> TakeId(uint32_t sequence);
 
   asio::strand<asio::any_io_executor> strand_;
-  const size_t max_commands_;
+  const Live<size_t> max_commands_;
   LinkEvents events_;
   bool connected_ = false;
   std::map<uint32_t, uint32_t> sent_;  // ids by sequence number

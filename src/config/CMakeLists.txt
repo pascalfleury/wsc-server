@@ -1,9 +1,9 @@
 # The cfg tree: layers, validation, persistence (docs/CONFIG.org).
 add_library(wsc_config
   config_store.cc config_store.h json_pointer.cc json_pointer.h live_tree.cc
-  live_tree.h merge_patch.cc merge_patch.h schema_check.cc schema_check.h)
+  live_tree.h merge_patch.cc merge_patch.h param.h schema_check.cc schema_check.h)
 wsc_target_defaults(wsc_config)
-target_link_libraries(wsc_config PUBLIC wsc_common
+target_link_libraries(wsc_config PUBLIC wsc_common wsc_value
   nlohmann_json::nlohmann_json absl::status absl::statusor
   absl::synchronization
   PRIVATE wsc_core absl::algorithm_container absl::cord absl::log

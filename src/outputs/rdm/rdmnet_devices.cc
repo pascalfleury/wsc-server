@@ -84,12 +84,11 @@ bool RdmnetDevices::OnAnswer(const rdmnet::Answer& answer, absl::Time now) {
         others += other.uids.size();
       }
     }
-    const size_t room = std::min(
-        kMaxDevices, max_devices_ > others ? max_devices_ - others : 0);
+    const size_t max = max_devices_.Get();
+    const size_t room = std::min(kMaxDevices, max > others ? max - others : 0);
     if (room * 6 + 6 < data.size()) {
-      LOG_EVERY_N_SEC(WARNING, 5)
-          << "RDMnet: devices over the limit of " << max_devices_
-          << " left out (/limits/rdm_devices)";
+      LOG_EVERY_N_SEC(WARNING, 5) << "RDMnet: devices over the limit of " << max
+                                  << " left out (/limits/rdm_devices)";
     }
     for (size_t i = 6; i + 6 <= data.size() && table.uids.size() < room;
          i += 6) {

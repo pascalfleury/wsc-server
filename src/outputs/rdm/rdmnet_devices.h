@@ -10,6 +10,7 @@
 
 #include "absl/functional/any_invocable.h"
 #include "absl/time/time.h"
+#include "libwsc_server/value.h"
 #include "src/outputs/rdm/rdm_port.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/controller.h"
@@ -34,7 +35,7 @@ class RdmnetDevices {
   static constexpr size_t kMaxDevices = 512;     // behind one endpoint
 
   // Holds `max_devices` behind all gateways together.
-  RdmnetDevices(Sender send, size_t max_devices)
+  RdmnetDevices(Sender send, Live<size_t> max_devices)
       : send_(std::move(send)), max_devices_(max_devices) {}
 
   // All the RDMnet devices at the Broker now; none without a Broker.
@@ -61,7 +62,7 @@ class RdmnetDevices {
   };
 
   Sender send_;
-  const size_t max_devices_;
+  const Live<size_t> max_devices_;
   std::map<rdm::Uid, Gateway> gateways_;
 };
 

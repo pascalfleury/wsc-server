@@ -233,9 +233,9 @@ void WscLink::Tick() {
   bool busy = false;
   for (auto& [source, session] : sessions_) {
     if (session.socket != nullptr &&
-        now - session.last_heard > options_.silence) {
+        now - session.last_heard > options_.silence.Get()) {
       LOG_EVERY_N_SEC(WARNING, 5) << what_ << " " << options_.url
-                                  << ": silent for " << options_.silence;
+                                  << ": silent for " << options_.silence.Get();
       Close(session, absl::StrCat("the ", what_, " went silent"));
     }
     if (session.open && now - session.last_sent >= kKeepalive) {

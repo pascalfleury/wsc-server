@@ -24,7 +24,7 @@ StreamCounters Metrics::Stream(const Path& group, const Path& stream) {
   Path path = group;
   path.insert(path.end(), stream.begin(), stream.end());
   if (!stream.empty() && !streams_.contains(path)) {
-    if (streams_.size() < stream_limit_) {
+    if (streams_.size() < stream_limit_.Get()) {
       streams_.insert(path);
     } else {
       path = group;
@@ -42,7 +42,7 @@ StreamCounters Metrics::Stream(const Path& group, const Path& stream) {
           .coalesced = at("coalesced")};
 }
 
-void Metrics::SetStreamLimit(size_t limit) {
+void Metrics::SetStreamLimit(Live<size_t> limit) {
   const absl::MutexLock lock(mutex_);
   stream_limit_ = limit;
 }

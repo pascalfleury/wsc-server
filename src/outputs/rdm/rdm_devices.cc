@@ -71,9 +71,9 @@ void RdmDevices::OnTodData(const std::array<uint8_t, 4>& from,
       if (&other != &table) others += other.uids.size();
     }
   }
-  if (others + table.partial.size() > max_devices_) {
+  if (others + table.partial.size() > max_devices_.Get()) {
     LOG_EVERY_N_SEC(WARNING, 5)
-        << "RDM: a device table over the limit of " << max_devices_
+        << "RDM: a device table over the limit of " << max_devices_.Get()
         << " devices was dropped (/limits/rdm_devices)";
     table.partial.clear();
     table.next_block = -1;

@@ -15,6 +15,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "libwsc_server/asio.h"
+#include "libwsc_server/value.h"
 #include "src/discovery/mdns_announcer.h"
 
 namespace wsc_server {
@@ -44,7 +45,7 @@ class MdnsServiceTable {
  public:
   // Anybody on the network can announce services: one more than
   // `max_services` is left out until another goes.
-  explicit MdnsServiceTable(size_t max_services) : max_(max_services) {}
+  explicit MdnsServiceTable(Live<size_t> max_services) : max_(max_services) {}
 
   // Both return whether Services() changed.
   bool Add(uint32_t interface_index, MdnsService service);
@@ -55,7 +56,7 @@ class MdnsServiceTable {
   [[nodiscard]] std::vector<MdnsService> Services() const;
 
  private:
-  size_t max_;
+  Live<size_t> max_;
   // Per service, what each interface index reports; never empty.
   absl::btree_map<MdnsServiceKey, absl::btree_map<uint32_t, MdnsService>>
       services_;
@@ -100,7 +101,7 @@ class MdnsBrowser {
   using OnChange = absl::AnyInvocable<void(const std::vector<MdnsService>&)>;
 
   // `types`: e.g. "_osc._udp"; at most `max_services` (MdnsServiceTable).
-  MdnsBrowser(std::vector<std::string> types, size_t max_services,
+  MdnsBrowser(std::vector<std::string> types, Live<size_t> max_services,
               OnChange on_change);
   ~MdnsBrowser();
   MdnsBrowser(const MdnsBrowser&) = delete;

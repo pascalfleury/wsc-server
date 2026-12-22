@@ -14,6 +14,7 @@
 #include "absl/time/time.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
+#include "libwsc_server/value.h"
 #include "src/artnet/artnet.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
@@ -52,13 +53,13 @@ struct ArtNetConfig {
   // last one ends: the Art-Net listener polls only in between, as QLC+ does.
   std::function<void(bool active)> on_active;
   // Streams at once; a held stream lives until its universe is released.
-  size_t max_streams = 1024;
+  Live<size_t> max_streams = 1024;
   // Nodes heard from at once: anybody on the network can send ArtPollReply,
   // so one more is left out until another falls silent.
-  size_t max_nodes = 1024;
-  // A node that has not answered an ArtPoll for this long is gone: two polls
-  // of the listener and some time to answer.
-  absl::Duration node_timeout = NodeTimeout(absl::Milliseconds(2500));
+  Live<size_t> max_nodes = 1024;
+  // How often the listener polls: a node that is silent for NodeTimeout() of
+  // it is gone.
+  Live<absl::Duration> poll_interval = absl::Milliseconds(2500);
   // Lists the nodes heard from (DISCOVER); null: nobody asks. Must outlive
   // the streams.
   DeviceTable* devices = nullptr;
@@ -137,6 +138,8 @@ class ArtNetStreams {
   struct NodeState {
     std::vector<uint16_t> port_addresses;
     absl::Time last_seen;
+    // Of the interval when it answered: the next poll may still wait as long.
+    absl::Duration timeout;
   };
   struct Stream {
     Stream(const UniverseStreamConfig& config, StreamName name,

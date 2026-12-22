@@ -24,7 +24,7 @@ import sys
 # testing fakes have none and are not checked against the layers.
 LAYERS = [
     ("foundation", ["wsc_asio", "wsc_core", "wsc_discovery", "wsc_metrics",
-                    "wsc_platform", "wsc_version"]),
+                    "wsc_platform", "wsc_value", "wsc_version"]),
     ("protocols", ["wsc_artnet", "wsc_codec", "wsc_e131", "wsc_midi",
                    "wsc_midi_system", "wsc_osc", "wsc_rdm", "wsc_rdmnet",
                    "wsc_usb_dmx*"]),

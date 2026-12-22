@@ -61,9 +61,9 @@ absl::Status SacnStreams::Apply(SourceId source, const wsc::Packet& packet) {
 
   auto it = streams_.find(key);
   const bool inserted = it == streams_.end();
-  if (inserted && streams_.size() >= config_.max_streams) {
+  if (inserted && streams_.size() >= config_.max_streams.Get()) {
     return wsc::Error(wsc::ErrorCode::kConfigError,
-                      absl::StrCat("already ", config_.max_streams,
+                      absl::StrCat("already ", config_.max_streams.Get(),
                                    " streams (/limits/streams)"));
   }
   if (inserted) {

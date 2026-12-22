@@ -95,9 +95,9 @@ absl::Status ArtNetStreams::Apply(SourceId source, const wsc::Packet& packet) {
 
   auto it = streams_.find(key);
   const bool inserted = it == streams_.end();
-  if (inserted && streams_.size() >= config_.max_streams) {
+  if (inserted && streams_.size() >= config_.max_streams.Get()) {
     return wsc::Error(wsc::ErrorCode::kConfigError,
-                      absl::StrCat("already ", config_.max_streams,
+                      absl::StrCat("already ", config_.max_streams.Get(),
                                    " streams (/limits/streams)"));
   }
   if (inserted) {
@@ -137,17 +137,19 @@ void ArtNetStreams::UpdateActive() {
 
 void ArtNetStreams::OnPollReply(const artnet::Node& node, absl::Time now) {
   const NodeKey key{.ip = node.ip, .bind_index = node.bind_index};
-  if (!nodes_.contains(key) && nodes_.size() >= config_.max_nodes) {
+  if (!nodes_.contains(key) && nodes_.size() >= config_.max_nodes.Get()) {
     ForgetSilentNodes(now);
   }
-  if (!nodes_.contains(key) && nodes_.size() >= config_.max_nodes) {
+  if (!nodes_.contains(key) && nodes_.size() >= config_.max_nodes.Get()) {
     LOG_EVERY_N_SEC(WARNING, 60)
-        << "Art-Net: " << config_.max_nodes << " nodes heard already; "
+        << "Art-Net: " << config_.max_nodes.Get() << " nodes heard already; "
         << Dotted(node.ip) << " is left out (/limits/artnet_nodes)";
     return;
   }
   nodes_.insert_or_assign(
-      key, NodeState{.port_addresses = node.port_addresses, .last_seen = now});
+      key, NodeState{.port_addresses = node.port_addresses,
+                     .last_seen = now,
+                     .timeout = NodeTimeout(config_.poll_interval.Get())});
   if (config_.devices != nullptr) config_.devices->Put(ToDevice(node));
 }
 
@@ -155,14 +157,14 @@ absl::Time ArtNetStreams::ForgetSilentNodes(absl::Time now) {
   absl::Time next = absl::InfiniteFuture();
   absl::erase_if(nodes_, [&](const auto& entry) {
     const auto& [key, node] = entry;
-    if (now - node.last_seen > config_.node_timeout) {
+    if (now - node.last_seen > node.timeout) {
       if (config_.devices != nullptr) {
         config_.devices->Remove(DeviceId(key.ip, key.bind_index));
       }
       return true;
     }
-    next = std::min(
-        next, node.last_seen + config_.node_timeout + absl::Milliseconds(1));
+    next =
+        std::min(next, node.last_seen + node.timeout + absl::Milliseconds(1));
     return false;
   });
   return next;

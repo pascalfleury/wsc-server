@@ -82,6 +82,7 @@ class App {
   enum class Outcome : uint8_t { kStop, kRestart, kAgain };
 
   App(const Uuid& server_id, Options options,
+      std::unique_ptr<LiveSettings> live,
       std::unique_ptr<config::ConfigStore> store,
       std::unique_ptr<LockFile> locks, config::Json cfg, Settings settings);
 
@@ -107,6 +108,7 @@ class App {
 
   Uuid server_id_;
   Options options_;
+  std::unique_ptr<LiveSettings> live_;  // follows store_
   std::unique_ptr<config::ConfigStore> store_;
   std::unique_ptr<LockFile> locks_;
   config::Json cfg_;   // the effective cfg settings_ came from

@@ -269,7 +269,7 @@ TEST_F(AppRestartTest, AppliesANetworkChangeWhileItRuns) {
   ASSERT_TRUE(client.WaitOpen());
   client.Send(Keepalive(1));
   ASSERT_TRUE(client.WaitReceived(1));
-  ASSERT_TRUE((*app)->store().Patch("/limits/connections", 7).ok());
+  ASSERT_TRUE((*app)->store().Patch("/server/max_event_streams", 7).ok());
 
   const auto broadcast = [&app] {
     return (*app)->info().Get("/artnet/broadcast").value();
@@ -299,6 +299,46 @@ TEST_F(AppRestartTest, AppliesANetworkChangeWhileItRuns) {
   client.Send(Keepalive(2));
   EXPECT_TRUE(client.WaitReceived(2));
   EXPECT_EQ((*app)->store().PendingRestart().size(), 1u);
+}
+
+// A limit counts from the next connection on; those there stay (D-48).
+TEST_F(AppRestartTest, AppliesALimitWithoutARestart) {
+  const auto app = App::Create(
+      {.state_dir = dir_,
+       .cfg_flags = {
+           {"server",
+            {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}}}});
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  std::thread runner([&] { (*app)->Run(stop.get_token()).IgnoreError(); });
+  const absl::Cleanup join = [&] {
+    stop.request_stop();
+    runner.join();
+  };
+  ASSERT_TRUE(WaitForGeneration(**app, 1));
+  const auto port = (*app)->info().Get("/server/port").value().get<int>();
+  const std::string url = absl::StrCat("ws://127.0.0.1:", port, "/ws");
+  const auto answers = [](Client& client, uint8_t id) {
+    client.Send(Keepalive(id));
+    return client.WaitReceived(id);
+  };
+  Client first(url);
+  ASSERT_TRUE(first.WaitOpen());
+  ASSERT_TRUE(answers(first, 1));
+
+  ASSERT_TRUE((*app)->store().Patch("/limits/connections", 1).ok());
+  {
+    Client second(url);
+    EXPECT_TRUE(second.WaitClosed());
+  }
+  EXPECT_TRUE(answers(first, 2));
+
+  ASSERT_TRUE((*app)->store().Patch("/limits/connections", 2).ok());
+  Client third(url);
+  ASSERT_TRUE(third.WaitOpen());
+  EXPECT_TRUE(answers(third, 1));
+  EXPECT_EQ((*app)->generation(), 1u);
+  EXPECT_TRUE((*app)->store().PendingRestart().empty());
 }
 
 // Downstream discovery through the whole server (F-53, F-54): a source on the

@@ -45,7 +45,7 @@ std::optional<BrokerHost> ChooseBroker(
 
 BrokerFinder::BrokerFinder(asio::strand<asio::any_io_executor> strand,
                            std::string scope, std::optional<BrokerHost> host,
-                           size_t max_services, OnBroker on_broker)
+                           Live<size_t> max_services, OnBroker on_broker)
     : strand_(std::move(strand)),
       scope_(std::move(scope)),
       on_broker_(std::move(on_broker)),

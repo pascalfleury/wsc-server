@@ -21,7 +21,7 @@ else()
   endif()
 endif()
 wsc_target_defaults(wsc_discovery)
-target_link_libraries(wsc_discovery PUBLIC wsc_asio absl::any_invocable
+target_link_libraries(wsc_discovery PUBLIC wsc_asio wsc_value absl::any_invocable
   absl::btree absl::status absl::statusor
   PRIVATE wsc_platform absl::algorithm_container absl::log absl::strings
   absl::synchronization absl::time)

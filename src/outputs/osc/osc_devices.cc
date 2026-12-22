@@ -1,5 +1,6 @@
 #include "src/outputs/osc/osc_devices.h"
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <stop_token>
@@ -22,8 +23,8 @@ namespace wsc_server {
 
 using config::Json;
 
-OscDevices::OscDevices(DeviceTable& devices, absl::Duration refresh,
-                       absl::Duration timeout)
+OscDevices::OscDevices(DeviceTable& devices, Live<absl::Duration> refresh,
+                       Live<absl::Duration> timeout)
     : devices_(devices),
       refresh_(refresh),
       timeout_(timeout),
@@ -56,7 +57,9 @@ void OscDevices::OnServices(const std::vector<MdnsService>& services) {
 }
 
 void OscDevices::Run(const std::stop_token& stop) {
-  absl::Time refresh_at = absl::Now() + refresh_;
+  // The setting may change meanwhile: look again this often.
+  constexpr absl::Duration kLook = absl::Seconds(5);
+  absl::Time refreshed = absl::Now();
   while (!stop.stop_requested()) {
     std::vector<MdnsService> ask;
     {
@@ -64,10 +67,12 @@ void OscDevices::Run(const std::stop_token& stop) {
         return changed_ || stop.stop_requested();
       };
       const absl::MutexLock lock(mutex_);
-      mutex_.AwaitWithDeadline(absl::Condition(&wake), refresh_at);
+      mutex_.AwaitWithDeadline(
+          absl::Condition(&wake),
+          std::min(refreshed + refresh_.Get(), absl::Now() + kLook));
       changed_ = false;
-      const bool all = absl::Now() >= refresh_at;
-      if (all) refresh_at = absl::Now() + refresh_;
+      const bool all = absl::Now() >= refreshed + refresh_.Get();
+      if (all) refreshed = absl::Now();
       for (const auto& [key, known] : known_) {
         if (key.type == kOscQueryType && (all || !known.asked)) {
           ask.push_back(known.service);
@@ -85,8 +90,9 @@ void OscDevices::Run(const std::stop_token& stop) {
 
 void OscDevices::Ask(const MdnsService& service, const std::stop_token& stop) {
   std::optional<absl::StatusOr<Json>> answer = CallOrStop(
-      stop, [server = HostPort{.host = service.host, .port = service.port},
-             timeout = timeout_] { return FetchOscQuery(server, timeout); });
+      stop,
+      [server = HostPort{.host = service.host, .port = service.port},
+       timeout = timeout_.Get()] { return FetchOscQuery(server, timeout); });
   if (!answer) return;
   absl::StatusOr<Json>& details = *answer;
   LOG_IF_EVERY_N_SEC(INFO, !details.ok(), 60)

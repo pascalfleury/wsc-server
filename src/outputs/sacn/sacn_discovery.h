@@ -11,6 +11,7 @@
 #include "absl/status/statusor.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
+#include "libwsc_server/value.h"
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/outputs/device_table.h"
@@ -23,7 +24,7 @@ namespace wsc_server {
 struct SacnDiscoveryOptions {
   MulticastInterfaces interfaces;  // to listen on
   uint16_t port = e131::kPort;     // 0: any free port (tests)
-  size_t max_sources = 256;
+  Live<size_t> max_sources = 256;
   // The server's own sACN output, which is not listed: its announcements come
   // back to this computer.
   std::optional<Uuid> own_cid = std::nullopt;

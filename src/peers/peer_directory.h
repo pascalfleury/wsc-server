@@ -15,6 +15,7 @@
 #include "libwsc/packet.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
+#include "libwsc_server/value.h"
 #include "src/discovery/mdns_browser.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/wsc/wsc_link.h"
@@ -37,9 +38,9 @@ class PeerDirectory final : public Peers {
     std::string self;                 // this server's ID
     std::vector<std::string> listed;  // the JSON APIs of peers, "host:port"
     bool find = true;                 // also those that mDNS announces
-    size_t max_found = 64;            // of those (MdnsServiceTable)
+    Live<size_t> max_found = 64;      // of those (MdnsServiceTable)
     size_t max_links = 1024;          // to addresses ever seen
-    absl::Duration silence = absl::Seconds(5);  // WscLink::Options
+    Live<absl::Duration> silence = absl::Seconds(5);  // WscLink::Options
   };
 
   PeerDirectory(asio::any_io_executor executor, const Clock& clock,

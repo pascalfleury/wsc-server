@@ -2,6 +2,7 @@
 #define WSC_SERVER_SRC_APP_SETTINGS_H_
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -11,7 +12,9 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "src/config/config_store.h"
+#include "src/config/param.h"
 #include "src/feedback/feedback_router.h"
 #include "src/outputs/midi/midi_map.h"
 #include "src/outputs/osc/osc_map.h"
@@ -23,28 +26,172 @@
 
 namespace wsc_server {
 
-// The cfg values the App runs with (CONFIG.org, "Node map"), read once at
-// start. /server/name is not here: it applies live, read from the store.
-// Caps on what clients and devices on the network can make the server
-// hold (/limits).
-struct Limits {
-  int connections = 256;       // WebSockets and peer connections at once
-  int idle_s = 10;             // a connection without a session is closed after
-  int next_hop_silence_s = 5;  // a silent next hop's link is closed after
-  int osc_path_bytes = 256;    // longer OSC paths in are dropped
-  int streams = 1024;          // per sACN and Art-Net output
-  int rdm_devices = 4096;      // from Art-Net, and from RDMnet
-  int stream_counters = 4096;  // streams with counters of their own
-  int artnet_nodes = 1024;     // that answer ArtPoll
-  int mdns_services = 64;      // per mDNS search: peers, RDMnet Brokers, OSC
-  int sacn_sources = 16;       // per input universe
-  int sacn_discovered = 256;   // sources that announce their universes
-  int feedback_events = 1024;  // waiting, per console
-  int feedback_params = 4096;  // remembered, per console
-  int feedback_queue = 4096;   // messages not handed to the consoles yet
-  int rdmnet_commands = 4096;  // waiting for an answer
+// The settings that apply while the server runs (D-48). Those of /limits cap
+// what clients and devices on the network can make the server hold; a lowered
+// one refuses new things and drops nothing.
+struct LiveSettings {
+  std::vector<config::NumberParam*> all;  // first: the others add themselves
+  config::Param<int> connections{
+      all,
+      {.path = "/limits/connections",
+       .initial = 256,
+       .min = 1,
+       .max = 4096,
+       .description = "WebSockets and WebRTC peer connections at once; one "
+                      "more is closed."}};
+  config::Param<absl::Duration> idle{
+      all,
+      absl::Seconds(1),
+      {.path = "/limits/idle_s",
+       .initial = 10,
+       .min = 1,
+       .max = 3600,
+       .description = "Seconds after which a connection that has started no "
+                      "WSC session is closed."}};
+  config::Param<absl::Duration> next_hop_silence{
+      all,
+      absl::Seconds(1),
+      {.path = "/limits/next_hop_silence_s",
+       .initial = 5,
+       .min = 1,
+       .max = 600,
+       .description =
+           "Seconds the next hop may stay silent, not even answering "
+           "keepalives, before the link to it is closed and opened again."}};
+  config::Param<size_t> osc_path_bytes{
+      all,
+      {.path = "/limits/osc_path_bytes",
+       .initial = 256,
+       .min = 16,
+       .max = 8192,
+       .description = "Bytes of the longest OSC path the OSC input takes; each "
+                      "path is kept per console as feedback."}};
+  config::Param<size_t> streams{
+      all,
+      {.path = "/limits/streams",
+       .initial = 1024,
+       .min = 1,
+       .max = 65536,
+       .description = "Streams (destination and universe) of each of the sACN "
+                      "and Art-Net outputs, and parameters of the OSC output, "
+                      "at once; one more is refused with CONFIG_ERROR."}};
+  config::Param<size_t> rdm_devices{
+      all,
+      {.path = "/limits/rdm_devices",
+       .initial = 4096,
+       .min = 1,
+       .max = 65536,
+       .description =
+           "RDM devices the server holds from Art-Net gateways, and from "
+           "RDMnet gateways; a table that would make more is dropped."}};
+  config::Param<size_t> stream_counters{
+      all,
+      {.path = "/limits/stream_counters",
+       .initial = 4096,
+       .min = 1,
+       .max = 1048576,
+       .description = "Output streams with counters of their own in "
+                      "/info/metrics, kept after the stream ends; further "
+                      "streams count together under \"other\"."}};
+  config::Param<size_t> artnet_nodes{
+      all,
+      {.path = "/limits/artnet_nodes",
+       .initial = 1024,
+       .min = 1,
+       .max = 65536,
+       .description = "Art-Net nodes the server keeps from their ArtPollReply; "
+                      "one more is left out until another falls silent."}};
+  config::Param<size_t> mdns_services{
+      all,
+      {.path = "/limits/mdns_services",
+       .initial = 64,
+       .min = 1,
+       .max = 4096,
+       .description =
+           "Services each mDNS search keeps: peers, RDMnet Brokers and OSC "
+           "devices; one more is left out until another goes."}};
+  config::Param<size_t> sacn_sources{
+      all,
+      {.path = "/limits/sacn_sources",
+       .initial = 16,
+       .min = 1,
+       .max = 1024,
+       .description = "sACN sources of each input universe at once; packets "
+                      "from one more are dropped."}};
+  config::Param<size_t> sacn_discovered{
+      all,
+      {.path = "/limits/sacn_discovered",
+       .initial = 256,
+       .min = 1,
+       .max = 4096,
+       .description = "sACN sources listed from their universe discovery; one "
+                      "more is left out until another falls silent."}};
+  config::Param<size_t> feedback_events{
+      all,
+      {.path = "/limits/feedback_events",
+       .initial = 1024,
+       .min = 1,
+       .max = 65536,
+       .description = "Feedback events that wait for each console that does "
+                      "not keep up; further ones are dropped."}};
+  config::Param<size_t> feedback_params{
+      all,
+      {.path = "/limits/feedback_params",
+       .initial = 4096,
+       .min = 1,
+       .max = 65536,
+       .description = "Feedback parameters whose latest value is kept for each "
+                      "console; further ones are dropped."}};
+  config::Param<int> feedback_queue{
+      all,
+      {.path = "/limits/feedback_queue",
+       .initial = 4096,
+       .min = 1,
+       .max = 65536,
+       .description = "Feedback messages that wait to be handed to the "
+                      "consoles; further ones are dropped."}};
+  config::Param<size_t> rdmnet_commands{
+      all,
+      {.path = "/limits/rdmnet_commands",
+       .initial = 4096,
+       .min = 1,
+       .max = 65536,
+       .description = "RDM commands sent through RDMnet that wait for an "
+                      "answer; past that, the oldest is forgotten."}};
+  config::Param<absl::Duration> artnet_poll{
+      all,
+      absl::Milliseconds(1),
+      {.path = "/outputs/artnet/poll_ms",
+       .initial = 2500,
+       .min = 1000,
+       .max = 10000,
+       .description =
+           "Milliseconds between two ArtPolls, which ask the nodes who they "
+           "are. Art-Net 4 asks for 2500 to 3000. A node that is silent for "
+           "two of them and half a second is gone."}};
+  config::Param<absl::Duration> osc_refresh{
+      all,
+      absl::Seconds(1),
+      {.path = "/discovery/osc_refresh_s",
+       .initial = 60,
+       .min = 5,
+       .max = 86400,
+       .description = "Seconds after which an OSCQuery device is asked again "
+                      "for its methods."}};
+  config::Param<absl::Duration> osc_timeout{
+      all,
+      absl::Milliseconds(1),
+      {.path = "/discovery/osc_timeout_ms",
+       .initial = 2000,
+       .min = 100,
+       .max = 30000,
+       .description = "Milliseconds that an OSCQuery device has to take the "
+                      "connection, and again for each of its two answers."}};
 };
 
+// The cfg values the App runs with (CONFIG.org, "Node map"), read once at
+// start. Not here: LiveSettings, and /server/name and /server/interfaces,
+// which apply live too, read from the store.
 struct Settings {
   uint16_t port = 4515;       // ws://host:port/ws; 0 = any free port
   uint16_t api_port = 4516;   // the JSON API; 0 = any free port
@@ -75,7 +222,6 @@ struct Settings {
   bool artnet_enabled = true;
   bool artnet_sync = false;
   bool artnet_strict = false;
-  int artnet_poll_ms = 2500;
   // RDM, and the Art-Net Port-Addresses it leaves alone.
   bool rdm_enabled = false;
   std::set<uint16_t> rdm_excluded;
@@ -91,18 +237,15 @@ struct Settings {
   std::string wsc_next;  // ws://host:port; empty: no next hop (D-46)
   std::vector<std::string> wsc_peers;  // JSON APIs of peers, host:port
   bool wsc_find_peers = true;          // and those that mDNS announces
-  // Looks for the devices behind the server (F-53), and how often it asks an
-  // OSCQuery device again for its methods.
+  // Looks for the devices behind the server (F-53).
   bool discovery_enabled = true;
-  int osc_refresh_s = 60;
-  int osc_timeout_ms = 2000;  // for its connection, and for each answer
-  Limits limits;
 };
 
 // Registers the nodes of Settings, with `flags` the cfg values the command
-// line set. A rejected flag fails with the reasons in the message.
+// line set, and those of `live`, which follows the store from now on and must
+// outlive it. A rejected flag fails with the reasons in the message.
 absl::Status RegisterSettings(config::ConfigStore& store,
-                              const config::Json& flags);
+                              const config::Json& flags, LiveSettings& live);
 
 // The values of the nodes RegisterSettings added, from `cfg`, an effective
 // cfg tree.

@@ -72,7 +72,7 @@ FeedbackRouter::FeedbackRouter(const asio::any_io_executor& executor,
       dropped_(metrics.At({"feedback", "dropped"})) {}
 
 void FeedbackRouter::Publish(Feedback feedback) {
-  if (queued_.fetch_add(1) >= limits_.queued) {
+  if (queued_.fetch_add(1) >= limits_.queued.Get()) {
     queued_.fetch_sub(1);
     dropped_.Add();
     return;
@@ -128,12 +128,12 @@ void FeedbackRouter::Deliver(const Feedback& feedback) {
       continue;
     }
     if (feedback.event) {
-      if (client->events.size() < limits_.events) {
+      if (client->events.size() < limits_.events.Get()) {
         client->events.push_back(text);
       } else {
         dropped_.Add();
       }
-    } else if (client->params.size() < limits_.params ||
+    } else if (client->params.size() < limits_.params.Get() ||
                client->params.contains(key)) {
       // Nobody owns a feedback parameter, so this cannot fail.
       client->params.Update(SourceId::kNone, key, text, nullptr).IgnoreError();

@@ -13,6 +13,7 @@
 #include "absl/time/time.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
+#include "libwsc_server/value.h"
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/metrics/metrics.h"
@@ -35,7 +36,7 @@ struct SacnConfig {
       .loss_action = LossAction::kHold,
       .ranges = {}};
   // Streams at once; a held stream lives until its universe is released.
-  size_t max_streams = 1024;
+  Live<size_t> max_streams = 1024;
 };
 
 // The CID of an sACN output: name-based UUID of "sacn-output/<output id>" in

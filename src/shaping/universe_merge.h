@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "absl/status/status.h"
+#include "libwsc_server/value.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_buffer.h"
 
@@ -79,7 +80,7 @@ class UniverseMerge {
  public:
   struct Config {
     Arbitration arbitration = Arbitration::kPriorityHtp;  // outside ranges
-    size_t max_sources = 8;
+    Live<size_t> max_sources = 8;
     bool partial_dmx = false;  // F-27
     RangeTable ranges;         // checked when saved (F-29)
     // Locked from the start, also where `ranges` has no exclusive range: the

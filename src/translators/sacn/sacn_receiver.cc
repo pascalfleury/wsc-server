@@ -26,7 +26,7 @@ bool OutOfOrder(uint8_t last, uint8_t next) {
 
 SacnReceiver::SacnReceiver(std::span<const uint16_t> universes,
                            absl::flat_hash_set<Uuid> own_cids,
-                           size_t max_sources, SacnUniverseSink& sink)
+                           Live<size_t> max_sources, SacnUniverseSink& sink)
     : own_cids_(std::move(own_cids)), sink_(sink) {
   for (const uint16_t universe : universes) {
     universes_.try_emplace(universe, max_sources);

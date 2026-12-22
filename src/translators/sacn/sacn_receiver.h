@@ -7,6 +7,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/time/time.h"
+#include "libwsc_server/value.h"
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/shaping/universe_merge.h"
@@ -41,7 +42,7 @@ class SacnReceiver {
   // an output on an input universe cannot loop back. Each universe takes
   // `max_sources` at once; packets from one more are dropped.
   SacnReceiver(std::span<const uint16_t> universes,
-               absl::flat_hash_set<Uuid> own_cids, size_t max_sources,
+               absl::flat_hash_set<Uuid> own_cids, Live<size_t> max_sources,
                SacnUniverseSink& sink);
 
   // Handles one received datagram; anything that is not a usable E1.31
@@ -59,7 +60,7 @@ class SacnReceiver {
     absl::Time last_seen;
   };
   struct Universe {
-    explicit Universe(size_t max_sources)
+    explicit Universe(Live<size_t> max_sources)
         : merge({.arbitration = Arbitration::kPriorityHtp,
                  .max_sources = max_sources,
                  .partial_dmx = true,

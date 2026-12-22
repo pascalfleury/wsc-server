@@ -12,6 +12,7 @@
 
 #include "absl/base/thread_annotations.h"
 #include "absl/synchronization/mutex.h"
+#include "libwsc_server/value.h"
 
 namespace wsc_server {
 
@@ -57,7 +58,7 @@ class Metrics {
   StreamCounters Stream(const Path& group, const Path& stream = {})
       ABSL_LOCKS_EXCLUDED(mutex_);
   // How many streams (non-empty `stream` paths) get a set of their own.
-  void SetStreamLimit(size_t limit) ABSL_LOCKS_EXCLUDED(mutex_);
+  void SetStreamLimit(Live<size_t> limit) ABSL_LOCKS_EXCLUDED(mutex_);
 
   // A restart: since_restart counts from 0 again.
   void Restarted() ABSL_LOCKS_EXCLUDED(mutex_);
@@ -76,7 +77,7 @@ class Metrics {
   mutable absl::Mutex mutex_;
   std::map<Path, std::unique_ptr<Entry>> entries_ ABSL_GUARDED_BY(mutex_);
   std::set<Path> streams_ ABSL_GUARDED_BY(mutex_);  // group + stream
-  size_t stream_limit_ ABSL_GUARDED_BY(mutex_) = 4096;
+  Live<size_t> stream_limit_ ABSL_GUARDED_BY(mutex_) = 4096;
 };
 
 }  // namespace wsc_server

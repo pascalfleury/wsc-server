@@ -12,6 +12,7 @@
 #include "libwsc/packet.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
+#include "libwsc_server/value.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
 #include "testing/fake_datagram_sender.h"
@@ -42,6 +43,7 @@ struct ArtDmxView {
 ArtDmxView View(const FakeDatagramSender::Datagram& d) { return {d.bytes}; }
 
 const absl::Time kStart = absl::UnixEpoch();
+const absl::Duration kNodeTimeout = NodeTimeout(absl::Milliseconds(2500));
 constexpr std::array<uint8_t, 6> kUnicast = {10, 0, 0, 9, 0x19, 0x36};
 constexpr std::array<uint8_t, 1> kPriority120 = {120};
 constexpr SourceId kSource{1};
@@ -169,10 +171,29 @@ TEST_F(ArtNetStreamsTest, StrictForgetsNodesThatStopAnswering) {
       {.ip = {10, 0, 0, 1}, .bind_index = 0, .port_addresses = {7}}, kStart);
   const std::vector<uint8_t> values(4, 1);
   ASSERT_TRUE(strict.Apply(kSource, Channels(7, 1, values, true)).ok());
-  strict.Tick(kStart + ArtNetConfig{}.node_timeout);
+  strict.Tick(kStart + kNodeTimeout);
   EXPECT_EQ(sender_.sent.size(), 1u);
-  strict.Tick(kStart + ArtNetConfig{}.node_timeout + absl::Seconds(1));
+  strict.Tick(kStart + kNodeTimeout + absl::Seconds(1));
   EXPECT_EQ(sender_.sent.size(), 1u);  // the keepalive found no subscriber
+}
+
+// The next poll may still be as far away as when the node answered.
+TEST_F(ArtNetStreamsTest, AShorterPollIntervalKeepsTheNodes) {
+  class : public Value<absl::Duration> {
+   public:
+    [[nodiscard]] absl::Duration Get() const override { return interval; }
+    absl::Duration interval = absl::Seconds(10);
+  } setting;
+  ArtNetConfig config = Config(true);
+  config.poll_interval = setting;
+  ArtNetStreams strict(config, sender_, metrics_);
+  strict.OnPollReply(
+      {.ip = {10, 0, 0, 1}, .bind_index = 0, .port_addresses = {7}}, kStart);
+  setting.interval = absl::Seconds(1);
+  const std::vector<uint8_t> values(4, 1);
+  ASSERT_TRUE(strict.Apply(kSource, Channels(7, 1, values, true)).ok());
+  strict.Tick(kStart + absl::Seconds(9));
+  EXPECT_EQ(sender_.sent.size(), 1u);
 }
 
 // The IDs of the nodes in the table.
@@ -194,7 +215,7 @@ TEST_F(ArtNetStreamsTest, LeavesOutNodesOverTheLimit) {
   EXPECT_THAT(Ids(table), ElementsAre("10.0.0.1/0", "10.0.0.2/0"));
   // Once the others fall silent, a new one is kept.
   capped.OnPollReply({.ip = {10, 0, 0, 3}, .port_addresses = {1}},
-                     kStart + ArtNetConfig{}.node_timeout + absl::Seconds(1));
+                     kStart + kNodeTimeout + absl::Seconds(1));
   EXPECT_THAT(Ids(table), ElementsAre("10.0.0.3/0"));
 }
 
@@ -226,7 +247,7 @@ TEST_F(ArtNetStreamsTest, ListsTheNodesThatAnswer) {
                   "esta": "6574"}}])"));
   // Without a stream, the tick that forgets it is still asked for.
   const absl::Time next = streams.Tick(kStart);
-  EXPECT_LE(next, kStart + ArtNetConfig{}.node_timeout + absl::Seconds(1));
+  EXPECT_LE(next, kStart + kNodeTimeout + absl::Seconds(1));
   EXPECT_EQ(table.Entries().size(), 1u);
   EXPECT_EQ(streams.Tick(next), absl::InfiniteFuture());
   EXPECT_EQ(table.Entries().size(), 0u);

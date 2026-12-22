@@ -249,38 +249,51 @@ TEST_F(AppTest, ListsInTheSettingsAreCapped) {
               testing::ElementsAre("maxItems"));
 }
 
-// Each limit of the cfg reaches the member of its own name.
-TEST_F(AppTest, LimitsAreReadFromTheirOwnKeys) {
+// Saved values, flags and changes all reach the settings that apply live.
+TEST_F(AppTest, LiveSettingsFollowTheStore) {
+  LiveSettings live;
+  const auto open = [&]() -> std::unique_ptr<config::ConfigStore> {
+    auto store = config::ConfigStore::Open(options_.state_dir / "config.json");
+    EXPECT_TRUE(store.ok()) << store.status();
+    const absl::Status registered =
+        RegisterSettings(**store, {{"limits", {{"streams", 9}}}}, live);
+    EXPECT_TRUE(registered.ok()) << registered;
+    return *std::move(store);
+  };
+  std::unique_ptr<config::ConfigStore> store = open();
+  EXPECT_EQ(live.connections.Get(), 256);
+  EXPECT_EQ(live.streams.Get(), 9u);
+  EXPECT_EQ(live.artnet_poll.Get(), absl::Milliseconds(2500));
+
+  ASSERT_TRUE(
+      store->Patch("/limits", {{"connections", 7}, {"idle_s", 3}}).ok());
+  ASSERT_TRUE(store->Patch("/outputs/artnet/poll_ms", 3000).ok());
+  EXPECT_FALSE(store->Patch("/outputs/artnet/poll_ms", 999).ok());
+  ASSERT_TRUE(store->Patch("/discovery/osc_refresh_s", 300).ok());
+  EXPECT_EQ(live.connections.Get(), 7);
+  EXPECT_EQ(live.idle.Get(), absl::Seconds(3));
+  EXPECT_EQ(live.artnet_poll.Get(), absl::Seconds(3));
+  EXPECT_EQ(live.osc_refresh.Get(), absl::Minutes(5));
+  EXPECT_TRUE(store->PendingRestart().empty());
+
+  live.connections.Set(1);
+  store = open();  // the server starts again
+  EXPECT_EQ(live.connections.Get(), 7);
+}
+
+// Each has its place in the tree, with its limits.
+TEST_F(AppTest, LiveSettingsAreInTheSchema) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
-  config::ConfigStore& store = (*app)->store();
-  ASSERT_TRUE(store
-                  .Patch("/limits", {{"artnet_nodes", 21},
-                                     {"mdns_services", 22},
-                                     {"sacn_sources", 23},
-                                     {"sacn_discovered", 28},
-                                     {"feedback_events", 24},
-                                     {"feedback_params", 25},
-                                     {"feedback_queue", 26},
-                                     {"rdmnet_commands", 27}})
-                  .ok());
-  ASSERT_TRUE(store.Patch("/outputs/artnet/poll_ms", 3000).ok());
-  EXPECT_FALSE(store.Patch("/outputs/artnet/poll_ms", 999).ok());
-  ASSERT_TRUE(store.Patch("/discovery/osc_refresh_s", 300).ok());
-  ASSERT_TRUE(store.Patch("/discovery/osc_timeout_ms", 500).ok());
-  const absl::StatusOr<Settings> settings = ReadSettings(*store.Get(""));
-  ASSERT_TRUE(settings.ok()) << settings.status();
-  EXPECT_EQ(settings->artnet_poll_ms, 3000);
-  EXPECT_EQ(settings->osc_refresh_s, 300);
-  EXPECT_EQ(settings->osc_timeout_ms, 500);
-  EXPECT_EQ(settings->limits.artnet_nodes, 21);
-  EXPECT_EQ(settings->limits.mdns_services, 22);
-  EXPECT_EQ(settings->limits.sacn_sources, 23);
-  EXPECT_EQ(settings->limits.sacn_discovered, 28);
-  EXPECT_EQ(settings->limits.feedback_events, 24);
-  EXPECT_EQ(settings->limits.feedback_params, 25);
-  EXPECT_EQ(settings->limits.feedback_queue, 26);
-  EXPECT_EQ(settings->limits.rdmnet_commands, 27);
+  const LiveSettings live;
+  EXPECT_EQ(live.all.size(), 18u);
+  for (const config::NumberParam* param : live.all) {
+    const auto& spec = param->spec();
+    const auto schema = (*app)->store().Schema(spec.path);
+    ASSERT_TRUE(schema.ok()) << spec.path;
+    EXPECT_EQ((*schema)["maximum"], spec.max) << spec.path;
+    EXPECT_FALSE(schema->contains("x-restart")) << spec.path;
+  }
 }
 
 TEST_F(AppTest, AddressesAreCheckedWhenSaved) {
@@ -667,7 +680,7 @@ TEST_F(AppTest, ANetworkChangeTriesTheSavedSettingsAgain) {
     config::ConfigStore& store = (*app)->store();
     ASSERT_TRUE(
         store.Patch("/server/api_port", busy.local_endpoint().port()).ok());
-    ASSERT_TRUE(store.Patch("/limits/connections", 7).ok());
+    ASSERT_TRUE(store.Patch("/server/max_event_streams", 7).ok());
   }
   std::atomic<bool> moved = false;
   options_.start_retry = absl::ZeroDuration();
@@ -694,7 +707,7 @@ TEST_F(AppTest, ANetworkChangeTriesTheSavedSettingsAgain) {
   ASSERT_TRUE(running.WaitForGeneration(3));
   EXPECT_TRUE(last_restart().is_null());
   EXPECT_TRUE(running.Stop().ok());
-  EXPECT_EQ((*app)->settings().limits.connections, 7);
+  EXPECT_EQ((*app)->settings().max_event_streams, 7);
 }
 
 }  // namespace

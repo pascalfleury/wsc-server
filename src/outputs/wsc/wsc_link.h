@@ -14,6 +14,7 @@
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
 #include "libwsc_server/packet_handler.h"
+#include "libwsc_server/value.h"
 #include "libwsc_server/ws_client.h"
 #include "src/metrics/metrics.h"
 #include "src/platform/deadline_timer.h"
@@ -42,7 +43,7 @@ class WscLink final : public OutputAdapter {
     bool peer = false;  // the server passes nothing on (&peer=1)
     // A link that hears nothing for this long, not even the answer to its
     // keepalive, is closed as if the next hop had closed it.
-    absl::Duration silence = absl::Seconds(5);
+    Live<absl::Duration> silence = absl::Seconds(5);
   };
 
   // Counts into `metrics` under /outputs/wsc.

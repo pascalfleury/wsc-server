@@ -11,6 +11,7 @@
 #include "absl/base/thread_annotations.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
+#include "libwsc_server/value.h"
 #include "src/common/config_error.h"
 #include "src/discovery/mdns_browser.h"
 #include "src/outputs/device_table.h"
@@ -29,8 +30,8 @@ class OscDevices {
 
   // `timeout`: how long a device may take (FetchOscQuery()). `devices` must
   // outlive this.
-  OscDevices(DeviceTable& devices, absl::Duration refresh,
-             absl::Duration timeout);
+  OscDevices(DeviceTable& devices, Live<absl::Duration> refresh,
+             Live<absl::Duration> timeout);
   ~OscDevices();
   OscDevices(const OscDevices&) = delete;
   OscDevices& operator=(const OscDevices&) = delete;
@@ -53,8 +54,8 @@ class OscDevices {
   void Publish() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
 
   DeviceTable& devices_;
-  const absl::Duration refresh_;
-  const absl::Duration timeout_;
+  const Live<absl::Duration> refresh_;
+  const Live<absl::Duration> timeout_;
   absl::Mutex mutex_;
   std::map<MdnsServiceKey, Known> known_ ABSL_GUARDED_BY(mutex_);
   bool changed_ ABSL_GUARDED_BY(mutex_) = false;

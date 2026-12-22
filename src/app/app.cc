@@ -164,21 +164,24 @@ absl::StatusOr<std::unique_ptr<App>> App::Create(const Options& options) {
   absl::StatusOr<std::unique_ptr<LockFile>> locks =
       LockFile::Open(options.state_dir / "locks.json");
   if (!locks.ok()) return locks.status();
-  RETURN_IF_ERROR(RegisterSettings(**store, options.cfg_flags));
+  auto live = std::make_unique<LiveSettings>();
+  RETURN_IF_ERROR(RegisterSettings(**store, options.cfg_flags, *live));
   absl::StatusOr<config::Json> cfg = (*store)->Get("");
   if (!cfg.ok()) return cfg.status();
   absl::StatusOr<Settings> settings = ReadSettings(*cfg);
   if (!settings.ok()) return settings.status();
-  return absl::WrapUnique(new App(*server_id, options, *std::move(store),
-                                  *std::move(locks), *std::move(cfg),
-                                  *std::move(settings)));
+  return absl::WrapUnique(new App(*server_id, options, std::move(live),
+                                  *std::move(store), *std::move(locks),
+                                  *std::move(cfg), *std::move(settings)));
 }
 
 App::App(const Uuid& server_id, Options options,
+         std::unique_ptr<LiveSettings> live,
          std::unique_ptr<config::ConfigStore> store,
          std::unique_ptr<LockFile> locks, config::Json cfg, Settings settings)
     : server_id_(server_id),
       options_(std::move(options)),
+      live_(std::move(live)),
       store_(std::move(store)),
       locks_(std::move(locks)),
       cfg_(std::move(cfg)),
@@ -365,8 +368,7 @@ absl::Status App::Run(std::stop_token stop) {
 
 absl::StatusOr<App::Outcome> App::RunGeneration() {
   if (status_.generation() > 0) metrics_.Restarted();
-  metrics_.SetStreamLimit(
-      static_cast<size_t>(settings_.limits.stream_counters));
+  metrics_.SetStreamLimit(live_->stream_counters);
   // Declaration order is teardown order in reverse: the threads are joined
   // before the components their posted work refers to are destroyed.
   asio::io_context io;
@@ -381,12 +383,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   absl::StatusOr<std::unique_ptr<UdpSender>> udp =
       UdpSender::Create(io, network->multicast);
   if (!udp.ok()) return udp.status();
-  FeedbackRouter feedback(
-      io.get_executor(), clock, settings_.feedback_routes,
-      {.events = static_cast<size_t>(settings_.limits.feedback_events),
-       .params = static_cast<size_t>(settings_.limits.feedback_params),
-       .queued = settings_.limits.feedback_queue},
-      metrics_);
+  FeedbackRouter feedback(io.get_executor(), clock, settings_.feedback_routes,
+                          {.events = live_->feedback_events,
+                           .params = live_->feedback_params,
+                           .queued = live_->feedback_queue},
+                          metrics_);
   // The devices behind each protocol (F-53). A TD address narrows a DISCOVER
   // where the protocol has devices with such an address.
   const auto publishes = [&feedback](std::string_view protocol) {
@@ -410,7 +411,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
   sacn_config.stream.ranges = settings_.sacn_ranges;
   sacn_config.stream.locks = &locks_->locks();
-  sacn_config.max_streams = static_cast<size_t>(settings_.limits.streams);
+  sacn_config.max_streams = live_->streams;
   SacnAdapter sacn(
       io.get_executor(), clock, std::move(sacn_config), **udp, metrics_,
       {.enabled = true, .networks = &network_, .devices = &sacn_devices});
@@ -432,11 +433,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   artnet_config.stream.ranges = settings_.artnet_ranges;
   artnet_config.stream.locks = &locks_->locks();
-  artnet_config.max_streams = static_cast<size_t>(settings_.limits.streams);
-  artnet_config.max_nodes = static_cast<size_t>(settings_.limits.artnet_nodes);
-  const absl::Duration artnet_poll_interval =
-      absl::Milliseconds(settings_.artnet_poll_ms);
-  artnet_config.node_timeout = NodeTimeout(artnet_poll_interval);
+  artnet_config.max_streams = live_->streams;
+  artnet_config.max_nodes = live_->artnet_nodes;
+  artnet_config.poll_interval = live_->artnet_poll;
   artnet_config.devices = &artnet_devices;
   ArtNetAdapter artnet(io.get_executor(), clock, std::move(artnet_config),
                        **udp, metrics_,
@@ -452,7 +451,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
       ArtNetListener::Create(
           io.get_executor(),
           {.poll_to = artnet_broadcasts,
-           .poll_interval = artnet_poll_interval,
+           .poll_interval = live_->artnet_poll,
            .strict = settings_.artnet_strict,
            .always_poll =
                settings_.rdm_enabled ||
@@ -506,8 +505,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
          .label = store_->Get("/server/name").value().get<std::string>(),
          .version = std::string(Version())},
         settings_.rdmnet_broker,
-        {.services = static_cast<size_t>(settings_.limits.mdns_services),
-         .commands = static_cast<size_t>(settings_.limits.rdmnet_commands)},
+        {.services = live_->mdns_services, .commands = live_->rdmnet_commands},
         {.on_broker =
              [&rdm](const std::optional<rdmnet::BrokerAddress>& broker) {
                if (rdm) rdm->OnRdmnetBroker(broker);
@@ -531,23 +529,22 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
       listening ? static_cast<DatagramSender&>(**artnet_listener) : **udp;
   RdmAdapter& rdm_output = rdm.emplace(
       io.get_executor(), clock,
-      RdmConfig{
-          .enabled = settings_.rdm_enabled,
-          .server = ServerRdmUid(server_id_),
-          .artnet = listening,
-          .excluded = settings_.rdm_excluded,
-          .max_devices = static_cast<size_t>(settings_.limits.rdm_devices),
-          .on_change =
-              [&feedback](const RdmDevice& device, bool present) {
-                const config::Json entry = RdmDeviceJson(device);
-                feedback.Publish(DeviceFeedback(
-                    "rdm", entry["id"].get_ref<const std::string&>(),
-                    present ? entry : config::Json()));
-              },
-          .on_parameter =
-              [&feedback](const rdmnet::Answer& answer) {
-                feedback.Publish(RdmParameterFeedback(answer));
-              }},
+      RdmConfig{.enabled = settings_.rdm_enabled,
+                .server = ServerRdmUid(server_id_),
+                .artnet = listening,
+                .excluded = settings_.rdm_excluded,
+                .max_devices = live_->rdm_devices,
+                .on_change =
+                    [&feedback](const RdmDevice& device, bool present) {
+                      const config::Json entry = RdmDeviceJson(device);
+                      feedback.Publish(DeviceFeedback(
+                          "rdm", entry["id"].get_ref<const std::string&>(),
+                          present ? entry : config::Json()));
+                    },
+                .on_parameter =
+                    [&feedback](const rdmnet::Answer& answer) {
+                      feedback.Publish(RdmParameterFeedback(answer));
+                    }},
       rdm_sender, usb_dmx, rdmnet.ok() ? rdmnet->get() : nullptr, metrics_);
   RETURN_IF_ERROR(router.Register(rdm_output));
   if (settings_.rdm_enabled && !listening) {
@@ -573,9 +570,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   RETURN_IF_ERROR(router.Register(dmx512));
   OscAdapter osc(
       io.get_executor(), clock,
-      {.map = settings_.osc_map,
-       .max_streams = static_cast<size_t>(settings_.limits.streams)},
-      **udp, metrics_,
+      {.map = settings_.osc_map, .max_streams = live_->streams}, **udp,
+      metrics_,
       {.enabled = true, .networks = &network_, .devices = &osc_devices});
   RETURN_IF_ERROR(router.Register(osc));
   MidiPorts midi_ports(
@@ -599,8 +595,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     next_hop.emplace(io.get_executor(), clock,
                      WscLink::Options{.url = settings_.wsc_next,
                                       .self = server_id_.ToString(),
-                                      .silence = absl::Seconds(
-                                          settings_.limits.next_hop_silence_s)},
+                                      .silence = live_->next_hop_silence},
                      metrics_);
     router.SetNextHop(*next_hop);
     LOG(INFO) << "next hop: " << settings_.wsc_next;
@@ -608,28 +603,26 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
 
   std::optional<PeerDirectory> peers;
   if (settings_.wsc_find_peers || !settings_.wsc_peers.empty()) {
-    peers.emplace(
-        io.get_executor(), clock,
-        PeerDirectory::Options{
-            .self = server_id_.ToString(),
-            .listed = settings_.wsc_peers,
-            .find = settings_.wsc_find_peers,
-            .max_found = static_cast<size_t>(settings_.limits.mdns_services),
-            .silence = absl::Seconds(settings_.limits.next_hop_silence_s)},
-        metrics_);
+    peers.emplace(io.get_executor(), clock,
+                  PeerDirectory::Options{.self = server_id_.ToString(),
+                                         .listed = settings_.wsc_peers,
+                                         .find = settings_.wsc_find_peers,
+                                         .max_found = live_->mdns_services,
+                                         .silence = live_->next_hop_silence},
+                  metrics_);
     router.SetPeers(*peers);
   }
 
   std::unique_ptr<SacnInput> sacn_input;
   if (!settings_.sacn_input.empty()) {
-    absl::StatusOr<std::unique_ptr<SacnInput>> input = SacnInput::Create(
-        io.get_executor(), clock,
-        {.routes = settings_.sacn_input,
-         .interface_address = settings_.sacn_input_interface,
-         .port = e131::kPort,
-         .own_cids = {sacn_cid},
-         .max_sources = static_cast<size_t>(settings_.limits.sacn_sources)},
-        router, pool);
+    absl::StatusOr<std::unique_ptr<SacnInput>> input =
+        SacnInput::Create(io.get_executor(), clock,
+                          {.routes = settings_.sacn_input,
+                           .interface_address = settings_.sacn_input_interface,
+                           .port = e131::kPort,
+                           .own_cids = {sacn_cid},
+                           .max_sources = live_->sacn_sources},
+                          router, pool);
     if (!input.ok()) return input.status();
     sacn_input = *std::move(input);
     sacn_input->Start();
@@ -641,8 +634,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   if (settings_.osc_input_port != 0) {
     absl::StatusOr<std::unique_ptr<OscInput>> input = OscInput::Create(
         io.get_executor(), settings_.osc_input_port, settings_.osc_map,
-        static_cast<size_t>(settings_.limits.osc_path_bytes),
-        [&feedback](Feedback message) {
+        live_->osc_path_bytes, [&feedback](Feedback message) {
           feedback.Publish(std::move(message));
         });
     if (!input.ok()) return input.status();
@@ -660,8 +652,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     absl::StatusOr<std::unique_ptr<SacnDiscovery>> discovery =
         SacnDiscovery::Create(io.get_executor(), clock,
                               {.interfaces = network->multicast,
-                               .max_sources = static_cast<size_t>(
-                                   settings_.limits.sacn_discovered),
+                               .max_sources = live_->sacn_discovered,
                                .own_cid = sacn_cid},
                               sacn_devices);
     if (discovery.ok()) {
@@ -670,12 +661,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     } else {
       LOG(WARNING) << "sACN sources are not listed: " << discovery.status();
     }
-    osc_finder.emplace(osc_devices, absl::Seconds(settings_.osc_refresh_s),
-                       absl::Milliseconds(settings_.osc_timeout_ms));
+    osc_finder.emplace(osc_devices, live_->osc_refresh, live_->osc_timeout);
     osc_browser.emplace(
         std::vector<std::string>(OscDevices::kServiceTypes.begin(),
                                  OscDevices::kServiceTypes.end()),
-        static_cast<size_t>(settings_.limits.mdns_services),
+        live_->mdns_services,
         [&osc_finder](const std::vector<MdnsService>& services) {
           osc_finder->OnServices(services);
         });
@@ -706,8 +696,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   absl::StatusOr<std::unique_ptr<WsServer>> ws = WsServer::Create(
       {.port = settings_.port,
        .bind_address = settings_.bind_address,
-       .max_connections = settings_.limits.connections,
-       .idle_timeout = absl::Seconds(settings_.limits.idle_s)},
+       .max_connections = live_->connections,
+       .idle_timeout = live_->idle},
       io.get_executor(),
       [&router, &feedback,
        self = server_id_.ToString()](const SessionOrigin& origin) {

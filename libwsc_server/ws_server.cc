@@ -199,7 +199,8 @@ void WsServer::OnClient(int /*server*/, int ws, void* ptr) {
                                    static_cast<int>(address.size())) > 0;
   {
     absl::MutexLock lock(self->mutex_);
-    const bool full = self->Connections() >= self->options_.max_connections;
+    const bool full =
+        self->Connections() >= self->options_.max_connections.Get();
     const auto [it, added] =
         self->entries_.emplace(ws, Entry{.kind = Entry::Kind::kWebSocket,
                                          .client = known ? address.data() : "",
@@ -207,7 +208,7 @@ void WsServer::OnClient(int /*server*/, int ws, void* ptr) {
     if (full) {
       LOG_EVERY_N_SEC(WARNING, 5)
           << "WebSocket " << ws << " from " << it->second.client
-          << " closed: already " << self->options_.max_connections
+          << " closed: already " << self->options_.max_connections.Get()
           << " connections";
       self->ScheduleReap(ws, it->second);
       return;
@@ -264,7 +265,7 @@ int WsServer::Connections() const {
 void WsServer::ArmIdleCheck() {
   ++pending_reaps_;
   idle_timer_.expires_after(absl::ToChronoNanoseconds(
-      std::min(absl::Seconds(1), options_.idle_timeout)));
+      std::min(absl::Seconds(1), options_.idle_timeout.Get())));
   idle_timer_.async_wait([this](const asio::error_code& ec) {
     if (!ec) CheckIdle();
     absl::MutexLock lock(mutex_);
@@ -282,11 +283,11 @@ void WsServer::CheckIdle() {
          entry.link < 0) ||
         (entry.kind == Entry::Kind::kPeerConnection && !entry.started);
     if (idle && !entry.closing &&
-        now - entry.idle_since > options_.idle_timeout) {
+        now - entry.idle_since > options_.idle_timeout.Get()) {
       LOG(INFO) << (entry.kind == Entry::Kind::kWebSocket ? "WebSocket "
                                                           : "peer ")
                 << id << " from " << entry.client << " closed: no session for "
-                << options_.idle_timeout;
+                << options_.idle_timeout.Get();
       ScheduleReap(id, entry);
     }
   }
@@ -413,10 +414,10 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
     origin = {.peer = it->second.client,
               .via = it->second.via,
               .from_peer = it->second.from_peer};
-    if (Connections() >= options_.max_connections) {
+    if (Connections() >= options_.max_connections.Get()) {
       LOG_EVERY_N_SEC(WARNING, 5)
           << "WebSocket " << ws << ": offer ignored: already "
-          << options_.max_connections << " connections";
+          << options_.max_connections.Get() << " connections";
       return;
     }
     ++starting_peers_;

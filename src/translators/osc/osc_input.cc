@@ -21,7 +21,7 @@ namespace wsc_server {
 
 absl::StatusOr<std::unique_ptr<OscInput>> OscInput::Create(
     const asio::any_io_executor& executor, uint16_t port,
-    std::vector<OscMapping> map, size_t max_path, Publish publish) {
+    std::vector<OscMapping> map, Live<size_t> max_path, Publish publish) {
   asio::ip::udp::socket socket(asio::make_strand(executor));
   asio::error_code ec;
   if (socket.open(asio::ip::udp::v4(), ec) ||
@@ -34,7 +34,7 @@ absl::StatusOr<std::unique_ptr<OscInput>> OscInput::Create(
 }
 
 OscInput::OscInput(asio::ip::udp::socket socket, std::vector<OscMapping> map,
-                   size_t max_path, Publish publish)
+                   Live<size_t> max_path, Publish publish)
     : socket_(std::move(socket)),
       port_(socket_.local_endpoint().port()),
       map_(std::move(map)),
@@ -60,11 +60,11 @@ void OscInput::OnDatagram(size_t size) {
   const bool ok = size < buffer_.size() &&
                   osc::Decode(std::span(buffer_).first(size),
                               [this, &from](const osc::Message& message) {
-                                if (message.address.size() > max_path_) {
+                                if (message.address.size() > max_path_.Get()) {
                                   LOG_EVERY_N_SEC(WARNING, 5)
                                       << "OSC input: dropped a path longer "
                                          "than "
-                                      << max_path_ << " bytes";
+                                      << max_path_.Get() << " bytes";
                                   return;
                                 }
                                 publish_(OscToWsc(from, message, map_));

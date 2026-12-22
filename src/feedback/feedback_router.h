@@ -16,6 +16,7 @@
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
 #include "libwsc_server/packet_handler.h"
+#include "libwsc_server/value.h"
 #include "src/common/address_pattern.h"
 #include "src/feedback/feedback.h"
 #include "src/metrics/metrics.h"
@@ -39,9 +40,9 @@ struct FeedbackRoute {
 // What the router holds at most (/limits); more is dropped.
 struct FeedbackLimits {
   // Per session: events that wait, and parameters that are remembered.
-  size_t events = 1024;
-  size_t params = 4096;
-  int queued = 4096;  // messages published and not delivered yet
+  Live<size_t> events = 1024;
+  Live<size_t> params = 4096;
+  Live<int> queued = 4096;  // messages published and not delivered yet
 };
 
 // Delivers feedback to the sessions (F-41, F-44, DATAPATH.org): the first

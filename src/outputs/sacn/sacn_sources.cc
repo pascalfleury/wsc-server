@@ -22,9 +22,9 @@ using config::Json;
 void SacnSources::OnPacket(const e131::DiscoveryPacket& packet,
                            const std::array<uint8_t, 4>& from, absl::Time now) {
   Tick(now);
-  if (!sources_.contains(packet.cid) && sources_.size() >= max_sources_) {
+  if (!sources_.contains(packet.cid) && sources_.size() >= max_sources_.Get()) {
     LOG_EVERY_N_SEC(WARNING, 60)
-        << "sACN: " << max_sources_ << " sources heard already; "
+        << "sACN: " << max_sources_.Get() << " sources heard already; "
         << Dotted(from) << " is left out (/limits/sacn_discovered)";
     return;
   }

@@ -14,6 +14,7 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "libwsc_server/asio.h"
+#include "libwsc_server/value.h"
 #include "src/artnet/artnet.h"
 #include "src/outputs/datagram_sender.h"
 
@@ -25,7 +26,7 @@ struct ArtNetListenerOptions {
   // Where to send an ArtPoll every `poll_interval` while active: the directed
   // broadcast address of each interface.
   std::vector<Ipv4Endpoint> poll_to;
-  absl::Duration poll_interval = absl::Milliseconds(2500);
+  Live<absl::Duration> poll_interval = absl::Milliseconds(2500);
   // Art-Net 4 to the letter (D-38): no reply to a targeted ArtPoll (the
   // server has no ports in any range), and a random delay of up to 1 s
   // before each reply. Otherwise every ArtPoll gets an immediate reply, as

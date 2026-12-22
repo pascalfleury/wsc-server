@@ -16,6 +16,7 @@
 #include "libwsc/address.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
+#include "libwsc_server/value.h"
 #include "src/metrics/metrics.h"
 #include "src/osc/osc.h"
 #include "src/outputs/datagram_sender.h"
@@ -29,7 +30,7 @@ struct OscConfig {
   std::vector<OscMapping> map;  // the first entry that matches is used
   // Per parameter; the updates between two sends are coalesced.
   absl::Duration min_send_interval = absl::Milliseconds(10);
-  size_t max_streams = 1024;  // parameters at once
+  Live<size_t> max_streams = 1024;  // parameters at once
 };
 
 // The logic of the OSC output (ADAPTERS.org "OSC"), run by a StreamsAdapter:

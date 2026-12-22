@@ -9,6 +9,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/status/statusor.h"
 #include "libwsc_server/asio.h"
+#include "libwsc_server/value.h"
 #include "src/feedback/feedback.h"
 #include "src/outputs/osc/osc_map.h"
 
@@ -26,7 +27,7 @@ class OscInput {
   // path is kept per client as a feedback key.
   static absl::StatusOr<std::unique_ptr<OscInput>> Create(
       const asio::any_io_executor& executor, uint16_t port,
-      std::vector<OscMapping> map, size_t max_path, Publish publish);
+      std::vector<OscMapping> map, Live<size_t> max_path, Publish publish);
 
   // Starts receiving; call once.
   void Start();
@@ -34,7 +35,7 @@ class OscInput {
 
  private:
   OscInput(asio::ip::udp::socket socket, std::vector<OscMapping> map,
-           size_t max_path, Publish publish);
+           Live<size_t> max_path, Publish publish);
 
   void Receive();
   void OnDatagram(size_t size);
@@ -42,7 +43,7 @@ class OscInput {
   asio::ip::udp::socket socket_;  // its executor is the strand
   const uint16_t port_;
   const std::vector<OscMapping> map_;
-  const size_t max_path_;
+  const Live<size_t> max_path_;
   Publish publish_;
   std::array<uint8_t, 8192> buffer_{};
   asio::ip::udp::endpoint from_;

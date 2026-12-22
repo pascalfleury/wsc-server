@@ -14,7 +14,7 @@ The code has four layers on a foundation. Each layer uses only the layers below 
 | Control     | Builds the engine from the configuration and rebuilds it on a restart; stores the configuration; serves the JSON API; finds the other servers and routes between them | =wsc_app= (=src/app/=: =App=, settings, info), =wsc_config=, =wsc_api=, =wsc_peers=                                                         |
 | Engine      | Does what the WSC specification asks of a server: sessions, routing, merging, rate shaping, conversion to the other protocols, feedback | =wsc_common= (=src/common/=: helpers), =wsc_sessions=, =wsc_session_api= (=libwsc_server/=), =wsc_routing=, =wsc_shaping=, =wsc_outputs= (what the outputs share), =wsc_output_{artnet,sacn,dmx512,midi,osc,rdm,wsc}= (one per output), =wsc_translators=, =wsc_feedback=, =wsc_memory=, =wsc_midi_ports= |
 | Protocols   | Reads and writes each protocol: bytes to values and back, and the protocol's own state machine where it has one | =wsc_codec= (=libwsc/=, WSC), =wsc_artnet=, =wsc_e131= (sACN), =wsc_osc=, =wsc_midi=, =wsc_rdm=, =wsc_rdmnet=, =wsc_usb_dmx= and its =api=, =hal=, =codec=, =backend= |
-| Foundation  | Small services that every layer may use                                                                     | =wsc_core= (=Uuid=, identity, =AtomicFile=), =wsc_asio=, =wsc_metrics=, =wsc_platform= (interfaces, IP addresses, paths, =DeadlineTimer=), =wsc_discovery= (mDNS) |
+| Foundation  | Small services that every layer may use                                                                     | =wsc_core= (=Uuid=, identity, =AtomicFile=), =wsc_asio=, =wsc_value= (=Live=), =wsc_metrics=, =wsc_platform= (interfaces, IP addresses, paths, =DeadlineTimer=), =wsc_discovery= (mDNS) |
 
 #+begin_src plantuml :file diagrams/layers.png
 @startuml layers
@@ -80,7 +80,7 @@ Each protocol has a package of its own, with no knowledge of WSC routing. A pack
 * Engine
 The engine is what the WSC specification calls the server. It takes WSC packets from sessions and from the input translators, routes each by its Transport Descriptor, merges the sources of each output stream, shapes the rate, and writes the other protocols. Feedback from devices goes the other way, to the sessions that asked for it.
 
-The engine takes its settings as plain structs in its constructors. It reads no configuration file and no JSON. These are the knobs that the control layer sets:
+The engine takes its settings as plain structs in its constructors. It reads no configuration file and no JSON. A knob that applies while the server runs is a =Live<T>= (=libwsc_server/value.h=), which the engine reads at each use (D-48). These are the knobs that the control layer sets:
 
 | Knob                                                     | Where the engine takes it                                         | cfg key                                                          |
 |----------------------------------------------------------+-------------------------------------------------------------------+------------------------------------------------------------------|
@@ -297,7 +297,7 @@ ApiServer --> LiveTree
 @enduml
 #+end_src
 
-- =App= (=src/app/app.h=) runs generations. A generation is one engine built from one effective configuration: =ReadSettings()= turns the cfg tree into =Settings=, and =RunGeneration()= creates the =io_context=, the router, the adapters, the inputs, the =WsServer=, the =PeerDirectory= and the info nodes. A restart ends the generation and starts the next one; the =ConfigStore=, the metrics, the JSON API and the mDNS announcement stay (D-40). While a generation runs, the =App= reads the network interfaces every 5 s into its =NetworkInterfaces= (=src/outputs/=) and hands a change to the outputs and inputs, which go on without a restart (D-47).
+- =App= (=src/app/app.h=) runs generations. A generation is one engine built from one effective configuration: =ReadSettings()= turns the cfg tree into =Settings=, =LiveSettings= holds those that apply without a restart, and =RunGeneration()= creates the =io_context=, the router, the adapters, the inputs, the =WsServer=, the =PeerDirectory= and the info nodes. A restart ends the generation and starts the next one; the =ConfigStore=, the metrics, the JSON API and the mDNS announcement stay (D-40). While a generation runs, the =App= reads the network interfaces every 5 s into its =NetworkInterfaces= (=src/outputs/=) and hands a change to the outputs and inputs, which go on without a restart (D-47).
 - =ConfigStore= (=src/config/=) holds the cfg tree in three layers, checks each change against the node's schema and stores it in =<state_dir>/config.json= ([[file:CONFIG.org][CONFIG.org]]).
 - =ApiServer= (=src/api/=) serves the three trees over HTTP and streams their changes.
 - =PeerDirectory= (=src/peers/=) finds the other servers and reads what each one reaches. It is the control layer's side of routing between servers: the router asks it for peers through the =Peers= interface and gets one =WscLink= per chosen peer back (D-46).

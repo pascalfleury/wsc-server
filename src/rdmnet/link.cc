@@ -14,7 +14,7 @@
 
 namespace wsc_server::rdmnet {
 
-Link::Link(const asio::any_io_executor& executor, size_t max_commands,
+Link::Link(const asio::any_io_executor& executor, Live<size_t> max_commands,
            LinkEvents events)
     : strand_(asio::make_strand(executor)),
       max_commands_(max_commands),
@@ -89,7 +89,7 @@ void Link::Send(uint32_t id, Command command) {
     }
     sent_[*sequence] = id;
     // What the library never answers is forgotten in the end.
-    if (sent_.size() > max_commands_) sent_.erase(sent_.begin());
+    if (sent_.size() > max_commands_.Get()) sent_.erase(sent_.begin());
   });
 }
 

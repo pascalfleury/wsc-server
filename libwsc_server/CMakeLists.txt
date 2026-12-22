@@ -14,6 +14,9 @@ if(WIN32)
   target_compile_definitions(wsc_asio INTERFACE _WIN32_WINNT=0x0A00)
 endif()
 
+# Values that may change while the server runs.
+add_library(wsc_value INTERFACE value.h)
+
 # The hooks between the sessions and the application (docs/CODEC.org,
 # Sessions): no I/O, so the policy modules may implement them.
 add_library(wsc_session_api INTERFACE clock.h frame.h packet_handler.h)
@@ -28,7 +31,7 @@ add_library(wsc_sessions
 wsc_target_defaults(wsc_sessions)
 target_compile_definitions(wsc_sessions PRIVATE JSON_NOEXCEPTION)
 target_link_libraries(wsc_sessions PUBLIC
-  wsc_asio wsc_codec wsc_session_api absl::flat_hash_map
+  wsc_asio wsc_codec wsc_session_api wsc_value absl::flat_hash_map
   absl::status absl::statusor absl::synchronization absl::time
   LibDataChannel::LibDataChannel
   PRIVATE nlohmann_json::nlohmann_json absl::algorithm_container absl::base

@@ -7,7 +7,7 @@ add_library(wsc_outputs
 wsc_target_defaults(wsc_outputs)
 target_link_libraries(wsc_outputs PUBLIC
   wsc_asio wsc_codec wsc_common wsc_metrics wsc_platform wsc_routing
-  wsc_session_api wsc_shaping
+  wsc_session_api wsc_shaping wsc_value
   absl::any_invocable absl::btree absl::flat_hash_map absl::inlined_vector
   absl::random_random absl::strings absl::status absl::statusor
   absl::synchronization absl::time

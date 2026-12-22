@@ -68,10 +68,10 @@ absl::Status UniverseMerge::Apply(SourceId source, uint8_t priority,
   if (Locked(start_channel, end)) return absl::OkStatus();
   auto it = std::ranges::find(sources_, source, &Source::id);
   if (it == sources_.end()) {
-    if (sources_.size() >= config_.max_sources) {
+    if (sources_.size() >= config_.max_sources.Get()) {
       return wsc::Error(wsc::ErrorCode::kConfigError,
                         absl::StrCat("universe already has ",
-                                     config_.max_sources, " sources"));
+                                     config_.max_sources.Get(), " sources"));
     }
     it = sources_.insert(
         sources_.end(),
