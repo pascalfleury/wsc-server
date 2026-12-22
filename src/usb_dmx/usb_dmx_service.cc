@@ -96,8 +96,11 @@ UsbDmxService::~UsbDmxService() {
   replaced_probes_.clear();
 }
 
-void UsbDmxService::Start() {
-  asio::post(strand_, [this] { Scan(); });
+void UsbDmxService::Start(std::function<void(const DeviceTable&)> on_table) {
+  asio::post(strand_, [this, on_table = std::move(on_table)]() mutable {
+    on_table_ = std::move(on_table);
+    Scan();
+  });
 }
 
 void UsbDmxService::Scan() {
@@ -234,9 +237,12 @@ void UsbDmxService::Publish() {
       ++serial_index;
     }
   }
-  const absl::MutexLock lock(mu_);
-  table_ = table;
-  routes_ = std::move(routes);
+  {
+    const absl::MutexLock lock(mu_);
+    table_ = table;
+    routes_ = std::move(routes);
+  }
+  if (on_table_) on_table_(table);
 }
 
 std::vector<std::shared_ptr<DmxPort>> UsbDmxService::Find(

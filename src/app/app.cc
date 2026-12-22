@@ -411,6 +411,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   };
   DeviceTable artnet_devices("artnet", {wsc::AddrType::kIpv4},
                              publishes("artnet"));
+  DeviceTable dmx512_devices("dmx512",
+                             {wsc::AddrType::kUsb, wsc::AddrType::kSerial},
+                             publishes("dmx512"));
 
   const Uuid sacn_cid = SacnCid(server_id_, "default");
   SacnConfig sacn_config{.cid = sacn_cid};
@@ -563,11 +566,13 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     LOG(WARNING) << "not listening for Art-Net: " << artnet_listener.status();
   }
 
-  usb_dmx.Start();
+  usb_dmx.Start([&dmx512_devices](const usb_dmx::DeviceTable& table) {
+    dmx512_devices.Replace(UsbDmxDevices(table));
+  });
   UniverseStreamConfig dmx512_config;
   dmx512_config.ranges = settings_.dmx512_ranges;
   Dmx512Adapter dmx512(io.get_executor(), clock, std::move(dmx512_config),
-                       usb_dmx, metrics_);
+                       usb_dmx, metrics_, {.devices = &dmx512_devices});
   RETURN_IF_ERROR(router.Register(dmx512));
   OscAdapter osc(io.get_executor(), clock,
                  {.map = settings_.osc_map,
@@ -703,6 +708,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                 .midi = midi_ports,
                 .rdm = rdm_output,
                 .artnet_devices = artnet_devices,
+                .dmx512_devices = dmx512_devices,
                 .clock = clock,
                 .artnet_broadcast = artnet_broadcasts,
                 .placement = {.id = server_id_.ToString(),

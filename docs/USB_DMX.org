@@ -7,7 +7,7 @@ Detection rules and wire protocols are taken from QLC+'s =plugins/dmxusb=, =plug
 
 * Goals and limits
 - Plug in an interface, and within a second the server knows it is there, what it is, and whether it can use it. Unplug it, and its ports go offline without disturbing other outputs; plug it back in, and output resumes.
-- Every USB DMX port appears in one device table, which the config API serves at =/api/v1/info/usb_dmx= with its identity warnings, and =STATE_QUERY(DISCOVER)= (phase 10b) will expose; =tools/usb_dmx_list= prints it too.
+- Every USB DMX port appears in one device table, which the config API serves at =/api/v1/info/usb_dmx= with its identity warnings, and =STATE_QUERY(DISCOVER)= and =/info/dmx512/devices= in the common form of all protocols (ADAPTERS.org, Downstream discovery); =tools/usb_dmx_list= prints it too.
 - A WSC =STREAM_CHANNELS= with TD protocol =DMX512= reaches the right port and goes out at the widget's rate.
 - Which universe a port plays is the server node's configuration. Any port that can carry DMX can be assigned one; a port without one is listed and never written.
 - A USB serial port that the server does not recognise is listed too, as unrecognised, so the operator can say what it is (a rebranded widget, an FTDI clone with its own USB ID).
@@ -253,7 +253,7 @@ struct DeviceTable {
   std::vector<IdentityWarning> warnings;  // see Operator assignment
 };
 #+end_src
-JSON for the API (phase 7) follows the downstream-discovery envelope of ADAPTERS.org: ={"protocol": "dmx512", "id": "<DeviceKey>", "name": "<product>", "address": {"usb": "0403:6001", "port": "/dev/ttyUSB0"}, "details": {...}}=.
+In =DISCOVER= an entry has the downstream-discovery envelope of ADAPTERS.org: ={"protocol": "dmx512", "id": "<DeviceKey>", "name": "<product>", "address": {"usb": "0403:6001", "port": "/dev/ttyUSB0", "port_index": [0]}, "details": {"manufacturer", "serial", "kind", "state", "ports"}}=.
 
 ** The public seam
 #+begin_src cpp

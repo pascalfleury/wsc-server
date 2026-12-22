@@ -52,8 +52,9 @@ class UsbDmxService final : public DmxPortDirectory {
   UsbDmxService(const UsbDmxService&) = delete;
   UsbDmxService& operator=(const UsbDmxService&) = delete;
 
-  // Scans now, then every scan_interval.
-  void Start();
+  // Scans now, then every scan_interval. Calls `on_table` with the table
+  // after each change of it, on any thread, one call at a time.
+  void Start(std::function<void(const DeviceTable&)> on_table = nullptr);
 
   // Thread-safe.
   [[nodiscard]] std::vector<std::shared_ptr<DmxPort>> Find(
@@ -86,6 +87,7 @@ class UsbDmxService final : public DmxPortDirectory {
   const std::optional<UsbRdm> rdm_;
 
   // On the strand.
+  std::function<void(const DeviceTable&)> on_table_;
   DeviceMonitor monitor_;
   uint64_t published_version_ = 0;
   std::map<uint32_t, std::shared_ptr<Port>> ports_;  // kept across replugs

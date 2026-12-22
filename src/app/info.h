@@ -75,6 +75,7 @@ struct GenerationInfo {
   RdmAdapter& rdm;
   // The devices behind each protocol (F-54), at /{protocol}/devices.
   const DeviceTable& artnet_devices;
+  const DeviceTable& dmx512_devices;
   const Clock& clock;  // monotonic: times are shown as wall clock time
   std::vector<Ipv4Endpoint> artnet_broadcast;
   // What this server reaches, but its USB DMX devices, which /placement
@@ -84,9 +85,9 @@ struct GenerationInfo {
 };
 
 // The paths of the nodes RegisterGenerationInfo adds.
-inline constexpr std::array<std::string_view, 7> kGenerationInfoPaths = {
-    "/sessions", "/usb_dmx",   "/midi", "/artnet",
-    "/rdm",      "/placement", "/peers"};
+inline constexpr std::array<std::string_view, 8> kGenerationInfoPaths = {
+    "/sessions", "/usb_dmx", "/midi",      "/artnet",
+    "/dmx512",   "/rdm",     "/placement", "/peers"};
 
 // Registers a generation's nodes; unregister them (kGenerationInfoPaths)
 // before its components go. /rdm waits up to a second for its output's strand
@@ -103,6 +104,11 @@ config::Json UsbDmxJson(const usb_dmx::DeviceTable& table);
 config::Json RdmJson(const rdm::Uid& server,
                      const std::vector<RdmDevice>& devices,
                      const std::optional<rdmnet::BrokerAddress>& broker);
+
+// The entries of the device table of USB DMX. A SERIAL address
+// reaches what has its number in "port_index".
+std::vector<DeviceTable::Device> UsbDmxDevices(
+    const usb_dmx::DeviceTable& table);
 
 // Runs its argument on an output's strand with the output's streams.
 using WithStreams =

@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- =DISCOVER= and =/info/dmx512/devices= list the USB DMX devices.
 - Consoles can list the Art-Net nodes with =DISCOVER= and hear when one comes or goes. =/info/artnet/devices= has the same entries: programs that read it need a change. =/discovery/enabled= turns the search off.
 - =/info/rdm/devices= has the same entries as =DISCOVER= (=id= and =address= instead of =uid=, =ip=, ...): programs that read it need a change.
 

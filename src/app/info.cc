@@ -150,6 +150,33 @@ Json MidiJson(const MidiPorts::Table& table) {
   return {{"devices", std::move(devices)}, {"ports", std::move(ports)}};
 }
 
+std::vector<DeviceTable::Device> UsbDmxDevices(
+    const usb_dmx::DeviceTable& table) {
+  std::vector<DeviceTable::Device> devices;
+  int index = 0;  // over all outputs (USB_DMX.org, Addressing)
+  for (const usb_dmx::DeviceEntry& d : table.devices) {
+    Json ports = Json::array();
+    Json indices = Json::array();
+    for (const usb_dmx::DmxPortEntry& p : d.ports) {
+      Json port = {{"port_id", p.port_id}, {"state", Name(p.state)}};
+      if (p.universe) port["universe"] = *p.universe;
+      ports.push_back(std::move(port));
+      indices.push_back(index++);
+    }
+    devices.push_back({.id = d.key,
+                       .name = d.product,
+                       .address = {{"usb", ToString(d.id)},
+                                   {"port", d.port_path},
+                                   {"port_index", std::move(indices)}},
+                       .details = {{"manufacturer", d.manufacturer},
+                                   {"serial", d.serial},
+                                   {"kind", d.kind},
+                                   {"state", Name(d.state)},
+                                   {"ports", std::move(ports)}}});
+  }
+  return devices;
+}
+
 Json RdmJson(const rdm::Uid& server, const std::vector<RdmDevice>& devices,
              const std::optional<rdmnet::BrokerAddress>& broker) {
   Json list = Json::array();
@@ -329,6 +356,11 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
          }
          return list;
        }}));
+  RETURN_IF_ERROR(info.Register({.path = "/dmx512",
+                                 .schema = Object({{"devices", kArray}}),
+                                 .get = [&devices = sources.dmx512_devices] {
+                                   return Json{{"devices", devices.Entries()}};
+                                 }}));
   Json broadcast = Json::array();
   for (const Ipv4Endpoint& to : sources.artnet_broadcast) {
     broadcast.push_back(Dotted(to.address));

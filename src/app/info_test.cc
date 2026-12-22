@@ -66,6 +66,42 @@ TEST(InfoTest, UsbDmxTableUsesStableNames) {
   EXPECT_EQ(json["warnings"][0]["devices"], Json({"a", "b"}));
 }
 
+// The entries of a DeviceTable that holds `devices`.
+Json Entries(const std::vector<DeviceTable::Device>& devices) {
+  DeviceTable table("test", {}, nullptr);
+  table.Replace(devices);
+  return table.Entries();
+}
+
+TEST(InfoTest, UsbDmxDevicesCountTheirOutputsAcrossDevices) {
+  usb_dmx::DeviceTable table;
+  for (const char* serial : {"EN1", "EN2"}) {
+    usb_dmx::DeviceEntry device;
+    device.key = serial;
+    device.id = {.vendor = 0x0403, .product = 0x6001};
+    device.manufacturer = "FTDI";
+    device.product = "DMX USB PRO";
+    device.serial = serial;
+    device.port_path = "/dev/ttyUSB0";
+    device.kind = "enttec_pro";
+    device.ports.resize(2);
+    device.ports[1].port_id = 4;
+    device.ports[1].universe = 7;
+    device.ports[1].state = usb_dmx::PortState::kReady;
+    table.devices.push_back(device);
+  }
+  const Json entries = Entries(UsbDmxDevices(table));
+  EXPECT_EQ(entries[1], Json::parse(R"({
+      "protocol": "test", "id": "EN2", "name": "DMX USB PRO",
+      "address": {"usb": "0403:6001", "port": "/dev/ttyUSB0",
+                  "port_index": [2, 3]},
+      "details": {"manufacturer": "FTDI", "serial": "EN2",
+                  "kind": "enttec_pro", "state": "present",
+                  "ports": [{"port_id": 0, "state": "unassigned"},
+                            {"port_id": 4, "state": "ready",
+                             "universe": 7}]}})"));
+}
+
 TEST(InfoTest, RdmListsDevicesByUid) {
   EXPECT_EQ(
       RdmJson(
