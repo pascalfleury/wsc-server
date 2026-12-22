@@ -225,34 +225,32 @@ void App::Announce(uint16_t port) {
   announcer_ = std::make_unique<MdnsAnnouncer>(announcement_);
 }
 
-App::Outcome App::WaitForStopOrRestart(
-    const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces) {
+std::optional<App::Outcome> App::RequestWithin(absl::Duration time) {
   const absl::Condition requested(
       +[](App* app) ABSL_EXCLUSIVE_LOCKS_REQUIRED(app->mutex_) {
         return app->stopped_ || app->restart_requested_;
       },
       this);
+  const absl::MutexLock lock(mutex_);
+  if (!mutex_.AwaitWithTimeout(requested, time)) return std::nullopt;
+  if (stopped_) return Outcome::kStop;
+  restart_requested_ = false;
+  return Outcome::kRestart;
+}
+
+App::Outcome App::WaitForStopOrRestart(
+    const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces) {
   while (true) {
-    {
-      const absl::MutexLock lock(mutex_);
-      if (mutex_.AwaitWithTimeout(requested, options_.interfaces_check)) {
-        if (stopped_) return Outcome::kStop;
-        restart_requested_ = false;
-        return Outcome::kRestart;
-      }
+    if (const auto request = RequestWithin(options_.interfaces_check)) {
+      return *request;
     }
     const absl::StatusOr<std::vector<Ipv4Interface>> now =
         options_.interfaces();
     if (now.ok() != interfaces.ok() || (now.ok() && *now != *interfaces)) {
       LOG(INFO) << "the network interfaces changed";
-      return Outcome::kNetworkChanged;
+      return Outcome::kAgain;
     }
   }
-}
-
-bool App::StopsWithin(absl::Duration time) {
-  const absl::MutexLock lock(mutex_);
-  return mutex_.AwaitWithTimeout(absl::Condition(&stopped_), time);
 }
 
 absl::Status App::EnsureApi(const ApiServer::Options& options) {
@@ -316,50 +314,53 @@ absl::Status App::Run(std::stop_token stop) {
     settings_ = *std::move(settings);
     return RunGeneration();
   };
-  // Nothing has worked yet after a start: then the defaults and the command
-  // line, without the saved values, so a bad saved value cannot lock out.
-  std::optional<config::Json> last_good =
+  // The settings asked for, and the last ones that worked. Nothing has
+  // worked yet at first: then the defaults and the command line, without the
+  // saved values, so a bad saved value cannot lock out.
+  config::Json wanted = cfg_;
+  config::Json last_good =
       store_->Get("", config::ConfigStore::Layer::kDefaults).value();
-  last_good->merge_patch(
+  last_good.merge_patch(
       store_->Get("", config::ConfigStore::Layer::kFlags).value());
+  // At boot an address or a port may come late.
+  const absl::Time boot_ends = absl::Now() + options_.start_retry;
   absl::Status result = absl::OkStatus();
-  Outcome last_outcome = Outcome::kRestart;
-  for (bool first = true;; first = false) {
-    // A network change keeps the settings: changes that wait for a restart
-    // wait on.
-    const bool same = first || (last_outcome == Outcome::kNetworkChanged);
-    absl::StatusOr<config::Json> next = same ? cfg_ : store_->Get("");
-    absl::StatusOr<Outcome> outcome =
-        next.ok() ? run_from(*std::move(next)) : next.status();
-    // At boot an address or a port may come late; Create() read the settings.
-    const absl::Time give_up =
-        absl::Now() + (first ? options_.start_retry : absl::ZeroDuration());
-    while (!outcome.ok() && absl::Now() < give_up) {
-      LOG(WARNING) << "the saved settings cannot start yet, trying again: "
-                   << outcome.status();
-      if (StopsWithin(absl::Seconds(1))) {
-        outcome = Outcome::kStop;
-      } else {
-        outcome = RunGeneration();
+  absl::Status failure = absl::OkStatus();  // reported already
+  while (true) {
+    absl::StatusOr<Outcome> outcome = run_from(wanted);
+    const bool worked = status_.generation() > 0;
+    const bool booting = !worked && absl::Now() < boot_ends;
+    if (!outcome.ok() && !booting) {
+      if (outcome.status() != failure) {
+        failure = outcome.status();
+        LOG(ERROR) << "the settings cannot start: " << failure;
+        status_.Failed(failure);
+      }
+      if (last_good != wanted) {
+        LOG(WARNING) << "starting the last settings that worked (at first: "
+                        "the defaults and the command line)";
+        fallback_ = true;
+        outcome = run_from(last_good);
+        fallback_ = false;
       }
     }
-    if (!outcome.ok() && last_good) {
-      LOG(ERROR) << "settings cannot start, starting the last that worked "
-                    "(at first: the defaults and the command line): "
-                 << outcome.status();
-      status_.Failed(outcome.status());
-      fallback_ = true;
-      outcome = run_from(*last_good);
-      fallback_ = false;
-    }
-    if (!outcome.ok()) {
+    if (outcome.ok()) {
+      last_good = cfg_;
+      failure = absl::OkStatus();
+    } else if (worked || booting) {
+      // What worked once works again when what it needs is back.
+      LOG_EVERY_N_SEC(WARNING, 10)
+          << "cannot start yet, trying again every second: "
+          << outcome.status();
+      outcome = RequestWithin(absl::Seconds(1)).value_or(Outcome::kAgain);
+    } else {
       result = outcome.status();
       break;
     }
-    last_good = cfg_;
     if (*outcome == Outcome::kStop) break;
-    last_outcome = *outcome;
-    LOG(INFO) << "restarting";
+    // Otherwise changes that wait for a restart wait on.
+    if (*outcome == Outcome::kRestart) wanted = store_->Get("").value();
+    LOG_IF(INFO, failure.ok()) << "restarting";
   }
   store_->RemoveOnChange(renames);
   {

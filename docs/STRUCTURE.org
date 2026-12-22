@@ -306,7 +306,7 @@ ApiServer --> LiveTree
 Starting : ReadSettings(effective cfg)
 Starting : build the engine
 Starting --> Running : every part started
-Starting --> Starting : a part fails:\nthe last settings that worked
+Starting --> Starting : a part fails:\nthe last settings that worked,\nthen again every second
 Running : WebSocket, JSON API, mDNS
 Running --> Stopping : RequestRestart(),\na restart-applied value changed,\nor the network interfaces changed
 Stopping : unregister info nodes,\nclose sessions, join threads

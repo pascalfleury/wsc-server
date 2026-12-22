@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <utility>
 #include <vector>
@@ -54,7 +55,8 @@ class App {
 
   // Runs generations until `stop` is requested: each is built from the
   // current settings and runs until a restart is requested (CONFIG.org,
-  // "Restart", D-40). Fails when the first one cannot start.
+  // "Restart", D-40). Fails when none could start; once one has run, it
+  // tries again until one starts.
   absl::Status Run(std::stop_token stop);
 
   // Asks Run to restart; returns the answer to POST /api/v1/restart.
@@ -71,8 +73,9 @@ class App {
   [[nodiscard]] const config::LiveTree& info() const { return info_; }
 
  private:
-  // kNetworkChanged: a restart with the settings that run.
-  enum class Outcome : uint8_t { kStop, kRestart, kNetworkChanged };
+  // kRestart: with the saved settings. kAgain: with those asked for before,
+  // since the network changed or they could not start.
+  enum class Outcome : uint8_t { kStop, kRestart, kAgain };
 
   App(const Uuid& server_id, Options options,
       std::unique_ptr<config::ConfigStore> store, config::Json cfg,
@@ -93,8 +96,9 @@ class App {
       const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
-  // Whether a stop is requested, after waiting `time` for it at most.
-  bool StopsWithin(absl::Duration time) ABSL_LOCKS_EXCLUDED(mutex_);
+  // The stop or restart request that is there or comes within `time`.
+  std::optional<Outcome> RequestWithin(absl::Duration time)
+      ABSL_LOCKS_EXCLUDED(mutex_);
 
   Uuid server_id_;
   Options options_;

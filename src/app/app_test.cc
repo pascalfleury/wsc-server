@@ -1,5 +1,7 @@
 #include "src/app/app.h"
 
+#include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -12,6 +14,7 @@
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
@@ -21,6 +24,7 @@
 #include "src/app/settings.h"
 #include "src/common/config_error.h"
 #include "src/config/config_store.h"
+#include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/usb_dmx_config.h"
 #include "src/usb_dmx/widget.h"
 
@@ -552,6 +556,144 @@ TEST_F(AppTest, StopsWhileTheFirstStartWaits) {
   const absl::Time start = absl::Now();
   EXPECT_TRUE(running.Stop().ok());
   EXPECT_LT(absl::Now() - start, absl::Seconds(5));
+}
+
+// The interfaces of a machine whose network changes when `moved`.
+std::vector<Ipv4Interface> Loopback(bool moved) {
+  return {{.name = "eth0",
+           .address = {127, 0, 0, 1},
+           .netmask = {255, 255, static_cast<uint8_t>(moved ? 0 : 255), 0}}};
+}
+
+// The network changes, and another program takes the WebSocket port while
+// the server restarts for it: a start that fails with settings that worked.
+class AppOutageTest : public AppTest {
+ protected:
+  void SetUp() override {
+    AppTest::SetUp();
+    {
+      asio::ip::tcp::acceptor free(io_, {loopback_, 0});
+      port_ = free.local_endpoint().port();
+    }
+    options_.cfg_flags["server"]["port"] = port_;
+    options_.interfaces_check = absl::Milliseconds(20);
+    // Called on the thread of Run(), also when a generation starts: the
+    // one before has given the port back then.
+    options_.interfaces =
+        [this]() -> absl::StatusOr<std::vector<Ipv4Interface>> {
+      asio::error_code ec;
+      if (!outage_) {
+        thief_ = asio::ip::tcp::acceptor(io_);
+      } else if (!thief_.is_open()) {
+        if (thief_.open(asio::ip::tcp::v4(), ec) ||
+            thief_.set_option(asio::socket_base::reuse_address(true), ec) ||
+            thief_.bind({loopback_, port_}, ec) || thief_.listen(1, ec)) {
+          thief_ = asio::ip::tcp::acceptor(io_);  // tries again
+        } else {
+          taken_ = true;
+        }
+      }
+      return Loopback(outage_ || taken_);
+    };
+  }
+
+  // Starts the outage and waits until the server has met it.
+  bool LosePort() {
+    outage_ = true;
+    for (int i = 0; i < 1000 && !taken_; ++i) {
+      absl::SleepFor(absl::Milliseconds(10));
+    }
+    absl::SleepFor(absl::Milliseconds(200));
+    return taken_;
+  }
+
+  asio::ip::address_v4 loopback_ = asio::ip::make_address_v4("127.0.0.1");
+  asio::io_context io_;
+  uint16_t port_ = 0;
+  std::atomic<bool> outage_ = false;
+  std::atomic<bool> taken_ = false;
+  asio::ip::tcp::acceptor thief_{io_};  // on the thread of Run()
+};
+
+TEST_F(AppOutageTest, TriesAgainUntilTheSettingsThatWorkedStart) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  ASSERT_TRUE(LosePort());
+  EXPECT_EQ((*app)->generation(), 1u);
+  EXPECT_TRUE((*app)->info().Get("/server/last_restart").value().is_object());
+
+  outage_ = false;
+  ASSERT_TRUE(running.WaitForGeneration(2));
+  const config::Json server = (*app)->info().Get("/server").value();
+  EXPECT_EQ(server["port"], port_);
+  EXPECT_TRUE(server["last_restart"].is_null()) << server.dump();
+  EXPECT_TRUE(running.Stop().ok());
+}
+
+TEST_F(AppOutageTest, StopsDuringAnOutage) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  ASSERT_TRUE(LosePort());
+  EXPECT_TRUE(running.Stop().ok());
+}
+
+// The JSON API runs on during the outage: the operator can end it.
+TEST_F(AppOutageTest, ARestartDuringAnOutageTakesTheSavedSettings) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  ASSERT_TRUE(LosePort());
+  ASSERT_TRUE((*app)->store().Patch("/server/port", 0).ok());
+  (*app)->RequestRestart();
+  ASSERT_TRUE(running.WaitForGeneration(2));
+  EXPECT_NE((*app)->info().Get("/server/port").value(), port_);
+  EXPECT_TRUE(running.Stop().ok());
+}
+
+// The server booted without its saved settings, since something they need
+// was missing. A change of the network may have brought it.
+TEST_F(AppTest, ANetworkChangeTriesTheSavedSettingsAgain) {
+  asio::io_context io;
+  asio::ip::tcp::acceptor busy(io, {asio::ip::make_address_v4("127.0.0.1"), 0});
+  {
+    const auto app = App::Create(options_);
+    ASSERT_TRUE(app.ok()) << app.status();
+    config::ConfigStore& store = (*app)->store();
+    ASSERT_TRUE(
+        store.Patch("/server/api_port", busy.local_endpoint().port()).ok());
+    ASSERT_TRUE(store.Patch("/limits/connections", 7).ok());
+  }
+  std::atomic<bool> moved = false;
+  options_.start_retry = absl::ZeroDuration();
+  options_.interfaces_check = absl::Milliseconds(20);
+  options_.interfaces =
+      [&moved]() -> absl::StatusOr<std::vector<Ipv4Interface>> {
+    return Loopback(moved);
+  };
+  const auto app = App::Create(options_);  // the reboot
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  const auto last_restart = [&app] {
+    return (*app)->info().Get("/server/last_restart").value();
+  };
+  EXPECT_TRUE(last_restart().is_object());
+
+  moved = true;  // but the port is still taken
+  ASSERT_TRUE(running.WaitForGeneration(2));
+  EXPECT_TRUE(last_restart().is_object());
+
+  busy.close();
+  moved = false;
+  ASSERT_TRUE(running.WaitForGeneration(3));
+  EXPECT_TRUE(last_restart().is_null());
+  EXPECT_TRUE(running.Stop().ok());
+  EXPECT_EQ((*app)->settings().limits.connections, 7);
 }
 
 }  // namespace
