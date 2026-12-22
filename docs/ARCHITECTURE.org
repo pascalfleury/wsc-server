@@ -195,7 +195,7 @@ src/
 ├── discovery/          mdns_announcer, mdns_browser: each + _dns_sd (Linux, macOS), _windows
 ├── peers/              peer_directory (the other servers, polled), reach (what one reaches, the choice)
 ├── api/                api_server: the JSON API and change stream over cpp-httplib
-├── platform/           paths, net_interfaces, deadline_timer
+├── platform/           paths, net_interfaces, deadline_timer, call_or_stop (a blocking call that a stop leaves behind)
 └── service/            foreground, service_{posix,windows}: running in the foreground or as a service
 tests/ (integration, interop, golden; unit tests sit next to the code)  fuzz/  tools/  docs/
 .github/workflows/ci.yml   vcpkg.json   CMakeLists.txt

@@ -269,6 +269,17 @@ TEST_F(PeerDirectoryTest, APeerThatDripsItsAnswerDoesNotHoldUpTheStop) {
 
 // A device could announce ever new addresses, and a link lives on until the
 // io_context has stopped.
+// The outputs are off while a restart waits for this.
+TEST_F(PeerDirectoryTest, StopsAtOnceWhileAPeerIsSilent) {
+  asio::ip::tcp::acceptor silent(
+      io_, asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0));
+  Start({"127.0.0.1:" + std::to_string(silent.local_endpoint().port())});
+  const asio::ip::tcp::socket asked = silent.accept();
+  const absl::Time start = absl::Now();
+  directory_.reset();
+  EXPECT_LT(absl::Now() - start, absl::Milliseconds(300));
+}
+
 TEST_F(PeerDirectoryTest, KeepsNoMoreLinksThanItsLimit) {
   PlacementServer b(R"({"id": "b", "port": 8080, "outputs": ["artnet"]})");
   PlacementServer c(R"({"id": "c", "port": 8081, "outputs": ["artnet"]})");

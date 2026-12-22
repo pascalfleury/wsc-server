@@ -29,6 +29,7 @@
 #include "src/discovery/mdns_browser.h"
 #include "src/outputs/wsc/wsc_link.h"
 #include "src/peers/reach.h"
+#include "src/platform/call_or_stop.h"
 #include "src/shaping/source_id.h"
 
 namespace wsc_server {
@@ -58,6 +59,27 @@ std::optional<Reach> Fetch(const HostPort& api) {
     return std::nullopt;
   }
   return *reach;
+}
+
+using PeerAnswer = std::pair<HostPort, std::optional<Reach>>;
+
+// Asks all at once, so a peer that does not answer costs its timeout once,
+// not once for each peer after it. shortcut: a thread per address and poll,
+// fine to dozens of peers; past that, a fixed pool of fetchers.
+std::vector<PeerAnswer> FetchAll(const std::vector<std::string>& addresses) {
+  std::vector<std::pair<HostPort, std::future<std::optional<Reach>>>> asked;
+  for (const std::string& address : addresses) {
+    absl::StatusOr<HostPort> api = ParseHostPort(address);
+    if (!api.ok()) continue;
+    auto answer = std::async(std::launch::async, Fetch, *api);
+    asked.emplace_back(*std::move(api), std::move(answer));
+  }
+  std::vector<PeerAnswer> answers;
+  answers.reserve(asked.size());
+  for (auto& [api, answer] : asked) {
+    answers.emplace_back(std::move(api), answer.get());
+  }
+  return answers;
 }
 
 }  // namespace
@@ -129,20 +151,12 @@ void PeerDirectory::Poll(const std::stop_token& stop) {
   std::mutex sleep_mutex;
   std::condition_variable_any sleep;
   while (!stop.stop_requested()) {
-    // All at once, so a peer that does not answer costs its timeout once,
-    // not once for each peer after it. shortcut: a thread per address and
-    // poll, fine to dozens of peers; past that, a fixed pool of fetchers.
-    std::vector<std::pair<HostPort, std::future<std::optional<Reach>>>> asked;
-    for (const std::string& address : Addresses()) {
-      absl::StatusOr<HostPort> api = ParseHostPort(address);
-      if (!api.ok()) continue;
-      auto answer = std::async(std::launch::async, Fetch, *api);
-      asked.emplace_back(*std::move(api), std::move(answer));
-    }
+    std::optional<std::vector<PeerAnswer>> answers = CallOrStop(
+        stop, [addresses = Addresses()] { return FetchAll(addresses); });
+    if (!answers) return;
     std::vector<std::pair<Reach, std::string>> found;  // with its WebSocket
     absl::flat_hash_set<std::string> ids;
-    for (auto& [api, answer] : asked) {
-      std::optional<Reach> reach = answer.get();
+    for (auto& [api, reach] : *answers) {
       if (!reach || reach->id == options_.self ||
           !ids.insert(reach->id).second) {
         continue;

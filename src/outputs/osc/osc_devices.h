@@ -48,7 +48,8 @@ class OscDevices {
 
   void Run(const std::stop_token& stop) ABSL_LOCKS_EXCLUDED(mutex_);
   // Asks one device and notes its answer.
-  void Ask(const MdnsService& service) ABSL_LOCKS_EXCLUDED(mutex_);
+  void Ask(const MdnsService& service, const std::stop_token& stop)
+      ABSL_LOCKS_EXCLUDED(mutex_);
   void Publish() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
 
   DeviceTable& devices_;

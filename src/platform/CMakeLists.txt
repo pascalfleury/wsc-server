@@ -1,7 +1,7 @@
 # deadline_timer.h is owned here for the dependency check (D-32); link
 # wsc_asio to use it.
 add_library(wsc_platform
-  deadline_timer.h fine_timers.cc fine_timers.h ip_address.cc ip_address.h
+  call_or_stop.h deadline_timer.h fine_timers.cc fine_timers.h ip_address.cc ip_address.h
   listen_socket.cc listen_socket.h net_interfaces.cc net_interfaces.h paths.cc
   paths.h)
 wsc_target_defaults(wsc_platform)

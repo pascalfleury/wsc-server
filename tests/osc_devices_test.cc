@@ -12,6 +12,7 @@
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
 #include "httplib.h"
+#include "libwsc_server/asio.h"
 #include "src/common/config_error.h"
 #include "src/discovery/mdns_browser.h"
 #include "src/outputs/device_table.h"
@@ -137,6 +138,22 @@ TEST_F(OscDevicesTest, StopsAtOnceWhileItWaits) {
   const absl::Time begin = absl::Now();
   { const OscDevices devices(table_, absl::Hours(1), kTimeout); }
   EXPECT_LT(absl::Now() - begin, absl::Seconds(2));
+}
+
+TEST_F(OscDevicesTest, StopsAtOnceWhileADeviceIsSilent) {
+  asio::io_context io;
+  asio::ip::tcp::acceptor silent(
+      io, asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0));
+  asio::ip::tcp::socket asked(io);
+  absl::Time start;
+  {
+    OscDevices devices(table_, absl::Hours(1), kTimeout);
+    devices.OnServices(
+        {Service("_oscjson._tcp", silent.local_endpoint().port())});
+    asked = silent.accept();
+    start = absl::Now();
+  }
+  EXPECT_LT(absl::Now() - start, absl::Milliseconds(300));
 }
 
 }  // namespace

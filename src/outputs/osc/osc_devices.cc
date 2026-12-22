@@ -1,6 +1,7 @@
 #include "src/outputs/osc/osc_devices.h"
 
 #include <map>
+#include <optional>
 #include <stop_token>
 #include <utility>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "src/common/host_port.h"
 #include "src/discovery/mdns_browser.h"
 #include "src/outputs/osc/osc_query.h"
+#include "src/platform/call_or_stop.h"
 
 namespace wsc_server {
 
@@ -76,14 +78,17 @@ void OscDevices::Run(const std::stop_token& stop) {
     // for its timeout; ask several at once when networks have dozens of them.
     for (const MdnsService& service : ask) {
       if (stop.stop_requested()) return;
-      Ask(service);
+      Ask(service, stop);
     }
   }
 }
 
-void OscDevices::Ask(const MdnsService& service) {
-  absl::StatusOr<Json> details =
-      FetchOscQuery({.host = service.host, .port = service.port}, timeout_);
+void OscDevices::Ask(const MdnsService& service, const std::stop_token& stop) {
+  std::optional<absl::StatusOr<Json>> answer = CallOrStop(
+      stop, [server = HostPort{.host = service.host, .port = service.port},
+             timeout = timeout_] { return FetchOscQuery(server, timeout); });
+  if (!answer) return;
+  absl::StatusOr<Json>& details = *answer;
   LOG_IF_EVERY_N_SEC(INFO, !details.ok(), 60)
       << "OSCQuery at " << UrlHost(service.host) << ":" << service.port << ": "
       << details.status();
