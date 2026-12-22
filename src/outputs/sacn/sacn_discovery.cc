@@ -7,7 +7,6 @@
 #include <span>
 #include <utility>
 #include <variant>
-#include <vector>
 
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -41,9 +40,9 @@ absl::StatusOr<std::unique_ptr<SacnDiscovery>> SacnDiscovery::Create(
         absl::StrCat("cannot listen for sACN sources on UDP port ",
                      options.port, ": ", ec.message()));
   }
-  std::vector<std::array<uint8_t, 4>> interfaces(options.interfaces.begin(),
-                                                 options.interfaces.end());
-  if (interfaces.empty()) interfaces.push_back({});
+  constexpr std::array<std::array<uint8_t, 4>, 1> kAny{};  // the OS chooses
+  const std::span<const std::array<uint8_t, 4>> interfaces =
+      options.interfaces.empty() ? kAny : options.interfaces;
   size_t joined = 0;
   for (const std::array<uint8_t, 4>& interface : interfaces) {
     if (socket.set_option(asio::ip::multicast::join_group(
