@@ -22,6 +22,8 @@ constexpr uint32_t kVectorRootData = 0x00000004;
 constexpr uint32_t kVectorRootExtended = 0x00000008;
 constexpr uint32_t kVectorFramingData = 0x00000002;
 constexpr uint32_t kVectorExtendedSync = 0x00000001;
+constexpr uint32_t kVectorExtendedDiscovery = 0x00000002;
+constexpr uint32_t kVectorUniverseList = 0x00000001;
 constexpr uint8_t kVectorDmpSetProperty = 0x02;
 constexpr uint8_t kDmpAddressAndDataType = 0xA1;
 constexpr size_t kSourceNameSize = kMaxSourceNameSize + 1;  // field size
@@ -30,6 +32,7 @@ constexpr size_t kSourceNameSize = kMaxSourceNameSize + 1;  // field size
 constexpr size_t kRootPdu = 16;
 constexpr size_t kFramingPdu = 38;
 constexpr size_t kDmpPdu = 115;
+constexpr size_t kUniverseListPdu = 112;
 
 uint16_t FlagsAndLength(size_t total, size_t pdu_start) {
   return static_cast<uint16_t>(0x7000 | (total - pdu_start));
@@ -49,23 +52,62 @@ absl::Status Malformed(std::string_view what) {
   return absl::InvalidArgumentError(absl::StrCat("E1.31: ", what));
 }
 
-absl::StatusOr<SyncPacket> DecodeSync(wsc::Reader& r, const Uuid& cid,
-                                      size_t total) {
+// The text of a source name field, which a null ends.
+std::string_view SourceName(std::span<const uint8_t> field) {
+  const auto end = std::ranges::find(field, uint8_t{0});
+  return {reinterpret_cast<const char*>(field.data()),
+          static_cast<size_t>(end - field.begin())};
+}
+
+absl::StatusOr<Received> DecodeDiscovery(wsc::Reader& r, const Uuid& cid,
+                                         size_t total) {
+  const std::span<const uint8_t> name = r.Bytes(kSourceNameSize);
+  r.U32();  // reserved
+  const uint16_t list = r.U16();
+  const uint32_t vector = r.U32();
+  DiscoveryPacket p{.cid = cid,
+                    .source_name = {},
+                    .page = r.U8(),
+                    .last_page = r.U8(),
+                    .universes = {}};
+  if (!r.ok() || list != FlagsAndLength(total, kUniverseListPdu) ||
+      vector != kVectorUniverseList) {
+    return Malformed("bad universe discovery packet");
+  }
+  const std::span<const uint8_t> universes = r.Rest();
+  if (universes.size() % 2 != 0 ||
+      universes.size() > 2 * kMaxUniversesPerPage) {
+    return Malformed("bad list of universes");
+  }
+  p.source_name = SourceName(name);
+  p.universes.reserve(universes.size() / 2);
+  for (size_t i = 0; i < universes.size(); i += 2) {
+    p.universes.push_back(
+        static_cast<uint16_t>((universes[i] << 8) | universes[i + 1]));
+  }
+  return p;
+}
+
+// The packets of the extended root vector.
+absl::StatusOr<Received> DecodeExtended(wsc::Reader& r, const Uuid& cid,
+                                        size_t total) {
   const uint16_t framing = r.U16();
   const uint32_t vector = r.U32();
-  if (r.ok() && vector != kVectorExtendedSync) {
-    return absl::UnimplementedError("E1.31: universe discovery");
+  if (!r.ok() || framing != FlagsAndLength(total, kFramingPdu)) {
+    return Malformed("bad framing layer");
+  }
+  if (vector == kVectorExtendedDiscovery) return DecodeDiscovery(r, cid, total);
+  if (vector != kVectorExtendedSync) {
+    return Malformed(absl::StrCat("framing vector ", vector));
   }
   SyncPacket sync{.cid = cid, .sequence = r.U8(), .sync_address = r.U16()};
   r.U16();  // reserved
-  if (!r.ok() || framing != FlagsAndLength(total, kFramingPdu)) {
-    return Malformed("bad synchronisation packet");
-  }
+  if (!r.ok()) return Malformed("bad synchronisation packet");
   return sync;
 }
 
-absl::StatusOr<DataPacket> DecodeData(wsc::Reader& r, const Uuid& cid,
-                                      size_t total) {
+absl::StatusOr<Received> DecodeData(wsc::Reader& r, const Uuid& cid,
+                                    size_t total) {
   const uint16_t framing = r.U16();
   const uint32_t framing_vector = r.U32();
   const std::span<const uint8_t> name = r.Bytes(kSourceNameSize);
@@ -101,9 +143,7 @@ absl::StatusOr<DataPacket> DecodeData(wsc::Reader& r, const Uuid& cid,
     return absl::UnimplementedError(
         absl::StrCat("E1.31: START code 0x", absl::Hex(start_code)));
   }
-  const auto end = std::ranges::find(name, uint8_t{0});
-  p.source_name = {reinterpret_cast<const char*>(name.data()),
-                   static_cast<size_t>(end - name.begin())};
+  p.source_name = SourceName(name);
   return p;
 }
 
@@ -173,8 +213,34 @@ absl::StatusOr<size_t> EncodeSync(const SyncPacket& p, std::span<uint8_t> out) {
   return w.written();
 }
 
-absl::StatusOr<std::variant<DataPacket, SyncPacket>> Decode(
-    std::span<const uint8_t> datagram) {
+absl::StatusOr<size_t> EncodeDiscovery(const DiscoveryPacket& p,
+                                       std::span<uint8_t> out) {
+  if (p.universes.size() > kMaxUniversesPerPage ||
+      p.source_name.size() > kMaxSourceNameSize) {
+    return absl::InvalidArgumentError(
+        "sACN: the page of universes or the source name is too long");
+  }
+  const size_t total = kDiscoveryHeaderSize + 2 * p.universes.size();
+  if (out.size() < total) {
+    return absl::ResourceExhaustedError(absl::StrCat(
+        "output buffer of ", out.size(), " bytes is below ", total));
+  }
+  wsc::Writer w(out);
+  WriteRootLayer(w, total, kVectorRootExtended, p.cid);
+  w.U16(FlagsAndLength(total, kFramingPdu));
+  w.U32(kVectorExtendedDiscovery);
+  w.Bytes(p.source_name);
+  for (size_t i = p.source_name.size(); i < kSourceNameSize; ++i) w.U8(0);
+  w.U32(0);  // reserved
+  w.U16(FlagsAndLength(total, kUniverseListPdu));
+  w.U32(kVectorUniverseList);
+  w.U8(p.page);
+  w.U8(p.last_page);
+  for (const uint16_t universe : p.universes) w.U16(universe);
+  return w.written();
+}
+
+absl::StatusOr<Received> Decode(std::span<const uint8_t> datagram) {
   wsc::Reader r(datagram);
   const uint16_t preamble = r.U16();
   const uint16_t postamble = r.U16();
@@ -193,7 +259,7 @@ absl::StatusOr<std::variant<DataPacket, SyncPacket>> Decode(
     case kVectorRootData:
       return DecodeData(r, Uuid::FromBytes(cid), datagram.size());
     case kVectorRootExtended:
-      return DecodeSync(r, Uuid::FromBytes(cid), datagram.size());
+      return DecodeExtended(r, Uuid::FromBytes(cid), datagram.size());
     default:
       return Malformed(absl::StrCat("root vector ", vector));
   }

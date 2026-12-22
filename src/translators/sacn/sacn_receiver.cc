@@ -39,9 +39,9 @@ void SacnReceiver::OnDatagram(std::span<const uint8_t> datagram,
   if (!packet.ok()) return;
   if (const auto* data = std::get_if<e131::DataPacket>(&*packet)) {
     OnData(*data, now);
-  } else {
-    OnSync(std::get<e131::SyncPacket>(*packet), now);
-  }
+  } else if (const auto* sync = std::get_if<e131::SyncPacket>(&*packet)) {
+    OnSync(*sync, now);
+  }  // universe discovery: SacnDiscovery
 }
 
 void SacnReceiver::OnData(const e131::DataPacket& packet, absl::Time now) {

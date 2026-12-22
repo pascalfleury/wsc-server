@@ -1,0 +1,61 @@
+#ifndef WSC_SERVER_SRC_OUTPUTS_SACN_SACN_DISCOVERY_H_
+#define WSC_SERVER_SRC_OUTPUTS_SACN_SACN_DISCOVERY_H_
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+
+#include "absl/status/statusor.h"
+#include "libwsc_server/asio.h"
+#include "libwsc_server/clock.h"
+#include "src/e131/e131.h"
+#include "src/outputs/device_table.h"
+#include "src/outputs/sacn/sacn_sources.h"
+#include "src/platform/deadline_timer.h"
+
+namespace wsc_server {
+
+struct SacnDiscoveryOptions {
+  // The addresses of the interfaces to listen on; none: the OS chooses.
+  std::span<const std::array<uint8_t, 4>> interfaces;
+  uint16_t port = e131::kPort;  // 0: any free port (tests)
+  size_t max_sources = 256;
+};
+
+// Listens for the universe discovery packets of sACN sources and lists the
+// sources in a DeviceTable. Sends nothing. Must outlive the io_context's run;
+// destroy it only after the io_context has stopped.
+class SacnDiscovery final {
+ public:
+  static absl::StatusOr<std::unique_ptr<SacnDiscovery>> Create(
+      const asio::any_io_executor& executor, const Clock& clock,
+      const SacnDiscoveryOptions& options, DeviceTable& devices);
+
+  // Starts receiving; call once.
+  void Start();
+  [[nodiscard]] uint16_t port() const { return port_; }
+
+ private:
+  SacnDiscovery(asio::strand<asio::any_io_executor> strand,
+                asio::ip::udp::socket socket, const Clock& clock,
+                size_t max_sources, DeviceTable& devices);
+
+  void Receive();
+  void OnDatagram(std::span<const uint8_t> datagram, absl::Time now);
+  void Tick(absl::Time now);
+
+  asio::strand<asio::any_io_executor> strand_;
+  asio::ip::udp::socket socket_;
+  DeadlineTimer timer_;
+  const Clock& clock_;
+  uint16_t port_;
+  SacnSources sources_;
+  std::array<uint8_t, 1500> buffer_{};  // one Ethernet MTU
+  asio::ip::udp::endpoint from_;
+};
+
+}  // namespace wsc_server
+
+#endif  // WSC_SERVER_SRC_OUTPUTS_SACN_SACN_DISCOVERY_H_

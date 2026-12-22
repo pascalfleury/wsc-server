@@ -38,6 +38,7 @@ struct Limits {
   int artnet_nodes = 1024;     // that answer ArtPoll
   int mdns_services = 64;      // per mDNS search: peers, RDMnet Brokers
   int sacn_sources = 16;       // per input universe
+  int sacn_discovered = 256;   // sources that announce their universes
   int feedback_events = 1024;  // waiting, per console
   int feedback_params = 4096;  // remembered, per console
   int feedback_queue = 4096;   // messages not handed to the consoles yet

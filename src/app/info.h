@@ -76,6 +76,7 @@ struct GenerationInfo {
   // The devices behind each protocol (F-54), at /{protocol}/devices.
   const DeviceTable& artnet_devices;
   const DeviceTable& dmx512_devices;
+  const DeviceTable& sacn_devices;
   const Clock& clock;  // monotonic: times are shown as wall clock time
   std::vector<Ipv4Endpoint> artnet_broadcast;
   // What this server reaches, but its USB DMX devices, which /placement
@@ -85,9 +86,9 @@ struct GenerationInfo {
 };
 
 // The paths of the nodes RegisterGenerationInfo adds.
-inline constexpr std::array<std::string_view, 8> kGenerationInfoPaths = {
-    "/sessions", "/usb_dmx", "/midi",      "/artnet",
-    "/dmx512",   "/rdm",     "/placement", "/peers"};
+inline constexpr std::array<std::string_view, 9> kGenerationInfoPaths = {
+    "/sessions", "/usb_dmx", "/midi",      "/artnet", "/dmx512",
+    "/sacn",     "/rdm",     "/placement", "/peers"};
 
 // Registers a generation's nodes; unregister them (kGenerationInfoPaths)
 // before its components go. /rdm waits up to a second for its output's strand

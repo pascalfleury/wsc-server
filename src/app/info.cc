@@ -356,11 +356,14 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
          }
          return list;
        }}));
-  RETURN_IF_ERROR(info.Register({.path = "/dmx512",
-                                 .schema = Object({{"devices", kArray}}),
-                                 .get = [&devices = sources.dmx512_devices] {
-                                   return Json{{"devices", devices.Entries()}};
-                                 }}));
+  for (const auto& [path, table] :
+       {std::pair{"/dmx512", &sources.dmx512_devices},
+        std::pair{"/sacn", &sources.sacn_devices}}) {
+    RETURN_IF_ERROR(info.Register(
+        {.path = path, .schema = Object({{"devices", kArray}}), .get = [table] {
+           return Json{{"devices", table->Entries()}};
+         }}));
+  }
   Json broadcast = Json::array();
   for (const Ipv4Endpoint& to : sources.artnet_broadcast) {
     broadcast.push_back(Dotted(to.address));

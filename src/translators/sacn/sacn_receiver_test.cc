@@ -208,5 +208,16 @@ TEST_F(SacnReceiverTest, ForcedSyncKeepsHoldingWhenSyncStops) {
   EXPECT_THAT(sink_.events, ElementsAre("u1 p100 [1]"));
 }
 
+// The input's socket gets them too when the host has joined their group.
+TEST_F(SacnReceiverTest, IgnoresUniverseDiscovery) {
+  std::array<uint8_t, e131::kMaxDiscoveryPacketSize> out{};
+  const size_t size =
+      e131::EncodeDiscovery(
+          {.cid = kConsole, .source_name = "console", .universes = {1}}, out)
+          .value();
+  receiver_.OnDatagram(std::span(out).first(size), kStart);
+  EXPECT_THAT(sink_.events, IsEmpty());
+}
+
 }  // namespace
 }  // namespace wsc_server

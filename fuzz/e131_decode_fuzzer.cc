@@ -17,5 +17,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   if (const auto* p = std::get_if<wsc_server::e131::DataPacket>(&*packet)) {
     if (p->slots.data() + p->slots.size() != data + size) std::abort();
   }
+  if (const auto* p =
+          std::get_if<wsc_server::e131::DiscoveryPacket>(&*packet)) {
+    if (p->universes.size() > wsc_server::e131::kMaxUniversesPerPage) {
+      std::abort();
+    }
+  }
   return 0;
 }

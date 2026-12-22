@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "src/core/uuid.h"
@@ -139,6 +141,56 @@ std::vector<uint8_t> SyncBytes(uint8_t framing_vector) {
   return {out.begin(), out.end()};
 }
 
+// A universe discovery packet, field by field from ANSI E1.31-2018, table 4-3
+// and section 8; page 1 of pages 0 to 2.
+std::vector<uint8_t> DiscoveryBytes(std::span<const uint16_t> universes) {
+  std::vector<uint8_t> p = SyncBytes(0x02);
+  p.resize(44);
+  const size_t total = 120 + 2 * universes.size();
+  const auto put16 = [&p](size_t value) {
+    p.push_back(static_cast<uint8_t>(value >> 8));
+    p.push_back(static_cast<uint8_t>(value));
+  };
+  p[16] = static_cast<uint8_t>(0x70 | ((total - 16) >> 8));
+  p[17] = static_cast<uint8_t>(total - 16);
+  p[38] = static_cast<uint8_t>(0x70 | ((total - 38) >> 8));
+  p[39] = static_cast<uint8_t>(total - 38);
+  const std::string_view name = "Desk";
+  p.insert(p.end(), name.begin(), name.end());
+  p.resize(112);  // the name's 64 bytes, 4 reserved
+  put16(0x7000 | (total - 112));
+  p.insert(p.end(), {0, 0, 0, 1, 1, 2});  // vector, page, last page
+  for (const uint16_t universe : universes) put16(universe);
+  return p;
+}
+
+TEST(E131DecodeTest, ReadsAUniverseDiscoveryPacket) {
+  const std::vector<uint8_t> bytes =
+      DiscoveryBytes(std::vector<uint16_t>{1, 0x0203});
+  const auto decoded = Decode(bytes);
+  ASSERT_TRUE(decoded.ok()) << decoded.status();
+  const auto& page = std::get<DiscoveryPacket>(*decoded);
+  EXPECT_EQ(page.cid, Sample({}).cid);
+  EXPECT_EQ(page.source_name, "Desk");
+  EXPECT_EQ(page.page, 1);
+  EXPECT_EQ(page.last_page, 2);
+  EXPECT_THAT(page.universes, ElementsAre(1, 0x0203));
+  EXPECT_THAT(MulticastAddress(kDiscoveryUniverse),
+              ElementsAre(239, 255, 250, 214));
+
+  std::array<uint8_t, kMaxDiscoveryPacketSize> out{};
+  const absl::StatusOr<size_t> size = EncodeDiscovery(page, out);
+  ASSERT_TRUE(size.ok()) << size.status();
+  EXPECT_THAT(std::span(out).first(*size), ElementsAreArray(bytes));
+
+  EXPECT_TRUE(Decode(DiscoveryBytes(std::vector<uint16_t>(512, 1))).ok());
+  EXPECT_FALSE(Decode(DiscoveryBytes(std::vector<uint16_t>(513, 1))).ok());
+  EXPECT_TRUE(Decode(DiscoveryBytes({})).ok());
+  for (size_t cut = 0; cut < bytes.size(); ++cut) {
+    EXPECT_FALSE(Decode(std::span(bytes).first(cut)).ok()) << cut;
+  }
+}
+
 TEST(E131DecodeTest, ReadsASynchronisationPacket) {
   const auto decoded = Decode(SyncBytes(0x01));
   ASSERT_TRUE(decoded.ok()) << decoded.status();
@@ -148,7 +200,7 @@ TEST(E131DecodeTest, ReadsASynchronisationPacket) {
 }
 
 TEST(E131DecodeTest, SkipsPacketsTheServerDoesNotUse) {
-  EXPECT_TRUE(absl::IsUnimplemented(Decode(SyncBytes(0x02)).status()));
+  EXPECT_TRUE(absl::IsInvalidArgument(Decode(SyncBytes(0x03)).status()));
 
   const std::array<uint8_t, 1> slots = {1};
   std::array<uint8_t, kMaxPacketSize> out{};

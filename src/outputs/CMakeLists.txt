@@ -24,7 +24,9 @@ endfunction()
 wsc_output(artnet artnet/artnet_adapter.h artnet/artnet_streams.cc
   artnet/artnet_streams.h artnet/artnet_listener.cc artnet/artnet_listener.h
   LINKS wsc_artnet)
-wsc_output(sacn sacn/sacn_adapter.h sacn/sacn_streams.cc sacn/sacn_streams.h
+wsc_output(sacn sacn/sacn_adapter.h sacn/sacn_discovery.cc
+  sacn/sacn_discovery.h sacn/sacn_sources.cc sacn/sacn_sources.h
+  sacn/sacn_streams.cc sacn/sacn_streams.h
   LINKS wsc_core wsc_e131)
 wsc_output(dmx512 dmx512/dmx512_adapter.h dmx512/dmx512_streams.cc
   dmx512/dmx512_streams.h
@@ -55,6 +57,7 @@ foreach(pair device_table_test:wsc_outputs local_networks_test:wsc_outputs targe
     rdm/rdm_query_test:wsc_output_rdm rdm/rdm_transactions_test:wsc_output_rdm
     rdm/rdmnet_devices_test:wsc_output_rdm
     rdm/rdmnet_requests_test:wsc_output_rdm
+    sacn/sacn_sources_test:wsc_output_sacn
     sacn/sacn_streams_test:wsc_output_sacn
     sacn/sacn_adapter_test:wsc_output_sacn)
   string(REPLACE ":" ";" pair "${pair}")

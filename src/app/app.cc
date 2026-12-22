@@ -56,6 +56,7 @@
 #include "src/outputs/rdm/rdm_port.h"
 #include "src/outputs/rdm/rdm_query.h"
 #include "src/outputs/sacn/sacn_adapter.h"
+#include "src/outputs/sacn/sacn_discovery.h"
 #include "src/outputs/sacn/sacn_streams.h"
 #include "src/outputs/udp_sender.h"
 #include "src/outputs/wsc/wsc_link.h"
@@ -414,6 +415,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   DeviceTable dmx512_devices("dmx512",
                              {wsc::AddrType::kUsb, wsc::AddrType::kSerial},
                              publishes("dmx512"));
+  DeviceTable sacn_devices("sacn", {wsc::AddrType::kIpv4}, publishes("sacn"));
 
   const Uuid sacn_cid = SacnCid(server_id_, "default");
   SacnConfig sacn_config{.cid = sacn_cid};
@@ -421,8 +423,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
   sacn_config.stream.ranges = settings_.sacn_ranges;
   sacn_config.max_streams = static_cast<size_t>(settings_.limits.streams);
-  SacnAdapter sacn(io.get_executor(), clock, std::move(sacn_config), **udp,
-                   metrics_, {.enabled = true, .networks = networks_seen});
+  SacnAdapter sacn(
+      io.get_executor(), clock, std::move(sacn_config), **udp, metrics_,
+      {.enabled = true, .networks = networks_seen, .devices = &sacn_devices});
   RETURN_IF_ERROR(router.Register(sacn));
 
   const std::vector<Ipv4Endpoint> artnet_broadcasts =
@@ -648,6 +651,24 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     LOG(INFO) << "OSC input on UDP port " << osc_input->port();
   }
 
+  // After the sACN input: where a socket cannot bind to a group, the port's
+  // unicast is the input's (SacnDiscovery::Create()).
+  std::unique_ptr<SacnDiscovery> sacn_discovery;
+  if (settings_.discovery_enabled) {
+    absl::StatusOr<std::unique_ptr<SacnDiscovery>> discovery =
+        SacnDiscovery::Create(io.get_executor(), clock,
+                              {.interfaces = multicast_interfaces,
+                               .max_sources = static_cast<size_t>(
+                                   settings_.limits.sacn_discovered)},
+                              sacn_devices);
+    if (discovery.ok()) {
+      sacn_discovery = *std::move(discovery);
+      sacn_discovery->Start();
+    } else {
+      LOG(WARNING) << "sACN sources are not listed: " << discovery.status();
+    }
+  }
+
   asio::steady_timer sweep(io);
   SweepPeriodically(sweep, pool);
 
@@ -709,6 +730,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                 .rdm = rdm_output,
                 .artnet_devices = artnet_devices,
                 .dmx512_devices = dmx512_devices,
+                .sacn_devices = sacn_devices,
                 .clock = clock,
                 .artnet_broadcast = artnet_broadcasts,
                 .placement = {.id = server_id_.ToString(),

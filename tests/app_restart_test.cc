@@ -1,11 +1,13 @@
 // Restarts of the whole server in its process (D-40) with WSC clients
 // connected over loopback.
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -28,6 +30,9 @@
 #include "src/app/app.h"
 #include "src/common/config_error.h"
 #include "src/common/json_text.h"
+#include "src/core/uuid.h"
+#include "src/e131/e131.h"
+#include "src/outputs/udp_sender.h"
 #include "src/platform/net_interfaces.h"
 #include "tests/ws_client.h"
 
@@ -267,6 +272,82 @@ TEST_F(AppRestartTest, RestartsWhenTheNetworkChanges) {
   EXPECT_TRUE(WaitForGeneration(**app, 2));
   EXPECT_EQ((*app)->settings().limits.connections, 256);
   EXPECT_EQ((*app)->store().PendingRestart().size(), 1u);
+}
+
+// Downstream discovery through the whole server (F-53, F-54): a source on the
+// network shows up as feedback, in DISCOVER and in the info tree.
+TEST_F(AppRestartTest, ListsAnSacnSourceEverywhere) {
+  const auto loopback = []() -> absl::StatusOr<std::vector<Ipv4Interface>> {
+    return std::vector<Ipv4Interface>{
+        {.name = "lo", .address = {127, 0, 0, 1}, .netmask = {255, 0, 0, 0}}};
+  };
+  const auto app =
+      App::Create({.state_dir = dir_,
+                   .cfg_flags = {{"server",
+                                  {{"port", 0},
+                                   {"api_port", 0},
+                                   {"bind_address", "127.0.0.1"}}}},
+                   .interfaces = loopback});
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  absl::Status result;
+  std::thread runner([&] { result = (*app)->Run(stop.get_token()); });
+  const absl::Cleanup join = [&] {
+    stop.request_stop();
+    runner.join();
+  };
+  ASSERT_TRUE(WaitForGeneration(**app, 1));
+  const auto port = (*app)->info().Get("/server/port").value().get<int>();
+  Client client(absl::StrCat("ws://127.0.0.1:", port, "/ws"));
+  ASSERT_TRUE(client.WaitOpen());
+  client.Send(Keepalive(1));  // starts the session
+  ASSERT_TRUE(client.WaitReceived(1));
+
+  // 5568 is the port of all sACN on the computer: the CID is this test's own.
+  const Uuid cid = Uuid::Parse("0d1f3a52-7c1e-4b8e-9d39-5a1f00c0ffee").value();
+  std::array<uint8_t, e131::kMaxDiscoveryPacketSize> packet{};
+  const size_t size =
+      e131::EncodeDiscovery(
+          {.cid = cid, .source_name = "Desk", .universes = {3}}, packet)
+          .value();
+  asio::io_context io;
+  constexpr std::array<std::array<uint8_t, 4>, 1> kLoopback = {
+      {{127, 0, 0, 1}}};
+  const auto sender = UdpSender::Create(io, kLoopback);
+  ASSERT_TRUE(sender.ok()) << sender.status();
+  ASSERT_TRUE(
+      (*sender)
+          ->Send({.address = e131::MulticastAddress(e131::kDiscoveryUniverse),
+                  .port = e131::kPort},
+                 std::span(packet).first(size))
+          .ok());
+
+  const auto is_ours = [&cid](const config::Json& entry) {
+    return entry.is_object() && entry.value("id", "") == cid.ToString();
+  };
+  const config::Json change = WaitForAnswer(client, 0, is_ours);
+  ASSERT_TRUE(change.is_object()) << "no feedback";
+  EXPECT_EQ(change["source"], "sacn");
+  const config::Json& entry = change["value"];
+  EXPECT_EQ(entry["name"], "Desk");
+  EXPECT_EQ(entry["address"]["ip"], "127.0.0.1");
+  EXPECT_EQ(entry["details"]["universes"], config::Json::array({3}));
+
+  const auto lists_it = [&entry](const config::Json& list) {
+    return std::ranges::find(list, entry) != list.end();
+  };
+  client.Send(EncodeOrDie(
+      {.header = {.flags = wsc::flags::kTransport | wsc::flags::kGateway,
+                  .id = 7},
+       .transport = wsc::TransportDescriptor{.protocol = wsc::Protocol::kSacn,
+                                             .iface = wsc::Iface::kUdp,
+                                             .addr_type = wsc::AddrType::kNone,
+                                             .addr_data = {},
+                                             .params = {}},
+       .body = wsc::StateQuery{
+           .type = wsc::QueryType::kDiscover, .target_id = "", .extra = {}}}));
+  EXPECT_TRUE(WaitForAnswer(client, 7, lists_it).is_array());
+  EXPECT_TRUE(lists_it((*app)->info().Get("/sacn/devices").value()));
 }
 
 }  // namespace

@@ -662,7 +662,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                       {"description",
                        "Look for the devices behind the server: ask Art-Net "
                        "nodes all the time and not only while Art-Net is "
-                       "sent. RDM has its own switch, "
+                       "sent, listen for sACN sources. RDM has its own switch, "
                        "/outputs/rdm/enabled."}})}}),
        .defaults = {{"enabled", defaults.discovery_enabled}},
        .check = nullptr,
@@ -711,6 +711,10 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
             {"sacn_sources", Count(1, 1024,
                                    "sACN sources of each input universe at "
                                    "once; packets from one more are dropped.")},
+            {"sacn_discovered",
+             Count(1, 4096,
+                   "sACN sources listed from their universe discovery; one "
+                   "more is left out until another falls silent.")},
             {"feedback_events",
              Count(1, 65536,
                    "Feedback events that wait for each console that does not "
@@ -737,6 +741,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                     {"artnet_nodes", defaults.limits.artnet_nodes},
                     {"mdns_services", defaults.limits.mdns_services},
                     {"sacn_sources", defaults.limits.sacn_sources},
+                    {"sacn_discovered", defaults.limits.sacn_discovered},
                     {"feedback_events", defaults.limits.feedback_events},
                     {"feedback_params", defaults.limits.feedback_params},
                     {"feedback_queue", defaults.limits.feedback_queue},
@@ -812,6 +817,7 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
                  .artnet_nodes = cfg["limits"]["artnet_nodes"].get<int>(),
                  .mdns_services = cfg["limits"]["mdns_services"].get<int>(),
                  .sacn_sources = cfg["limits"]["sacn_sources"].get<int>(),
+                 .sacn_discovered = cfg["limits"]["sacn_discovered"].get<int>(),
                  .feedback_events = cfg["limits"]["feedback_events"].get<int>(),
                  .feedback_params = cfg["limits"]["feedback_params"].get<int>(),
                  .feedback_queue = cfg["limits"]["feedback_queue"].get<int>(),
