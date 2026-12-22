@@ -175,7 +175,8 @@ class WsServer {
   // object: Reap() or the destructor, both outside libdatachannel callbacks.
   // A callback that runs after its object's delete finds no entry.
   absl::flat_hash_map<int, Entry> entries_ ABSL_GUARDED_BY(mutex_);
-  int pending_reaps_ ABSL_GUARDED_BY(mutex_) = 0;  // and the armed idle check
+  int starting_peers_ ABSL_GUARDED_BY(mutex_) = 0;  // no entry yet
+  int pending_reaps_ ABSL_GUARDED_BY(mutex_) = 0;   // and the armed idle check
   int active_callbacks_ ABSL_GUARDED_BY(mutex_) = 0;  // inside a CallbackScope
 };
 

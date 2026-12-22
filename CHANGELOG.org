@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The limit on connections also counts WebRTC peers whose session is still starting.
 - sACN input: a sync packet that arrives before its data no longer keeps the server out of the sync group.
 - At boot the server tries its saved settings again for 30 s, so an address that DHCP brings late no longer makes it start with the defaults.
 - OSC output: =/limits/streams= also caps how many parameters are kept at once, so a faulty client cannot fill the memory.

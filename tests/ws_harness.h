@@ -37,7 +37,8 @@ inline const auto* const kRtcEnvironment = testing::AddGlobalTestEnvironment(
 // sACN adapter behind the router.
 class Harness {
  public:
-  explicit Harness(WsServer::Options options = {}, FramePoolOptions pool = {})
+  explicit Harness(WsServer::Options options = {}, FramePoolOptions pool = {},
+                   absl::Duration session_start = absl::ZeroDuration())
       : pool_(clock_, pool) {
     EXPECT_TRUE(router_.Register(sacn_).ok());
     for (int i = 0; i < 2; ++i) threads_.emplace_back([this] { io_.run(); });
@@ -45,7 +46,8 @@ class Harness {
     options.bind_address = "127.0.0.1";
     absl::StatusOr<std::unique_ptr<WsServer>> server = WsServer::Create(
         options, io_.get_executor(),
-        [this](const SessionOrigin& origin) {
+        [this, session_start](const SessionOrigin& origin) {
+          absl::SleepFor(session_start);
           absl::MutexLock lock(mutex_);
           origins_.push_back(origin);
           return std::make_unique<RoutedSession>(router_);

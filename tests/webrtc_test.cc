@@ -30,6 +30,7 @@
 #include "src/memory/frame_pool.h"
 #include "src/routing/router.h"
 #include "tests/rtc_client.h"
+#include "tests/ws_client.h"
 #include "tests/ws_harness.h"
 
 namespace wsc_server {
@@ -107,6 +108,22 @@ TEST_F(WebRtcTest, SingleSpecStyleChannelGetsTheAnswersToo) {
   client.Send("WSC!DC!1732600000000", Keepalive(7));
   ASSERT_TRUE(client.WaitReceived(1));
   EXPECT_EQ(client.Received(0).first, "WSC!DC!1732600000000");
+}
+
+// Room for one WebSocket and its peer: while that peer's session starts,
+// another WebSocket finds no room.
+TEST(WebRtcLimitsTest, CountsThePeerThatStarts) {
+  Harness harness({.port = 0,
+                   .bind_address = "",
+                   .max_connections = 2,
+                   .idle_timeout = absl::Seconds(20)},
+                  {}, absl::Seconds(1));
+  const RtcClient first(harness.Url(), {"WSC!DC:STATE_QUERY"});
+  // The offer follows within milliseconds; its session takes a second.
+  absl::SleepFor(absl::Milliseconds(500));
+  ASSERT_THAT(harness.origins(), testing::IsEmpty());
+  Client second(harness.Url());
+  EXPECT_TRUE(second.WaitClosed());
 }
 
 // A peer that opens no WSC channel starts no session timeout: the idle

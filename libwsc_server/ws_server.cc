@@ -254,10 +254,11 @@ void WsServer::OnClosed(int id, void* ptr) {
 }
 
 int WsServer::Connections() const {
-  return static_cast<int>(absl::c_count_if(entries_, [](const auto& item) {
-    const Entry& entry = item.second;
-    return entry.kind != Entry::Kind::kDataChannel && !entry.closing;
-  }));
+  return starting_peers_ +
+         static_cast<int>(absl::c_count_if(entries_, [](const auto& item) {
+           const Entry& entry = item.second;
+           return entry.kind != Entry::Kind::kDataChannel && !entry.closing;
+         }));
 }
 
 void WsServer::ArmIdleCheck() {
@@ -418,11 +419,14 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
           << options_.max_connections << " connections";
       return;
     }
+    ++starting_peers_;
   }
   rtcConfiguration config{};  // no ICE servers: host candidates only (spec 06)
   const int pc = rtcCreatePeerConnection(&config);
   if (pc < 0) {
     LOG(ERROR) << "WebSocket " << ws << ": cannot create a peer connection";
+    const absl::MutexLock lock(mutex_);
+    --starting_peers_;
     return;
   }
   auto transport = std::make_unique<PeerTransport>(pc);
@@ -431,6 +435,7 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
       std::move(transport), handlers_(origin), executor_, clock_);
   {
     absl::MutexLock lock(mutex_);
+    --starting_peers_;
     Entry& entry = entries_[pc];
     entry = Entry{.kind = Entry::Kind::kPeerConnection,
                   .host = host,
