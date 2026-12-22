@@ -16,9 +16,10 @@ namespace wsc_server {
 
 // Sends IPv4 UDP datagrams, unicast, multicast or broadcast. Multicast goes
 // out on each of `multicast_interfaces` (their IPv4 addresses), so that the
-// lighting network gets it when another one has the default route; with
-// none, the OS chooses one. Send() is synchronous; the adapters' strands may
-// call it at the same time (Asio allows concurrent send_to() on one socket).
+// lighting network gets it when another one has the default route; one
+// that cannot be used is logged and left out. With none, the OS chooses one.
+// Send() is synchronous; the adapters' strands may call it at the same time
+// (Asio allows concurrent send_to() on one socket).
 class UdpSender final : public DatagramSender {
  public:
   static absl::StatusOr<std::unique_ptr<UdpSender>> Create(

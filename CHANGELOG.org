@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- A network interface that disappears while the server starts is logged and left out of the sACN multicast; it stopped the whole start.
 - Design decisions: network changes will no longer restart the server (D-47), and limits and timeouts will apply without a restart (D-48); not built yet.
 
 * 0.3.4 (2026-12-22)

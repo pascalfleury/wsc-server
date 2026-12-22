@@ -6,6 +6,7 @@
 #include <span>
 #include <utility>
 
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -29,14 +30,16 @@ absl::StatusOr<std::unique_ptr<UdpSender>> UdpSender::Create(
   auto sender = std::unique_ptr<UdpSender>(new UdpSender(std::move(socket)));
   for (const std::array<uint8_t, 4>& address : multicast_interfaces) {
     const asio::ip::address_v4 interface(address);
-    asio::ip::udp::socket& out = sender->multicast_.emplace_back(io);
+    asio::ip::udp::socket out(io);
     if (out.open(asio::ip::udp::v4(), ec) ||
         out.set_option(asio::ip::multicast::outbound_interface(interface),
                        ec)) {
-      return absl::UnavailableError(absl::StrCat("cannot send multicast on ",
-                                                 interface.to_string(), ": ",
-                                                 ec.message()));
+      // It may have gone since the caller listed it.
+      LOG(WARNING) << "no multicast on " << interface.to_string() << ": "
+                   << ec.message();
+      continue;
     }
+    sender->multicast_.push_back(std::move(out));
   }
   return sender;
 }

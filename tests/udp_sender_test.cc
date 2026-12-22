@@ -75,6 +75,22 @@ TEST(UdpSenderTest, SendsMulticastOnTheGivenInterfaces) {
   EXPECT_THAT(std::span(buffer).first(n), ElementsAre(9));
 }
 
+// An interface may go between the listing and the opening of its socket: the
+// others still send.
+TEST(UdpSenderTest, LeavesOutAnInterfaceThatIsGone) {
+  asio::io_context io;
+  // TEST-NET-1: no interface has it.
+  const std::array<std::array<uint8_t, 4>, 2> interfaces = {
+      {{192, 0, 2, 1}, {127, 0, 0, 1}}};
+  absl::StatusOr<std::unique_ptr<UdpSender>> sender =
+      UdpSender::Create(io, interfaces);
+  ASSERT_TRUE(sender.ok()) << sender.status();
+  constexpr std::array<uint8_t, 1> kDatagram = {9};
+  const absl::Status sent =
+      (*sender)->Send({.address = {239, 255, 0, 7}, .port = 5568}, kDatagram);
+  EXPECT_TRUE(sent.ok()) << sent;
+}
+
 #ifdef __linux__
 // Art-Net broadcasts (MC flag, ArtSync). Linux refuses a broadcast without
 // SO_BROADCAST; loopback's broadcast address shows it without a network.
