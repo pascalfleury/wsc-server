@@ -20,6 +20,7 @@
 #include "absl/strings/str_split.h"
 #include "libwsc/error.h"
 #include "libwsc/types.h"
+#include "src/outputs/device_table.h"
 
 namespace wsc_server {
 
@@ -28,9 +29,6 @@ using wsc::Invalid;
 namespace {
 
 using config::Json;
-
-// What fits in the data of a STATE_ANSWER (CODEC.org).
-constexpr size_t kMaxAnswer = 65527;
 
 std::optional<uint16_t> ParseHex16(std::string_view text) {
   uint32_t value = 0;
@@ -148,23 +146,12 @@ QueryAnswer FormatAnswer(const RdmQuery& /*query*/, RdmResult result) {
 
 QueryAnswer FormatAnswer(const RdmQuery& /*query*/,
                          std::span<const RdmDevice> devices) {
-  QueryAnswer answer = {.status = wsc::AnswerStatus::kSuccess,
-                        .format = wsc::AnswerFormat::kJson,
-                        .data = {}};
-  std::string text = "[";
+  std::vector<Json> entries;
+  entries.reserve(devices.size());
   for (const RdmDevice& device : devices) {
-    const std::string entry = RdmDeviceJson(device).dump();
-    // With the comma and the closing bracket.
-    if (text.size() + entry.size() + 2 > kMaxAnswer) {
-      answer.status = wsc::AnswerStatus::kPartial;
-      break;
-    }
-    if (text.size() > 1) text += ',';
-    text += entry;
+    entries.push_back(RdmDeviceJson(device));
   }
-  text += ']';
-  answer.data.assign(text.begin(), text.end());
-  return answer;
+  return DeviceListAnswer(entries);
 }
 
 Json RdmAddressJson(const RdmPort& port) {

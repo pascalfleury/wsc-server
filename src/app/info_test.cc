@@ -92,12 +92,13 @@ TEST(InfoTest, RdmListsDevicesByUid) {
           rdmnet::BrokerAddress{.ip = {10, 0, 0, 9}, .port = 8888}),
       Json::parse(R"({"uid": "7ff0:00000012",
                       "rdmnet_broker": "10.0.0.9:8888",
-                      "devices": [{"uid": "6574:00000001", "ip": "10.0.0.5",
-                                   "port_address": 3,
-                                   "last_seen": "2025-12-11T12:00:00+00:00"},
-                                  {"uid": "6574:00000002",
-                                   "usb_id": "0403:6001", "port_id": 4,
-                                   "last_seen": "2025-12-11T12:00:00+00:00"}]})"));
+                      "devices": [
+                        {"protocol": "rdm", "id": "6574:00000001",
+                         "address": {"ip": "10.0.0.5", "port_address": 3},
+                         "last_seen": "2025-12-11T12:00:00+00:00"},
+                        {"protocol": "rdm", "id": "6574:00000002",
+                         "address": {"usb_id": "0403:6001", "port_id": 4},
+                         "last_seen": "2025-12-11T12:00:00+00:00"}]})"));
 }
 
 TEST(InfoTest, MetricsNestEachCounterAtItsPathTwice) {

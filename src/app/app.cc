@@ -126,13 +126,13 @@ std::vector<Ipv4Endpoint> ArtNetBroadcasts(
   return broadcasts;
 }
 
-// What the sessions hear when a device comes, moves or goes: its entry in
+// What the sessions hear when a device comes, changes or goes: its entry in
 // DISCOVER as the value, null when it is gone.
-Feedback RdmFeedback(const RdmDevice& device, bool present) {
-  config::Json entry = RdmDeviceJson(device);
-  config::Json message = {{"source", "rdm"}, {"id", entry["id"]}};
-  message["value"] = present ? std::move(entry) : config::Json();
-  return {.message = std::move(message), .address = "", .event = false};
+Feedback DeviceFeedback(std::string_view protocol, std::string_view id,
+                        const config::Json& entry) {
+  return {.message = {{"source", protocol}, {"id", id}, {"value", entry}},
+          .address = "",
+          .event = false};
 }
 
 // And when a device reports a changed parameter: by itself (RDMnet), or from
@@ -393,6 +393,12 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   absl::StatusOr<std::unique_ptr<UdpSender>> udp =
       UdpSender::Create(io, multicast_interfaces);
   if (!udp.ok()) return udp.status();
+  FeedbackRouter feedback(
+      io.get_executor(), clock, settings_.feedback_routes,
+      {.events = static_cast<size_t>(settings_.limits.feedback_events),
+       .params = static_cast<size_t>(settings_.limits.feedback_params),
+       .queued = settings_.limits.feedback_queue},
+      metrics_);
   const Uuid sacn_cid = SacnCid(server_id_, "default");
   SacnConfig sacn_config{.cid = sacn_cid};
   sacn_config.stream.merge.arbitration = settings_.sacn_arbitration;
@@ -451,12 +457,6 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                       const artnet::RdmPacket& packet) {
                  if (rdm) rdm->OnRdm(from, packet);
                }});
-  FeedbackRouter feedback(
-      io.get_executor(), clock, settings_.feedback_routes,
-      {.events = static_cast<size_t>(settings_.limits.feedback_events),
-       .params = static_cast<size_t>(settings_.limits.feedback_params),
-       .queued = settings_.limits.feedback_queue},
-      metrics_);
   std::optional<usb_dmx::UsbRdm> usb_rdm;
   if (settings_.rdm_enabled) {
     usb_rdm = {.controller = ServerRdmUid(server_id_),
@@ -522,7 +522,10 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
           .max_devices = static_cast<size_t>(settings_.limits.rdm_devices),
           .on_change =
               [&feedback](const RdmDevice& device, bool present) {
-                feedback.Publish(RdmFeedback(device, present));
+                const config::Json entry = RdmDeviceJson(device);
+                feedback.Publish(DeviceFeedback(
+                    "rdm", entry["id"].get_ref<const std::string&>(),
+                    present ? entry : config::Json()));
               },
           .on_parameter =
               [&feedback](const rdmnet::Answer& answer) {

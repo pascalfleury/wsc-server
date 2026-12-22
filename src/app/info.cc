@@ -169,8 +169,7 @@ Json RdmJson(const rdm::Uid& server, const std::vector<RdmDevice>& devices,
              const std::optional<rdmnet::BrokerAddress>& broker) {
   Json list = Json::array();
   for (const RdmDevice& device : devices) {
-    Json entry = RdmAddressJson(device.port);
-    entry["uid"] = rdm::ToString(device.uid);
+    Json entry = RdmDeviceJson(device);
     entry["last_seen"] = Timestamp(device.last_seen);
     list.push_back(std::move(entry));
   }

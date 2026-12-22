@@ -4,14 +4,18 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "libwsc/packet.h"
 #include "libwsc/types.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
 #include "src/metrics/metrics.h"
+#include "src/outputs/device_table.h"
 #include "src/outputs/local_networks.h"
 #include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
@@ -33,24 +37,26 @@ namespace wsc_server {
 template <typename Streams>
 class StreamsAdapter final : public OutputAdapter {
  public:
-  // What Place() goes by (D-46).
-  struct Placing {
+  struct Options {
     bool enabled = true;  // off: kOff
     // The networks this server sees; a target outside them is
     // kBetterElsewhere. Null: every target is here. Must outlive the adapter.
     const LocalNetworks* networks = nullptr;
+    // What DISCOVER lists; null: the adapter takes no queries. Must outlive
+    // the adapter.
+    const DeviceTable* devices = nullptr;
   };
 
   // Counts into `metrics` under /outputs/<Streams::kName>.
   StreamsAdapter(const asio::any_io_executor& executor, const Clock& clock,
                  typename Streams::Config config,
                  typename Streams::Sender& sender, Metrics& metrics,
-                 Placing placing = {})
+                 Options options = {})
       : strand_(asio::make_strand(executor)),
         timer_(strand_, [this] { Tick(); }),
         clock_(clock),
         sender_(sender),
-        placing_(placing),
+        options_(options),
         streams_(std::move(config), sender, metrics),
         applied_(
             metrics.At({"outputs", std::string(Streams::kName), "applied"})),
@@ -64,8 +70,8 @@ class StreamsAdapter final : public OutputAdapter {
     return Streams::kIfaces;
   }
   [[nodiscard]] Placement Place(const wsc::Packet& packet) const override {
-    if (!placing_.enabled) return Placement::kOff;
-    if (placing_.networks != nullptr && !placing_.networks->Sees(packet)) {
+    if (!options_.enabled) return Placement::kOff;
+    if (options_.networks != nullptr && !options_.networks->Sees(packet)) {
       return Placement::kBetterElsewhere;
     }
     if constexpr (requires { Streams::Reaches(sender_, packet); }) {
@@ -76,7 +82,15 @@ class StreamsAdapter final : public OutputAdapter {
     return Placement::kHere;
   }
 
+  [[nodiscard]] bool TakesQueries() const override {
+    return options_.devices != nullptr;
+  }
+
   void Submit(Message message) override {
+    if (std::holds_alternative<wsc::StateQuery>(message.packet.body)) {
+      AnswerQuery(message);
+      return;
+    }
     asio::post(strand_, [this, message = std::move(message)] {
       const absl::Status status =
           streams_.Apply(message.source, message.packet);
@@ -118,6 +132,18 @@ class StreamsAdapter final : public OutputAdapter {
   }
 
  private:
+  // On any thread: the table has a lock of its own.
+  void AnswerQuery(const Message& message) {
+    absl::StatusOr<QueryAnswer> answer =
+        options_.devices->Answer(message.packet);
+    (answer.ok() ? applied_ : rejected_).Add();
+    if (answer.ok()) {
+      Answer(message, *std::move(answer));
+    } else {
+      Report(message, answer.status());
+    }
+  }
+
   // On the strand: sends what is due and re-arms the timer.
   void Tick() {
     const absl::Time now = clock_.Now();
@@ -128,7 +154,7 @@ class StreamsAdapter final : public OutputAdapter {
   DeadlineTimer timer_;
   const Clock& clock_;
   const typename Streams::Sender& sender_;  // for Place(), thread-safe
-  const Placing placing_;
+  const Options options_;
   Streams streams_;
   bool tick_posted_ = false;  // on the strand
   Counter& applied_;          // packets taken

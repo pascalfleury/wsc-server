@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- =/info/rdm/devices= has the same entries as =DISCOVER= (=id= and =address= instead of =uid=, =ip=, ...): programs that read it need a change.
 
 * 0.3.2 (2026-12-22)
 - New tool in the source tree, =wsc-load=: checks that a server keeps many universes at 44 Hz.

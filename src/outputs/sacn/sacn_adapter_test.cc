@@ -120,9 +120,9 @@ TEST(SacnAdapterTest, PlacesByItsSwitchAndItsNetworks) {
   const Uuid cid = Uuid::Parse("35797cde-3def-48f8-bb5a-19713477591e").value();
   const std::vector<uint8_t> values(4, 1);
   const Message message = ChannelsMessage(values);
-  const auto place = [&](SacnAdapter::Placing placing) {
+  const auto place = [&](SacnAdapter::Options options) {
     return SacnAdapter(io.get_executor(), clock, {.cid = cid}, sender, metrics,
-                       placing)
+                       options)
         .Place(message.packet);
   };
   const LocalNetworks elsewhere(
