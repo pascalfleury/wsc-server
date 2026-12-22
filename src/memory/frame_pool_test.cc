@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/attributes.h"
 #include "absl/base/config.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -26,6 +27,9 @@
 #define WSC_COUNT_ALLOCATIONS 1
 namespace {
 std::atomic<uint64_t> g_allocations{0};
+
+// Not inlined: GCC would warn that free() gets what operator new returned.
+ABSL_ATTRIBUTE_NOINLINE void Release(void* p) { std::free(p); }
 }  // namespace
 
 void* operator new(size_t size) {
@@ -40,15 +44,15 @@ void* operator new(size_t size, const std::nothrow_t& /*tag*/) noexcept {
 void* operator new[](size_t size, const std::nothrow_t& /*tag*/) noexcept {
   return operator new(size);
 }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p, size_t /*size*/) noexcept { std::free(p); }
-void operator delete[](void* p, size_t /*size*/) noexcept { std::free(p); }
+void operator delete(void* p) noexcept { Release(p); }
+void operator delete[](void* p) noexcept { Release(p); }
+void operator delete(void* p, size_t /*size*/) noexcept { Release(p); }
+void operator delete[](void* p, size_t /*size*/) noexcept { Release(p); }
 void operator delete(void* p, const std::nothrow_t& /*tag*/) noexcept {
-  std::free(p);
+  Release(p);
 }
 void operator delete[](void* p, const std::nothrow_t& /*tag*/) noexcept {
-  std::free(p);
+  Release(p);
 }
 #endif  // ABSL_HAVE_THREAD_SANITIZER
 

@@ -8,6 +8,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - Windows: DMX universes go out at up to 44 Hz; the system's coarse timer held them to about 32 Hz.
 - The server no longer starts when another program already has the port of the JSON API; the two shared it unnoticed.
 - Windows: a MIDI device that answers an Identity Request no longer crashes a debug build.
+- The release build with GCC 13 works again (Raspberry Pi).
 
 * 0.3.3 (2026-12-22)
 - =/discovery/osc_timeout_ms= sets how long an OSCQuery device may take to answer (default 2000 ms).
