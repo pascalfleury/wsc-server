@@ -37,6 +37,15 @@ TEST(NetInterfacesTest, HostNameHasNoDomain) {
   EXPECT_EQ(name.find('.'), std::string::npos);
 }
 
+// The server's default name: longer than its own schema allows, it kept the
+// server from starting.
+TEST(NetInterfacesTest, AHostLabelFitsDns) {
+  EXPECT_EQ(HostLabel("booth.example.org"), "booth");
+  EXPECT_EQ(HostLabel(std::string(64, 'a')), std::string(63, 'a'));
+  // The 63rd byte is the first half of an e with an accent.
+  EXPECT_EQ(HostLabel(std::string(62, 'a') + "\xC3\xA9"), std::string(62, 'a'));
+}
+
 TEST(NetInterfacesTest, ListsThisMachinesInterfacesWithoutLoopback) {
   const absl::StatusOr<std::vector<Ipv4Interface>> list =
       ListBroadcastInterfaces();

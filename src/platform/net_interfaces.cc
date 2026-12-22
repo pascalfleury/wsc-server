@@ -199,6 +199,15 @@ absl::StatusOr<std::vector<Ipv4Interface>> ListBroadcastInterfaces() {
 
 #endif
 
+std::string HostLabel(std::string_view host) {
+  constexpr size_t kMaxBytes = 63;
+  host = host.substr(0, host.find('.'));
+  if (host.size() <= kMaxBytes) return std::string(host);
+  size_t end = kMaxBytes;
+  while (end > 0 && (static_cast<uint8_t>(host[end]) & 0xC0) == 0x80) --end;
+  return std::string(host.substr(0, end));
+}
+
 std::string HostName() {
   std::string name;
 #if defined(_WIN32)
@@ -222,7 +231,7 @@ std::string HostName() {
     name = buffer.data();
   }
 #endif
-  name = name.substr(0, name.find('.'));
+  name = HostLabel(name);
   return name.empty() ? "wsc-server" : name;
 }
 

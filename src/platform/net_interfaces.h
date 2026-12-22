@@ -30,7 +30,11 @@ std::array<uint8_t, 4> DirectedBroadcast(const Ipv4Interface& iface);
 // invalid_argument when it is no address, not_found when no interface has it.
 absl::StatusOr<uint32_t> InterfaceIndexOf(std::string_view address);
 
-// This machine's host name, without a domain; "wsc-server" when the OS
+// The first label of a host name, cut to the 63 bytes that DNS allows without
+// splitting a UTF-8 character.
+std::string HostLabel(std::string_view host);
+
+// This machine's host name as such a label; "wsc-server" when the OS
 // does not say.
 std::string HostName();
 
