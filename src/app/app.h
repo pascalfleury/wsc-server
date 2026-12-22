@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "absl/base/thread_annotations.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
@@ -24,6 +25,7 @@
 #include "src/core/uuid.h"
 #include "src/discovery/mdns_announcer.h"
 #include "src/metrics/metrics.h"
+#include "src/outputs/network_interfaces.h"
 #include "src/platform/net_interfaces.h"
 
 namespace wsc_server {
@@ -76,7 +78,7 @@ class App {
 
  private:
   // kRestart: with the saved settings. kAgain: with those asked for before,
-  // since the network changed or they could not start.
+  // since they could not start and the network changed or time passed.
   enum class Outcome : uint8_t { kStop, kRestart, kAgain };
 
   App(const Uuid& server_id, Options options,
@@ -92,10 +94,11 @@ class App {
   // Announces the running endpoints with `port` the WebSocket port, starting
   // the announcer when the API has none.
   void Announce(uint16_t port) ABSL_LOCKS_EXCLUDED(announce_mutex_);
-  // Until a stop, a restart request or a change of the interfaces from
-  // `interfaces`, those the generation runs with.
-  Outcome WaitForStopOrRestart(
-      const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces)
+  // Reads the network interfaces; returns whether those in use changed.
+  bool RefreshNetwork();
+  // Until a stop or a restart request; meanwhile calls `on_network` after each
+  // change of the interfaces in use.
+  Outcome WaitForStopOrRestart(absl::FunctionRef<void()> on_network)
       ABSL_LOCKS_EXCLUDED(mutex_);
 
   // The stop or restart request that is there or comes within `time`.
@@ -110,6 +113,7 @@ class App {
   Settings settings_;  // what the current generation runs with
   // Counts across restarts; the components of each generation count into it.
   Metrics metrics_;
+  NetworkInterfaces network_;
   config::LiveTree state_;
   config::LiveTree info_;
   ServerStatus status_;

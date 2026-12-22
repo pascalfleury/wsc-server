@@ -12,9 +12,10 @@
 namespace wsc_server {
 
 struct Ipv4Interface {
-  std::string name;
+  std::string name;  // as the OS's settings show it, in UTF-8
   std::array<uint8_t, 4> address{};
   std::array<uint8_t, 4> netmask{};
+  uint32_t index = 0;  // another one when it was unplugged and is back
   friend bool operator==(const Ipv4Interface&, const Ipv4Interface&) = default;
 };
 

@@ -14,15 +14,15 @@
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/outputs/device_table.h"
+#include "src/outputs/network_interfaces.h"
 #include "src/outputs/sacn/sacn_sources.h"
 #include "src/platform/deadline_timer.h"
 
 namespace wsc_server {
 
 struct SacnDiscoveryOptions {
-  // The addresses of the interfaces to listen on; none: the OS chooses.
-  std::span<const std::array<uint8_t, 4>> interfaces;
-  uint16_t port = e131::kPort;  // 0: any free port (tests)
+  MulticastInterfaces interfaces;  // to listen on
+  uint16_t port = e131::kPort;     // 0: any free port (tests)
   size_t max_sources = 256;
   // The server's own sACN output, which is not listed: its announcements come
   // back to this computer.
@@ -40,6 +40,10 @@ class SacnDiscovery final {
 
   // Starts receiving; call once.
   void Start();
+  // Listens on these from now on, through a new socket: what a system does
+  // with the groups of an interface that goes and comes back differs.
+  // Thread-safe.
+  void SetInterfaces(MulticastInterfaces interfaces);
   [[nodiscard]] uint16_t port() const { return port_; }
 
  private:
@@ -53,6 +57,7 @@ class SacnDiscovery final {
 
   asio::strand<asio::any_io_executor> strand_;
   asio::ip::udp::socket socket_;
+  int opened_ = 0;  // counts the sockets
   DeadlineTimer timer_;
   const Clock& clock_;
   uint16_t port_;

@@ -69,6 +69,19 @@ absl::Status NoInterfaceHas(std::string_view address) {
       absl::StrCat("no interface has the address ", address));
 }
 
+#if defined(_WIN32)
+std::string Utf8(std::wstring_view wide) {
+  const int length = static_cast<int>(wide.size());
+  const int bytes = WideCharToMultiByte(CP_UTF8, 0, wide.data(), length,
+                                        nullptr, 0, nullptr, nullptr);
+  if (bytes <= 0) return "";
+  std::string text(static_cast<size_t>(bytes), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide.data(), length, text.data(), bytes,
+                      nullptr, nullptr);
+  return text;
+}
+#endif
+
 }  // namespace
 
 std::array<uint8_t, 4> DirectedBroadcast(const Ipv4Interface& iface) {
@@ -113,9 +126,10 @@ absl::StatusOr<std::vector<Ipv4Interface>> ListBroadcastInterfaces() {
          unicast != nullptr; unicast = unicast->Next) {
       const sockaddr* address = unicast->Address.lpSockaddr;
       if (address == nullptr || address->sa_family != AF_INET) continue;
-      Ipv4Interface entry{.name = adapter->AdapterName,
+      Ipv4Interface entry{.name = Utf8(adapter->FriendlyName),
                           .address = Bytes(address),
-                          .netmask = {}};
+                          .netmask = {},
+                          .index = adapter->IfIndex};
       const unsigned prefix = unicast->OnLinkPrefixLength;
       for (unsigned bit = 0; bit < prefix && bit < 32; ++bit) {
         entry.netmask[bit / 8] |= static_cast<uint8_t>(0x80 >> (bit % 8));
@@ -191,7 +205,8 @@ absl::StatusOr<std::vector<Ipv4Interface>> ListBroadcastInterfaces() {
     }
     found.push_back({.name = entry->ifa_name,
                      .address = Bytes(entry->ifa_addr),
-                     .netmask = Bytes(entry->ifa_netmask)});
+                     .netmask = Bytes(entry->ifa_netmask),
+                     .index = if_nametoindex(entry->ifa_name)});
   }
   freeifaddrs(list);
   return found;
@@ -216,14 +231,7 @@ std::string HostName() {
   std::array<wchar_t, 256> wide{};
   auto size = static_cast<DWORD>(wide.size());
   if (GetComputerNameExW(ComputerNameDnsHostname, wide.data(), &size) != 0) {
-    const int length = static_cast<int>(size);
-    const int bytes = WideCharToMultiByte(CP_UTF8, 0, wide.data(), length,
-                                          nullptr, 0, nullptr, nullptr);
-    if (bytes > 0) {
-      name.resize(static_cast<size_t>(bytes));
-      WideCharToMultiByte(CP_UTF8, 0, wide.data(), length, name.data(), bytes,
-                          nullptr, nullptr);
-    }
+    name = Utf8(std::wstring_view(wide.data(), size));
   }
 #else
   std::array<char, 256> buffer{};

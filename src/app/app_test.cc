@@ -565,8 +565,8 @@ std::vector<Ipv4Interface> Loopback(bool moved) {
            .netmask = {255, 255, static_cast<uint8_t>(moved ? 0 : 255), 0}}};
 }
 
-// The network changes, and another program takes the WebSocket port while
-// the server restarts for it: a start that fails with settings that worked.
+// Another program takes the WebSocket port while the server restarts: a start
+// that fails with settings that worked.
 class AppOutageTest : public AppTest {
  protected:
   void SetUp() override {
@@ -593,13 +593,14 @@ class AppOutageTest : public AppTest {
           taken_ = true;
         }
       }
-      return Loopback(outage_ || taken_);
+      return Loopback(false);
     };
   }
 
-  // Starts the outage and waits until the server has met it.
-  bool LosePort() {
+  // Restarts the server and waits until it has met the outage.
+  bool LosePort(App& app) {
     outage_ = true;
+    app.RequestRestart();
     for (int i = 0; i < 1000 && !taken_; ++i) {
       absl::SleepFor(absl::Milliseconds(10));
     }
@@ -620,7 +621,7 @@ TEST_F(AppOutageTest, TriesAgainUntilTheSettingsThatWorkedStart) {
   ASSERT_TRUE(app.ok()) << app.status();
   RunningApp running(**app);
   ASSERT_TRUE(running.WaitForGeneration(1));
-  ASSERT_TRUE(LosePort());
+  ASSERT_TRUE(LosePort(**app));
   EXPECT_EQ((*app)->generation(), 1u);
   EXPECT_TRUE((*app)->info().Get("/server/last_restart").value().is_object());
 
@@ -637,7 +638,7 @@ TEST_F(AppOutageTest, StopsDuringAnOutage) {
   ASSERT_TRUE(app.ok()) << app.status();
   RunningApp running(**app);
   ASSERT_TRUE(running.WaitForGeneration(1));
-  ASSERT_TRUE(LosePort());
+  ASSERT_TRUE(LosePort(**app));
   EXPECT_TRUE(running.Stop().ok());
 }
 
@@ -647,7 +648,7 @@ TEST_F(AppOutageTest, ARestartDuringAnOutageTakesTheSavedSettings) {
   ASSERT_TRUE(app.ok()) << app.status();
   RunningApp running(**app);
   ASSERT_TRUE(running.WaitForGeneration(1));
-  ASSERT_TRUE(LosePort());
+  ASSERT_TRUE(LosePort(**app));
   ASSERT_TRUE((*app)->store().Patch("/server/port", 0).ok());
   (*app)->RequestRestart();
   ASSERT_TRUE(running.WaitForGeneration(2));

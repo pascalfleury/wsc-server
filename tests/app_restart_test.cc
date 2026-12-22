@@ -238,10 +238,9 @@ TEST_F(AppRestartTest, SendsAnOscMessageToTheClientAsFeedback) {
   EXPECT_TRUE(result.ok()) << result;
 }
 
-// A changed address shows in what the next generation reads: the server
-// starts it by itself, with the settings that run, so that changes waiting
-// for a restart still wait.
-TEST_F(AppRestartTest, RestartsWhenTheNetworkChanges) {
+// A network change reaches the outputs while they run: no console is
+// disconnected, and changes waiting for a restart still wait (D-47).
+TEST_F(AppRestartTest, AppliesANetworkChangeWhileItRuns) {
   std::atomic<bool> moved = false;
   const auto app = App::Create(
       {.state_dir = dir_,
@@ -265,13 +264,40 @@ TEST_F(AppRestartTest, RestartsWhenTheNetworkChanges) {
     runner.join();
   };
   ASSERT_TRUE(WaitForGeneration(**app, 1));
+  const auto port = (*app)->info().Get("/server/port").value().get<int>();
+  Client client(absl::StrCat("ws://127.0.0.1:", port, "/ws"));
+  ASSERT_TRUE(client.WaitOpen());
+  client.Send(Keepalive(1));
+  ASSERT_TRUE(client.WaitReceived(1));
   ASSERT_TRUE((*app)->store().Patch("/limits/connections", 7).ok());
-  absl::SleepFor(absl::Milliseconds(100));
-  EXPECT_EQ((*app)->generation(), 1u);  // the same interfaces: no restart
 
+  const auto broadcast = [&app] {
+    return (*app)->info().Get("/artnet/broadcast").value();
+  };
+  EXPECT_EQ(broadcast(), config::Json::array({"127.0.0.255"}));
   moved = true;
-  EXPECT_TRUE(WaitForGeneration(**app, 2));
-  EXPECT_EQ((*app)->settings().limits.connections, 256);
+  for (int i = 0; i < 200 && broadcast()[0] == "127.0.0.255"; ++i) {
+    absl::SleepFor(absl::Milliseconds(10));
+  }
+  EXPECT_EQ(broadcast(), config::Json::array({"127.0.255.255"}));
+  EXPECT_EQ((*app)->info().Get("/placement/networks").value()[0]["netmask"],
+            "255.255.0.0");
+  // One that the operator does not name is not used.
+  ASSERT_TRUE((*app)
+                  ->store()
+                  .Patch("/server/interfaces", config::Json::array({"eth1"}))
+                  .ok());
+  for (int i = 0; i < 200 && !broadcast().empty(); ++i) {
+    absl::SleepFor(absl::Milliseconds(10));
+  }
+  EXPECT_EQ(broadcast(), config::Json::array());
+  EXPECT_EQ((*app)->info().Get("/interfaces").value(), config::Json::parse(R"([
+      {"name": "eth0", "address": "127.0.0.1", "netmask": "255.255.0.0",
+       "used": false},
+      {"name": "eth1", "address": null, "netmask": null, "used": false}])"));
+  EXPECT_EQ((*app)->generation(), 1u);
+  client.Send(Keepalive(2));
+  EXPECT_TRUE(client.WaitReceived(2));
   EXPECT_EQ((*app)->store().PendingRestart().size(), 1u);
 }
 
@@ -312,9 +338,8 @@ TEST_F(AppRestartTest, ListsAnSacnSourceEverywhere) {
           {.cid = cid, .source_name = "Desk", .universes = {3}}, packet)
           .value();
   asio::io_context io;
-  constexpr std::array<std::array<uint8_t, 4>, 1> kLoopback = {
-      {{127, 0, 0, 1}}};
-  const auto sender = UdpSender::Create(io, kLoopback);
+  const std::vector<std::array<uint8_t, 4>> interfaces = {{127, 0, 0, 1}};
+  const auto sender = UdpSender::Create(io, interfaces);
   ASSERT_TRUE(sender.ok()) << sender.status();
   ASSERT_TRUE(
       (*sender)

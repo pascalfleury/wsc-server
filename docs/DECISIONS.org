@@ -340,34 +340,36 @@ The packet goes once to each chosen server, and to this server too when it has a
 
 *Assumption.* Network names have no network in them: the servers that send a protocol share the network where its multicast or broadcast reaches the devices. A site with devices on separate networks needs the network in those names.
 
-*State.* Metrics =outputs/wsc/{sent,replies,dropped}=. A server reads its networks when it starts.
+*State.* Metrics =outputs/wsc/{sent,replies,dropped}=. A server's networks follow its network interfaces while it runs (D-47).
 
 *Not done.* RDM devices and MIDI ports of peers. Feedback from another server (=STATE_ANSWER= with =query_id= 0) stays there. Packets are passed on as they come, without merging them here first. WebRTC links, which the upstream JS gateway would need. Encryption (=wss://=) and authentication of links, which come with F-72.
 
 * D-47 Network interfaces: a list that counts, applied while the server runs
 :PROPERTIES:
 :DATE: 2026-12-22
-:STATUS: confirmed, not built yet
+:STATUS: confirmed
 :END:
 A change of the network interfaces no longer restarts the server. A restart disconnects every console and stops every output, also for an interface that has nothing to do with the show (docker, a VPN), and a restart while the network is down can fail. Amends D-40, and D-46 where it says that a server reads its networks when it starts.
 
-*Which interfaces count.* A setting lists them by name, since a name survives a new address. An empty list, the default, means every interface that can broadcast, also one that appears later: a lighting network plugged in after boot works without any setup. The interfaces in use at start are not taken as the list, because that network would then stay unused until a restart. A listed name that no interface has is accepted and reported: it may come later. On Windows the name is the one that the system's settings show, not the adapter's GUID.
+*Which interfaces count.* =/server/interfaces= lists them by name, since a name survives a new address. An empty list, the default, means every interface that can broadcast, also one that appears later: a lighting network plugged in after boot works without any setup. The interfaces in use at start are not taken as the list, because that network would then stay unused until a restart. A listed name that no interface has is accepted and shown in =/info/interfaces= without an address: it may come later. Until then multicast does not go out on another interface instead. On Windows the name is the one that the system's settings show, not the adapter's GUID.
 
 *What a change does.* One object, =NetworkInterfaces=, owns the current list. It reads the system's interfaces every 5 s, keeps those that count, and tells its users when that list changed:
 | User                                                         | On a change                                                  |
 |--------------------------------------------------------------+--------------------------------------------------------------|
-| sACN output                                                  | opens and closes the multicast socket of each interface      |
+| sACN output                                                  | opens new multicast sockets, one per interface               |
 | Art-Net output and listener                                  | replace the broadcast addresses, also those of ArtPoll       |
-| sACN discovery and sACN input                                | join their multicast groups again                            |
+| sACN discovery and sACN input                                | open new sockets and join their multicast groups again       |
 | =Place()= of sACN, Art-Net and OSC; =/info/placement= for peers | replace the networks that the server sees                    |
-| =/info/interfaces=                                           | shows this list, not one it reads itself                     |
+| =/info/interfaces=                                           | shows all interfaces, and which of them are used             |
 Each user applies the change on its own strand. An interface that goes, or whose socket cannot be opened, is logged and left out; the others keep sending. When it comes back it is used again. Streams, levels, locks and sessions stay.
 
 *Listen address.* =/server/bind_address= stays a value that applies at a restart. When its interface goes, the server keeps running and its outputs keep sending.
 
 *Alternatives.* Restarting only for the interfaces that count: still a blackout when a cable of the show's own network is pulled. Restarting once the list is stable: fewer restarts, with the same effect.
 
-*Open.* What sockets and group memberships do when an interface goes and returns may differ between Linux, Windows and macOS. A test on each comes before the code that relies on it.
+*New sockets.* What a socket and its group memberships do when an interface goes and returns may differ between Linux, Windows and macOS. So nothing relies on it: after each change these users open new sockets. An interface that was unplugged and is back with the same name and address counts as a change too, by its index. sACN that arrives while a socket is replaced is lost; its sources repeat their levels.
+
+*Not checked.* The tests replace the list of interfaces; none unplugs a real one, on any system.
 
 * D-48 Settings as typed parameters, some applied at once
 :PROPERTIES:

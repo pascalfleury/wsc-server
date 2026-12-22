@@ -190,7 +190,7 @@ src/
 ├── midi/               MIDI, MSC and MTC codec; MidiSender interface
 ├── midi_ports/         midi_ports (the ports by number), midi_system (the only file that sees libremidi)
 ├── translators/        sacn/ (input, receiver, sacn_to_wsc), midi/ (midi_to_wsc), osc/ (input, osc_to_wsc)
-├── outputs/            what the outputs share (udp_sender, local_networks, target_map, device_table); one package per output: artnet/, sacn/, dmx512/, midi/, osc/, rdm/, wsc/
+├── outputs/            what the outputs share (udp_sender, network_interfaces, local_networks, target_map, device_table); one package per output: artnet/, sacn/, dmx512/, midi/, osc/, rdm/, wsc/
 ├── usb_dmx/            USB DMX: api/, hal/ interfaces, backend/<os>/ (the only OS code), codec/, detection, monitor, port drivers
 ├── discovery/          mdns_announcer, mdns_browser: each + _dns_sd (Linux, macOS), _windows
 ├── peers/              peer_directory (the other servers, polled), reach (what one reaches, the choice)

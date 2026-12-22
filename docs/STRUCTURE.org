@@ -297,7 +297,7 @@ ApiServer --> LiveTree
 @enduml
 #+end_src
 
-- =App= (=src/app/app.h=) runs generations. A generation is one engine built from one effective configuration: =ReadSettings()= turns the cfg tree into =Settings=, and =RunGeneration()= creates the =io_context=, the router, the adapters, the inputs, the =WsServer=, the =PeerDirectory= and the info nodes. A restart ends the generation and starts the next one; the =ConfigStore=, the metrics, the JSON API and the mDNS announcement stay (D-40). While a generation runs, the =App= reads the network interfaces every 5 s and restarts when they change, keeping the running settings.
+- =App= (=src/app/app.h=) runs generations. A generation is one engine built from one effective configuration: =ReadSettings()= turns the cfg tree into =Settings=, and =RunGeneration()= creates the =io_context=, the router, the adapters, the inputs, the =WsServer=, the =PeerDirectory= and the info nodes. A restart ends the generation and starts the next one; the =ConfigStore=, the metrics, the JSON API and the mDNS announcement stay (D-40). While a generation runs, the =App= reads the network interfaces every 5 s into its =NetworkInterfaces= (=src/outputs/=) and hands a change to the outputs and inputs, which go on without a restart (D-47).
 - =ConfigStore= (=src/config/=) holds the cfg tree in three layers, checks each change against the node's schema and stores it in =<state_dir>/config.json= ([[file:CONFIG.org][CONFIG.org]]).
 - =ApiServer= (=src/api/=) serves the three trees over HTTP and streams their changes.
 - =PeerDirectory= (=src/peers/=) finds the other servers and reads what each one reaches. It is the control layer's side of routing between servers: the router asks it for peers through the =Peers= interface and gets one =WscLink= per chosen peer back (D-46).
@@ -310,7 +310,7 @@ Starting : build the engine
 Starting --> Running : every part started
 Starting --> Starting : a part fails:\nthe last settings that worked,\nthen again every second
 Running : WebSocket, JSON API, mDNS
-Running --> Stopping : RequestRestart(),\na restart-applied value changed,\nor the network interfaces changed
+Running --> Stopping : RequestRestart(),\nor, on older settings,\nthe network interfaces changed
 Stopping : unregister info nodes,\nclose sessions, join threads
 Stopping --> Starting : restart
 Running --> [*] : stop token

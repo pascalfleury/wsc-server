@@ -92,6 +92,9 @@ TEST(SacnInputTest, ConsoleUniverseComesOutAsTheRoutedUniverse) {
                                  router, pool);
   ASSERT_TRUE(input.ok()) << input.status();
   (*input)->Start();
+  io.run_for(std::chrono::milliseconds(10));  // receives
+  (*input)->JoinAgain();                      // the network changes
+  io.run_for(std::chrono::milliseconds(10));
   std::jthread runner([&io] { io.run(); });
 
   asio::ip::udp::socket console = LoopbackSocket(io);

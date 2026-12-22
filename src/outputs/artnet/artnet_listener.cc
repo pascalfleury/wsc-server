@@ -67,7 +67,7 @@ ArtNetListener::ArtNetListener(asio::strand<asio::any_io_executor> strand,
 void ArtNetListener::Start() {
   asio::post(strand_, [this] {
     Receive();
-    if (options_.always_poll && !options_.poll_to.empty()) {
+    if (options_.always_poll) {
       polling_ = true;
       Poll();
     }
@@ -76,16 +76,19 @@ void ArtNetListener::Start() {
 
 void ArtNetListener::SetActive(bool active) {
   asio::post(strand_, [this, active] {
-    if (active == polling_ || options_.poll_to.empty() ||
-        options_.always_poll) {
-      return;
-    }
+    if (active == polling_ || options_.always_poll) return;
     polling_ = active;
     if (polling_) {
       Poll();
     } else {
       poll_timer_.cancel();
     }
+  });
+}
+
+void ArtNetListener::SetPollTo(std::vector<Ipv4Endpoint> poll_to) {
+  asio::post(strand_, [this, poll_to = std::move(poll_to)]() mutable {
+    options_.poll_to = std::move(poll_to);
   });
 }
 

@@ -283,7 +283,8 @@ Json MetricsJson(const std::vector<Metrics::Sample>& samples) {
 absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
                                  const config::ConfigStore& store,
                                  const ServerStatus& status,
-                                 const Metrics& metrics) {
+                                 const Metrics& metrics,
+                                 const NetworkInterfaces& network) {
   RETURN_IF_ERROR(info.Register(
       {.path = "/metrics",
        .schema = Object({{"since_start", kObject}, {"since_restart", kObject}}),
@@ -319,15 +320,18 @@ absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
                                     {"api_restart", api}});
                      }}));
   return info.Register(
-      {.path = "/interfaces", .schema = kArray, .get = [] {
+      {.path = "/interfaces", .schema = kArray, .get = [&network] {
          Json list = Json::array();
-         const absl::StatusOr<std::vector<Ipv4Interface>> interfaces =
-             ListBroadcastInterfaces();
-         if (!interfaces.ok()) return list;
-         for (const Ipv4Interface& iface : *interfaces) {
-           list.push_back({{"name", iface.name},
-                           {"address", Dotted(iface.address)},
-                           {"netmask", Dotted(iface.netmask)}});
+         for (const NetworkInterfaces::Listed& listed : network.All()) {
+           Json entry = {{"name", listed.name},
+                         {"address", nullptr},
+                         {"netmask", nullptr},
+                         {"used", listed.used}};
+           if (listed.interface) {
+             entry["address"] = Dotted(listed.interface->address);
+             entry["netmask"] = Dotted(listed.interface->netmask);
+           }
+           list.push_back(std::move(entry));
          }
          return list;
        }});
@@ -384,19 +388,22 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
          }
          return result.get();
        }}));
-  RETURN_IF_ERROR(
-      info.Register({.path = "/placement",
-                     .schema = Object({{"id", kString},
-                                       {"port", {{"type", "integer"}}},
-                                       {"outputs", kArray},
-                                       {"networks", kArray},
-                                       {"dongles", kArray}}),
-                     .get = [&usb_dmx = sources.usb_dmx,
-                             placement = std::move(sources.placement)] {
-                       Reach reach = placement;
-                       reach.dongles = DonglesOf(usb_dmx.Table());
-                       return ToJson(reach);
-                     }}));
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/placement",
+       .schema = Object({{"id", kString},
+                         {"port", {{"type", "integer"}}},
+                         {"outputs", kArray},
+                         {"networks", kArray},
+                         {"dongles", kArray}}),
+       .get = [&usb_dmx = sources.usb_dmx, &network = sources.network,
+               placement = std::move(sources.placement)] {
+         Reach reach = placement;
+         if (const auto current = network.current(); current->networks) {
+           reach.networks = *current->networks;
+         }
+         reach.dongles = DonglesOf(usb_dmx.Table());
+         return ToJson(reach);
+       }}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/peers", .schema = kArray, .get = [peers = sources.peers] {
          Json list = Json::array();
@@ -416,15 +423,15 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
            return Json{{"devices", table->Entries()}};
          }}));
   }
-  Json broadcast = Json::array();
-  for (const Ipv4Endpoint& to : sources.artnet_broadcast) {
-    broadcast.push_back(Dotted(to.address));
-  }
   return info.Register(
       {.path = "/artnet",
        .schema = Object({{"devices", kArray}, {"broadcast", kArray}}),
-       .get = [&devices = sources.artnet_devices,
-               broadcast = std::move(broadcast)] {
+       .get = [&devices = sources.artnet_devices, &network = sources.network] {
+         Json broadcast = Json::array();
+         const auto current = network.current();  // keeps the list alive
+         for (const Ipv4Interface& iface : current->interfaces) {
+           broadcast.push_back(Dotted(DirectedBroadcast(iface)));
+         }
          return Json{{"devices", devices.Entries()}, {"broadcast", broadcast}};
        }});
 }

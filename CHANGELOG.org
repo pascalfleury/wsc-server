@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- A change of the network interfaces no longer restarts the server: consoles stay connected and the outputs keep running. =/server/interfaces= names the interfaces to use; empty: all. On Windows, interfaces have the names of the system's settings.
 - A test of the locked channel ranges no longer fails now and then; the server is unchanged.
 - A restart no longer waits for a peer or an OSC device that does not answer; the outputs were off for up to 5 seconds.
 - A locked channel range stays locked until an operator releases it, also when the server restarts, crashes or loses power; it is kept in =locks.json= next to =config.json=. The locks of DMX512 are named =@all= instead of =@port N=.
@@ -11,7 +12,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 - The server no longer ends when it cannot start again after a network change; it tries again every second until it can.
 - A server that booted without its saved settings tries them again when the network changes, and =/info/server/last_restart= keeps the error until they run.
 - A network interface that disappears while the server starts is logged and left out of the sACN multicast; it stopped the whole start.
-- Design decisions: network changes will no longer restart the server (D-47), and limits and timeouts will apply without a restart (D-48); not built yet.
+- Design decisions: limits and timeouts will apply without a restart (D-48); not built yet.
 
 * 0.3.4 (2026-12-22)
 - Windows: the server no longer starts when another program already has the WebSocket port; the two could share it unnoticed.

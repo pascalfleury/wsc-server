@@ -7,6 +7,7 @@
 #include <span>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -16,16 +17,19 @@
 #include "libwsc_server/asio.h"
 #include "src/common/host_port.h"
 #include "src/e131/e131.h"
+#include "src/outputs/network_interfaces.h"
 
 namespace wsc_server {
 
-absl::StatusOr<std::unique_ptr<SacnDiscovery>> SacnDiscovery::Create(
-    const asio::any_io_executor& executor, const Clock& clock,
-    const SacnDiscoveryOptions& options, DeviceTable& devices) {
-  asio::strand<asio::any_io_executor> strand = asio::make_strand(executor);
+namespace {
+
+asio::ip::address_v4 Group() {
+  return asio::ip::address_v4(e131::MulticastAddress(e131::kDiscoveryUniverse));
+}
+
+absl::StatusOr<asio::ip::udp::socket> Open(
+    const asio::strand<asio::any_io_executor>& strand, uint16_t port) {
   asio::ip::udp::socket socket(strand);
-  const asio::ip::address_v4 group(
-      e131::MulticastAddress(e131::kDiscoveryUniverse));
   asio::error_code ec;
   // Other sACN receivers listen on the same port, also the server's own input.
   // Bound to the group, this socket takes no unicast sACN away from them.
@@ -34,32 +38,41 @@ absl::StatusOr<std::unique_ptr<SacnDiscovery>> SacnDiscovery::Create(
   // none; listen through SacnInput's socket only if users run into it.
   if (socket.open(asio::ip::udp::v4(), ec) ||
       socket.set_option(asio::socket_base::reuse_address(true), ec) ||
-      (socket.bind({group, options.port}, ec) &&
-       socket.bind({asio::ip::address_v4::any(), options.port}, ec))) {
+      (socket.bind({Group(), port}, ec) &&
+       socket.bind({asio::ip::address_v4::any(), port}, ec))) {
     return absl::UnavailableError(
-        absl::StrCat("cannot listen for sACN sources on UDP port ",
-                     options.port, ": ", ec.message()));
+        absl::StrCat("cannot listen for sACN sources on UDP port ", port, ": ",
+                     ec.message()));
   }
-  constexpr std::array<std::array<uint8_t, 4>, 1> kAny{};  // the OS chooses
-  const std::span<const std::array<uint8_t, 4>> interfaces =
-      options.interfaces.empty() ? kAny : options.interfaces;
-  size_t joined = 0;
-  for (const std::array<uint8_t, 4>& interface : interfaces) {
+  return socket;
+}
+
+// One that fails is logged and left out: it may be back later.
+void Join(asio::ip::udp::socket& socket,
+          const MulticastInterfaces& interfaces) {
+  const std::vector<std::array<uint8_t, 4>> any = {{}};  // the OS chooses
+  for (const std::array<uint8_t, 4>& interface : interfaces.value_or(any)) {
+    asio::error_code ec;
     if (socket.set_option(asio::ip::multicast::join_group(
-                              group, asio::ip::address_v4(interface)),
+                              Group(), asio::ip::address_v4(interface)),
                           ec)) {
       LOG(WARNING) << "no sACN sources from the interface " << Dotted(interface)
                    << ": " << ec.message();
-    } else {
-      ++joined;
     }
   }
-  if (joined == 0) {
-    return absl::UnavailableError(absl::StrCat(
-        "cannot join the group ", group.to_string(), ": ", ec.message()));
-  }
+}
+
+}  // namespace
+
+absl::StatusOr<std::unique_ptr<SacnDiscovery>> SacnDiscovery::Create(
+    const asio::any_io_executor& executor, const Clock& clock,
+    const SacnDiscoveryOptions& options, DeviceTable& devices) {
+  asio::strand<asio::any_io_executor> strand = asio::make_strand(executor);
+  absl::StatusOr<asio::ip::udp::socket> socket = Open(strand, options.port);
+  if (!socket.ok()) return socket.status();
+  Join(*socket, options.interfaces);
   return std::unique_ptr<SacnDiscovery>(new SacnDiscovery(
-      std::move(strand), std::move(socket), clock, options, devices));
+      std::move(strand), *std::move(socket), clock, options, devices));
 }
 
 SacnDiscovery::SacnDiscovery(asio::strand<asio::any_io_executor> strand,
@@ -78,18 +91,33 @@ void SacnDiscovery::Start() {
   asio::post(strand_, [this] { Receive(); });
 }
 
+void SacnDiscovery::SetInterfaces(MulticastInterfaces interfaces) {
+  asio::post(strand_, [this, interfaces = std::move(interfaces)] {
+    ++opened_;
+    socket_ = asio::ip::udp::socket(strand_);  // closes it: frees the port
+    absl::StatusOr<asio::ip::udp::socket> socket = Open(strand_, port_);
+    if (!socket.ok()) {
+      LOG(ERROR) << socket.status();
+      return;
+    }
+    Join(*socket, interfaces);
+    socket_ = *std::move(socket);
+    Receive();
+  });
+}
+
 void SacnDiscovery::Receive() {
-  socket_.async_receive_from(asio::buffer(buffer_), from_,
-                             [this](const asio::error_code& ec, size_t size) {
-                               if (ec == asio::error::operation_aborted) return;
-                               if (!ec && from_.address().is_v4()) {
-                                 const absl::Time now = clock_.Now();
-                                 OnDatagram(std::span(buffer_).first(size),
-                                            now);
-                                 Tick(now);
-                               }
-                               Receive();
-                             });
+  socket_.async_receive_from(
+      asio::buffer(buffer_), from_,
+      [this, opened = opened_](const asio::error_code& ec, size_t size) {
+        if (ec == asio::error::operation_aborted || opened != opened_) return;
+        if (!ec && from_.address().is_v4()) {
+          const absl::Time now = clock_.Now();
+          OnDatagram(std::span(buffer_).first(size), now);
+          Tick(now);
+        }
+        Receive();
+      });
 }
 
 void SacnDiscovery::OnDatagram(std::span<const uint8_t> datagram,

@@ -23,7 +23,7 @@ struct ArtNetListenerOptions {
   uint16_t port = artnet::kPort;        // 0: any free port (tests)
   uint16_t reply_port = artnet::kPort;  // where pollers listen
   // Where to send an ArtPoll every `poll_interval` while active: the directed
-  // broadcast address of each interface. Empty: no polling.
+  // broadcast address of each interface.
   std::vector<Ipv4Endpoint> poll_to;
   absl::Duration poll_interval = absl::Milliseconds(2500);
   // Art-Net 4 to the letter (D-38): no reply to a targeted ArtPoll (the
@@ -64,6 +64,8 @@ class ArtNetListener final : public DatagramSender {
   // Starts polling (at once, then every poll_interval) or stops it. Thread-
   // safe.
   void SetActive(bool active);
+  // From the next ArtPoll on; see ArtNetListenerOptions. Thread-safe.
+  void SetPollTo(std::vector<Ipv4Endpoint> poll_to);
   // Sends from the listener's strand, so a failure is only logged. Thread-
   // safe.
   absl::Status Send(const Ipv4Endpoint& to,

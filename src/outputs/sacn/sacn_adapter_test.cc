@@ -21,7 +21,8 @@
 #include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/core/uuid.h"
 #include "src/metrics/metrics.h"
-#include "src/outputs/local_networks.h"
+#include "src/outputs/network_interfaces.h"
+#include "src/platform/net_interfaces.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
 #include "testing/fake_datagram_sender.h"
@@ -125,15 +126,20 @@ TEST(SacnAdapterTest, PlacesByItsSwitchAndItsNetworks) {
                        options)
         .Place(message.packet);
   };
-  const LocalNetworks elsewhere(
-      {{.address = {172, 16, 0, 1}, .netmask = {255, 255, 0, 0}}});
-  const LocalNetworks home(
-      {{.address = {kUnicast[0], kUnicast[1], kUnicast[2], 1},
-        .netmask = {255, 255, 255, 0}}});
+  Ipv4Interface iface = {
+      .name = "eth0", .address = {172, 16, 0, 1}, .netmask = {255, 255, 0, 0}};
+  NetworkInterfaces network(
+      [&iface] { return std::vector<Ipv4Interface>{iface}; });
   EXPECT_EQ(place({}), Placement::kHere);
   EXPECT_EQ(place({.enabled = false}), Placement::kOff);
-  EXPECT_EQ(place({.networks = &elsewhere}), Placement::kBetterElsewhere);
-  EXPECT_EQ(place({.networks = &home}), Placement::kHere);
+  EXPECT_EQ(place({.networks = &network}), Placement::kHere);  // not known
+  network.Refresh({});
+  EXPECT_EQ(place({.networks = &network}), Placement::kBetterElsewhere);
+  iface = {.name = "eth0",
+           .address = {kUnicast[0], kUnicast[1], kUnicast[2], 1},
+           .netmask = {255, 255, 255, 0}};
+  network.Refresh({});
+  EXPECT_EQ(place({.networks = &network}), Placement::kHere);
 }
 
 TEST(SacnAdapterTest, RejectedPacketsSendNothing) {

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <thread>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -54,7 +55,7 @@ TEST(UdpSenderTest, SendsMulticastOnTheGivenInterfaces) {
       << ec.message();
   const uint16_t port = receiver.local_endpoint().port();
 
-  const std::array<std::array<uint8_t, 4>, 1> interfaces = {{{127, 0, 0, 1}}};
+  const std::vector<std::array<uint8_t, 4>> interfaces = {{127, 0, 0, 1}};
   absl::StatusOr<std::unique_ptr<UdpSender>> sender =
       UdpSender::Create(io, interfaces);
   ASSERT_TRUE(sender.ok()) << sender.status();
@@ -80,8 +81,8 @@ TEST(UdpSenderTest, SendsMulticastOnTheGivenInterfaces) {
 TEST(UdpSenderTest, LeavesOutAnInterfaceThatIsGone) {
   asio::io_context io;
   // TEST-NET-1: no interface has it.
-  const std::array<std::array<uint8_t, 4>, 2> interfaces = {
-      {{192, 0, 2, 1}, {127, 0, 0, 1}}};
+  const std::vector<std::array<uint8_t, 4>> interfaces = {{192, 0, 2, 1},
+                                                          {127, 0, 0, 1}};
   absl::StatusOr<std::unique_ptr<UdpSender>> sender =
       UdpSender::Create(io, interfaces);
   ASSERT_TRUE(sender.ok()) << sender.status();
@@ -89,6 +90,34 @@ TEST(UdpSenderTest, LeavesOutAnInterfaceThatIsGone) {
   const absl::Status sent =
       (*sender)->Send({.address = {239, 255, 0, 7}, .port = 5568}, kDatagram);
   EXPECT_TRUE(sent.ok()) << sent;
+}
+
+TEST(UdpSenderTest, FollowsAChangeOfTheInterfaces) {
+  asio::io_context io;
+  asio::ip::udp::socket receiver(io);
+  asio::error_code ec;
+  const asio::ip::address_v4 loopback = asio::ip::make_address_v4("127.0.0.1");
+  const asio::ip::address_v4 group = asio::ip::make_address_v4("239.255.0.8");
+  ASSERT_FALSE(receiver.open(asio::ip::udp::v4(), ec));
+  ASSERT_FALSE(receiver.bind({asio::ip::address_v4::any(), 0}, ec));
+  ASSERT_FALSE(receiver.set_option(
+      asio::ip::multicast::join_group(group, loopback), ec));
+  const Ipv4Endpoint to = {.address = {239, 255, 0, 8},
+                           .port = receiver.local_endpoint().port()};
+  constexpr std::array<uint8_t, 1> kDatagram = {9};
+
+  // The only one named is missing: nothing goes out anywhere else.
+  const auto sender =
+      UdpSender::Create(io, std::vector<std::array<uint8_t, 4>>{});
+  ASSERT_TRUE(sender.ok()) << sender.status();
+  EXPECT_FALSE((*sender)->Send(to, kDatagram).ok());
+
+  (*sender)->SetMulticastInterfaces(
+      std::vector<std::array<uint8_t, 4>>{{127, 0, 0, 1}});
+  const absl::Status sent = (*sender)->Send(to, kDatagram);
+  ASSERT_TRUE(sent.ok()) << sent;
+  std::array<uint8_t, 16> buffer{};
+  EXPECT_EQ(receiver.receive(asio::buffer(buffer), 0, ec), 1u);
 }
 
 #ifdef __linux__

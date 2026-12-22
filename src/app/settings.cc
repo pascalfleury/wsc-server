@@ -436,6 +436,15 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                   {"description",
                    "How many clients may follow the change stream "
                    "/api/v1/events at once; each holds one API thread."}})},
+            {"interfaces",
+             {{"type", "array"},
+              {"maxItems", 64},
+              {"items",
+               {{"type", "string"}, {"minLength", 1}, {"maxLength", 255}}},
+              {"description",
+               "Names of the network interfaces to use for the outputs "
+               "(/info/interfaces lists them); empty: all. Applies within "
+               "seconds, without a restart."}}},
             {"port", Port("Port of the WebSocket endpoint ws://host:port/ws; "
                           "0: any free port.")},
             {"api_port",
@@ -447,6 +456,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                            "Address to listen on; empty: all interfaces."}})}}),
        .defaults = {{"name", HostName()},
                     {"max_event_streams", defaults.max_event_streams},
+                    {"interfaces", Json::array()},
                     {"port", defaults.port},
                     {"api_port", defaults.api_port},
                     {"bind_address", ""}},

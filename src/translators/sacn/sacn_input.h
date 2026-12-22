@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <span>
 #include <vector>
 
@@ -43,6 +44,10 @@ class SacnInput final : private SacnUniverseSink {
 
   // Starts receiving; call once.
   void Start();
+  // The network changed: joins all groups again, through new sockets, since
+  // what a system does with the groups of an interface that goes and comes
+  // back differs. Thread-safe.
+  void JoinAgain();
   [[nodiscard]] uint16_t port() const { return port_; }
   // Multicast groups joined; call before Start().
   [[nodiscard]] size_t joined() const { return joined_; }
@@ -72,6 +77,8 @@ class SacnInput final : private SacnUniverseSink {
   // (igmp_max_memberships), and delivers every group joined on the host
   // to socket_.
   std::vector<asio::ip::udp::socket> members_;
+  int opened_ = 0;             // counts the sockets
+  std::set<uint16_t> groups_;  // universes wanted, joined or not
   size_t joined_ = 0;
   DeadlineTimer timer_;
   const Clock& clock_;

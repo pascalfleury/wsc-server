@@ -22,6 +22,7 @@
 #include "src/midi_ports/midi_ports.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/device_table.h"
+#include "src/outputs/network_interfaces.h"
 #include "src/outputs/rdm/rdm_adapter.h"
 #include "src/outputs/rdm/rdm_port.h"
 #include "src/peers/peer_directory.h"
@@ -66,7 +67,8 @@ class ServerStatus {
 absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
                                  const config::ConfigStore& store,
                                  const ServerStatus& status,
-                                 const Metrics& metrics);
+                                 const Metrics& metrics,
+                                 const NetworkInterfaces& network);
 
 // What a generation's info nodes read; it must outlive their registration.
 struct GenerationInfo {
@@ -81,9 +83,9 @@ struct GenerationInfo {
   const DeviceTable& osc_devices;
   const DeviceTable& sacn_devices;
   const Clock& clock;  // monotonic: times are shown as wall clock time
-  std::vector<Ipv4Endpoint> artnet_broadcast;
-  // What this server reaches, but its USB DMX devices, which /placement
-  // reads from `usb_dmx` (D-46).
+  const NetworkInterfaces& network;
+  // What this server reaches, but its networks and USB DMX devices, which
+  // /placement reads from `network` and `usb_dmx` (D-46).
   Reach placement;
   const PeerDirectory* peers;  // null: none
 };

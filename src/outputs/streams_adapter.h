@@ -16,7 +16,7 @@
 #include "libwsc_server/clock.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/device_table.h"
-#include "src/outputs/local_networks.h"
+#include "src/outputs/network_interfaces.h"
 #include "src/platform/deadline_timer.h"
 #include "src/routing/message.h"
 #include "src/routing/output_adapter.h"
@@ -41,7 +41,7 @@ class StreamsAdapter final : public OutputAdapter {
     bool enabled = true;  // off: kOff
     // The networks this server sees; a target outside them is
     // kBetterElsewhere. Null: every target is here. Must outlive the adapter.
-    const LocalNetworks* networks = nullptr;
+    const NetworkInterfaces* networks = nullptr;
     // What DISCOVER lists; null: the adapter takes no queries. Must outlive
     // the adapter.
     const DeviceTable* devices = nullptr;

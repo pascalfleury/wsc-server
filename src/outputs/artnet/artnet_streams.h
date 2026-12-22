@@ -97,6 +97,11 @@ class ArtNetStreams {
   // Each stream, for its locked ranges (D-23).
   std::vector<UniverseStream*> Universes();
 
+  // From now on; see ArtNetConfig::broadcast.
+  void SetBroadcast(std::vector<Ipv4Endpoint> broadcast) {
+    config_.broadcast = std::move(broadcast);
+  }
+
   // Records a node from its ArtPollReply, received at `now`; Tick() forgets it
   // when it falls silent.
   void OnPollReply(const artnet::Node& node, absl::Time now);

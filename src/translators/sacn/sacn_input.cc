@@ -15,22 +15,32 @@
 
 namespace wsc_server {
 
-absl::StatusOr<std::unique_ptr<SacnInput>> SacnInput::Create(
-    const asio::any_io_executor& executor, const Clock& clock,
-    const SacnInputOptions& options, const Router& router, FramePool& pool) {
-  asio::strand<asio::any_io_executor> strand = asio::make_strand(executor);
+namespace {
+
+absl::StatusOr<asio::ip::udp::socket> Open(
+    const asio::strand<asio::any_io_executor>& strand, uint16_t port) {
   asio::ip::udp::socket socket(strand);
   asio::error_code ec;
   // Other sACN receivers on this host may listen on the same port.
   if (socket.open(asio::ip::udp::v4(), ec) ||
       socket.set_option(asio::socket_base::reuse_address(true), ec) ||
-      socket.bind({asio::ip::address_v4::any(), options.port}, ec)) {
-    return absl::UnavailableError(
-        absl::StrCat("cannot listen for sACN on UDP port ", options.port, ": ",
-                     ec.message()));
+      socket.bind({asio::ip::address_v4::any(), port}, ec)) {
+    return absl::UnavailableError(absl::StrCat(
+        "cannot listen for sACN on UDP port ", port, ": ", ec.message()));
   }
+  return socket;
+}
+
+}  // namespace
+
+absl::StatusOr<std::unique_ptr<SacnInput>> SacnInput::Create(
+    const asio::any_io_executor& executor, const Clock& clock,
+    const SacnInputOptions& options, const Router& router, FramePool& pool) {
+  asio::strand<asio::any_io_executor> strand = asio::make_strand(executor);
+  absl::StatusOr<asio::ip::udp::socket> socket = Open(strand, options.port);
+  if (!socket.ok()) return socket.status();
   auto input = std::unique_ptr<SacnInput>(new SacnInput(
-      std::move(strand), std::move(socket), clock, options, router, pool));
+      std::move(strand), *std::move(socket), clock, options, router, pool));
   for (const uint16_t universe : input->bridge_.universes()) {
     input->Join(universe);
   }
@@ -55,11 +65,28 @@ void SacnInput::Start() {
   asio::post(strand_, [this] { Receive(); });
 }
 
+void SacnInput::JoinAgain() {
+  asio::post(strand_, [this] {
+    ++opened_;
+    members_.clear();
+    socket_ = asio::ip::udp::socket(strand_);  // closes it: frees the port
+    absl::StatusOr<asio::ip::udp::socket> socket = Open(strand_, port_);
+    if (!socket.ok()) {
+      LOG(ERROR) << socket.status();
+      return;
+    }
+    socket_ = *std::move(socket);
+    joined_ = 0;
+    for (const uint16_t universe : std::exchange(groups_, {})) Join(universe);
+    Receive();
+  });
+}
+
 void SacnInput::Receive() {
   socket_.async_receive_from(
       asio::buffer(buffer_), from_,
-      [this](const asio::error_code& ec, size_t size) {
-        if (ec == asio::error::operation_aborted) return;
+      [this, opened = opened_](const asio::error_code& ec, size_t size) {
+        if (ec == asio::error::operation_aborted || opened != opened_) return;
         if (!ec) {
           receiver_.OnDatagram(std::span(buffer_).first(size), clock_.Now());
           Tick();
@@ -75,10 +102,11 @@ void SacnInput::Tick() {
 
 void SacnInput::Join(uint16_t universe) {
   // Sync addresses come from the network: no more than the routes need.
-  if (joined_ >= 2 * bridge_.universes().size() + 16) {
+  if (groups_.size() >= 2 * bridge_.universes().size() + 16) {
     LOG_EVERY_N_SEC(WARNING, 5) << "sACN input: no more multicast groups";
     return;
   }
+  groups_.insert(universe);
   const asio::ip::address_v4 group(e131::MulticastAddress(universe));
   const asio::ip::multicast::join_group join(group, interface_);
   const auto join_on = [&join](asio::ip::udp::socket& socket) {

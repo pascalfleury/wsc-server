@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include "absl/status/statusor.h"
 #include "gtest/gtest.h"
@@ -25,15 +26,20 @@ TEST(SacnDiscoveryTest, ListsASourceThatAnnouncesItsUniverses) {
   const SystemClock clock;
   const Uuid own = Uuid::FromBytes({1});
   DeviceTable table("sacn", {}, nullptr);
-  constexpr std::array<std::array<uint8_t, 4>, 1> kLoopback = {
-      {{127, 0, 0, 1}}};
+  const std::vector<std::array<uint8_t, 4>> loopback = {{127, 0, 0, 1}};
   auto discovery = SacnDiscovery::Create(
       io.get_executor(), clock,
-      {.interfaces = kLoopback, .port = 0, .own_cid = own}, table);
+      {.interfaces = std::vector<std::array<uint8_t, 4>>{},
+       .port = 0,
+       .own_cid = own},
+      table);
   ASSERT_TRUE(discovery.ok()) << discovery.status();
   (*discovery)->Start();
+  io.run_for(std::chrono::milliseconds(10));  // receives
+  (*discovery)->SetInterfaces(loopback);      // the interface comes
+  io.run_for(std::chrono::milliseconds(10));
 
-  auto sender = UdpSender::Create(io, kLoopback);
+  auto sender = UdpSender::Create(io, loopback);
   ASSERT_TRUE(sender.ok()) << sender.status();
   // The server's own announcement first: it is left out.
   for (const Uuid& cid : {own, Uuid::FromBytes({})}) {

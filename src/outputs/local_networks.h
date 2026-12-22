@@ -14,6 +14,8 @@ namespace wsc_server {
 struct Ipv4Network {
   std::array<uint8_t, 4> address{};
   std::array<uint8_t, 4> netmask{};
+
+  friend bool operator==(const Ipv4Network&, const Ipv4Network&) = default;
 };
 
 // The networks this server can see, for the outputs' Place() (D-46).
@@ -30,6 +32,8 @@ class LocalNetworks {
   [[nodiscard]] const std::vector<Ipv4Network>& networks() const {
     return networks_;
   }
+
+  friend bool operator==(const LocalNetworks&, const LocalNetworks&) = default;
 
  private:
   std::vector<Ipv4Network> networks_;

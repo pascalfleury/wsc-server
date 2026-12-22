@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/memory/memory.h"
 #include "absl/random/random.h"
@@ -52,6 +53,7 @@
 #include "src/outputs/dmx512/dmx512_adapter.h"
 #include "src/outputs/local_networks.h"
 #include "src/outputs/midi/midi_adapter.h"
+#include "src/outputs/network_interfaces.h"
 #include "src/outputs/osc/osc_adapter.h"
 #include "src/outputs/osc/osc_devices.h"
 #include "src/outputs/rdm/rdm_adapter.h"
@@ -82,18 +84,6 @@ namespace {
 
 constexpr absl::Duration kSweepInterval = absl::Seconds(1);
 
-// The networks of the interfaces, for the outputs' Place() (D-46); nullopt
-// when the OS does not say, so that every target is here.
-std::optional<LocalNetworks> NetworksOf(
-    const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces) {
-  if (!interfaces.ok()) return std::nullopt;
-  std::vector<Ipv4Network> networks;
-  for (const Ipv4Interface& iface : *interfaces) {
-    networks.push_back({.address = iface.address, .netmask = iface.netmask});
-  }
-  return LocalNetworks(std::move(networks));
-}
-
 // The outputs that are on, sorted, as the TXT record and /info/placement
 // list them.
 std::vector<std::string> OutputsOf(const Settings& settings) {
@@ -110,21 +100,12 @@ std::vector<std::string> OutputsOf(const Settings& settings) {
 // The directed broadcast address of each interface, on the Art-Net port:
 // Art-Net must not use 255.255.255.255.
 std::vector<Ipv4Endpoint> ArtNetBroadcasts(
-    const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces) {
-  if (!interfaces.ok()) {
-    LOG(WARNING) << "Art-Net broadcasts nothing: " << interfaces.status();
-    return {};
-  }
+    const std::vector<Ipv4Interface>& interfaces) {
   std::vector<Ipv4Endpoint> broadcasts;
-  for (const Ipv4Interface& iface : *interfaces) {
-    const Ipv4Endpoint to{.address = DirectedBroadcast(iface),
-                          .port = artnet::kPort};
-    LOG(INFO) << "Art-Net broadcasts on " << iface.name << " to "
-              << static_cast<int>(to.address[0]) << '.'
-              << static_cast<int>(to.address[1]) << '.'
-              << static_cast<int>(to.address[2]) << '.'
-              << static_cast<int>(to.address[3]);
-    broadcasts.push_back(to);
+  broadcasts.reserve(interfaces.size());
+  for (const Ipv4Interface& iface : interfaces) {
+    broadcasts.push_back(
+        {.address = DirectedBroadcast(iface), .port = artnet::kPort});
   }
   if (broadcasts.empty()) {
     LOG(WARNING) << "Art-Net broadcasts nothing: no interface can broadcast";
@@ -201,7 +182,8 @@ App::App(const Uuid& server_id, Options options,
       store_(std::move(store)),
       locks_(std::move(locks)),
       cfg_(std::move(cfg)),
-      settings_(std::move(settings)) {}
+      settings_(std::move(settings)),
+      network_(options_.interfaces) {}
 
 App::~App() = default;
 
@@ -243,18 +225,21 @@ std::optional<App::Outcome> App::RequestWithin(absl::Duration time) {
   return Outcome::kRestart;
 }
 
-App::Outcome App::WaitForStopOrRestart(
-    const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces) {
+bool App::RefreshNetwork() {
+  return network_.Refresh(store_->Get("/server/interfaces")
+                              .value()
+                              .get<std::vector<std::string>>());
+}
+
+App::Outcome App::WaitForStopOrRestart(absl::FunctionRef<void()> on_network) {
   while (true) {
     if (const auto request = RequestWithin(options_.interfaces_check)) {
       return *request;
     }
-    const absl::StatusOr<std::vector<Ipv4Interface>> now =
-        options_.interfaces();
-    if (now.ok() != interfaces.ok() || (now.ok() && *now != *interfaces)) {
-      LOG(INFO) << "the network interfaces changed";
-      return Outcome::kAgain;
-    }
+    if (!RefreshNetwork()) continue;
+    // It may have brought what the settings asked for need.
+    if (fallback_) return Outcome::kAgain;
+    on_network();
   }
 }
 
@@ -283,8 +268,8 @@ absl::Status App::Run(std::stop_token stop) {
     const absl::MutexLock lock(mutex_);
     stopped_ = true;
   });
-  RETURN_IF_ERROR(
-      RegisterProcessInfo(info_, server_id_, *store_, status_, metrics_));
+  RETURN_IF_ERROR(RegisterProcessInfo(info_, server_id_, *store_, status_,
+                                      metrics_, network_));
   {
     // Read before the lock: the store's listeners take it under the store's.
     std::string name = store_->Get("/server/name").value().get<std::string>();
@@ -390,21 +375,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   FramePool pool(clock,
                  {.exhausted = &metrics_.At({"frame_pool", "exhausted"})});
   Router router;
-  // A change starts the next generation (WaitForStopOrRestart()).
-  const absl::StatusOr<std::vector<Ipv4Interface>> interfaces =
-      options_.interfaces();
-  const std::optional<LocalNetworks> networks = NetworksOf(interfaces);
-  const LocalNetworks* const networks_seen = networks ? &*networks : nullptr;
-
-  // sACN multicast on every interface, as Art-Net broadcasts on each.
-  std::vector<std::array<uint8_t, 4>> multicast_interfaces;
-  if (interfaces.ok()) {
-    for (const Ipv4Interface& iface : *interfaces) {
-      multicast_interfaces.push_back(iface.address);
-    }
-  }
+  RefreshNetwork();
+  const std::shared_ptr<const NetworkInterfaces::Current> network =
+      network_.current();
   absl::StatusOr<std::unique_ptr<UdpSender>> udp =
-      UdpSender::Create(io, multicast_interfaces);
+      UdpSender::Create(io, network->multicast);
   if (!udp.ok()) return udp.status();
   FeedbackRouter feedback(
       io.get_executor(), clock, settings_.feedback_routes,
@@ -438,11 +413,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   sacn_config.max_streams = static_cast<size_t>(settings_.limits.streams);
   SacnAdapter sacn(
       io.get_executor(), clock, std::move(sacn_config), **udp, metrics_,
-      {.enabled = true, .networks = networks_seen, .devices = &sacn_devices});
+      {.enabled = true, .networks = &network_, .devices = &sacn_devices});
   RETURN_IF_ERROR(router.Register(sacn));
 
   const std::vector<Ipv4Endpoint> artnet_broadcasts =
-      ArtNetBroadcasts(interfaces);
+      ArtNetBroadcasts(network->interfaces);
   // Set before the io threads start, which orders it before any read.
   ArtNetListener* artnet_poller = nullptr;
   ArtNetConfig artnet_config{.sync = settings_.artnet_sync,
@@ -466,7 +441,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   ArtNetAdapter artnet(io.get_executor(), clock, std::move(artnet_config),
                        **udp, metrics_,
                        {.enabled = settings_.artnet_enabled,
-                        .networks = networks_seen,
+                        .networks = &network_,
                         .devices = &artnet_devices});
   RETURN_IF_ERROR(router.Register(artnet));
   // Art-Net output works without it, though strict mode then finds no
@@ -601,7 +576,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
       {.map = settings_.osc_map,
        .max_streams = static_cast<size_t>(settings_.limits.streams)},
       **udp, metrics_,
-      {.enabled = true, .networks = networks_seen, .devices = &osc_devices});
+      {.enabled = true, .networks = &network_, .devices = &osc_devices});
   RETURN_IF_ERROR(router.Register(osc));
   MidiPorts midi_ports(
       settings_.midi_ports, settings_.midi_inputs,
@@ -684,7 +659,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   if (settings_.discovery_enabled) {
     absl::StatusOr<std::unique_ptr<SacnDiscovery>> discovery =
         SacnDiscovery::Create(io.get_executor(), clock,
-                              {.interfaces = multicast_interfaces,
+                              {.interfaces = network->multicast,
                                .max_sources = static_cast<size_t>(
                                    settings_.limits.sacn_discovered),
                                .own_cid = sacn_cid},
@@ -777,11 +752,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                 .osc_devices = osc_devices,
                 .sacn_devices = sacn_devices,
                 .clock = clock,
-                .artnet_broadcast = artnet_broadcasts,
+                .network = network_,
                 .placement = {.id = server_id_.ToString(),
                               .port = (*ws)->port(),
                               .outputs = OutputsOf(settings_),
-                              .networks = networks.value_or(LocalNetworks({})),
+                              .networks = LocalNetworks({}),
                               .dongles = {}},
                 .peers = peers ? &*peers : nullptr});
   }
@@ -809,7 +784,20 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
             << server_id_.ToString() << " generation " << status_.generation()
             << " running, WebSocket on port " << (*ws)->port()
             << " /ws, JSON API on port " << api_->port() << " /api/v1";
-  const Outcome outcome = WaitForStopOrRestart(interfaces);
+  const Outcome outcome = WaitForStopOrRestart([&] {
+    const std::shared_ptr<const NetworkInterfaces::Current> now =
+        network_.current();
+    std::vector<Ipv4Endpoint> broadcasts = ArtNetBroadcasts(now->interfaces);
+    (*udp)->SetMulticastInterfaces(now->multicast);
+    artnet.Post([broadcasts](ArtNetStreams& streams, absl::Time) mutable {
+      streams.SetBroadcast(std::move(broadcasts));
+    });
+    if (artnet_listener.ok()) {
+      (*artnet_listener)->SetPollTo(std::move(broadcasts));
+    }
+    if (sacn_discovery) sacn_discovery->SetInterfaces(now->multicast);
+    if (sacn_input) sacn_input->JoinAgain();
+  });
   locks_->locks().Pause(true);
   remove_info();
   ws->reset();  // closes the connections first
