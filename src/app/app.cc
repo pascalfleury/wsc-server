@@ -244,6 +244,11 @@ App::Outcome App::WaitForStopOrRestart(
   }
 }
 
+bool App::StopsWithin(absl::Duration time) {
+  const absl::MutexLock lock(mutex_);
+  return mutex_.AwaitWithTimeout(absl::Condition(&stopped_), time);
+}
+
 absl::Status App::EnsureApi(const ApiServer::Options& options) {
   if (api_ != nullptr && options.port == api_options_.port &&
       options.bind_address == api_options_.bind_address &&
@@ -319,6 +324,18 @@ absl::Status App::Run(std::stop_token stop) {
     absl::StatusOr<config::Json> next = same ? cfg_ : store_->Get("");
     absl::StatusOr<Outcome> outcome =
         next.ok() ? run_from(*std::move(next)) : next.status();
+    // At boot an address or a port may come late; Create() read the settings.
+    const absl::Time give_up =
+        absl::Now() + (first ? options_.start_retry : absl::ZeroDuration());
+    while (!outcome.ok() && absl::Now() < give_up) {
+      LOG(WARNING) << "the saved settings cannot start yet, trying again: "
+                   << outcome.status();
+      if (StopsWithin(absl::Seconds(1))) {
+        outcome = Outcome::kStop;
+      } else {
+        outcome = RunGeneration();
+      }
+    }
     if (!outcome.ok() && last_good) {
       LOG(ERROR) << "settings cannot start, starting the last that worked "
                     "(at first: the defaults and the command line): "

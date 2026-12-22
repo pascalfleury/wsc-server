@@ -41,6 +41,9 @@ class App {
     std::function<absl::StatusOr<std::vector<Ipv4Interface>>()> interfaces =
         ListBroadcastInterfaces;
     absl::Duration interfaces_check = absl::Seconds(5);
+    // How long the first start tries the saved settings again before it
+    // falls back: at boot an address or a port may come late.
+    absl::Duration start_retry = absl::Seconds(30);
   };
 
   static absl::StatusOr<std::unique_ptr<App>> Create(const Options& options);
@@ -89,6 +92,9 @@ class App {
   Outcome WaitForStopOrRestart(
       const absl::StatusOr<std::vector<Ipv4Interface>>& interfaces)
       ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // Whether a stop is requested, after waiting `time` for it at most.
+  bool StopsWithin(absl::Duration time) ABSL_LOCKS_EXCLUDED(mutex_);
 
   Uuid server_id_;
   Options options_;

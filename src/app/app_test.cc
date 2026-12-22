@@ -17,6 +17,7 @@
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "libwsc_server/asio.h"
 #include "src/app/settings.h"
 #include "src/common/config_error.h"
 #include "src/config/config_store.h"
@@ -501,6 +502,7 @@ TEST_F(AppTest, SavedSettingsThatCannotStartFallBackToTheCommandLine) {
     ASSERT_TRUE(
         (*app)->store().Patch("/server/bind_address", "192.0.2.1").ok());
   }
+  options_.start_retry = absl::ZeroDuration();
   const auto app = App::Create(options_);  // the reboot
   ASSERT_TRUE(app.ok()) << app.status();
   RunningApp running(**app);
@@ -510,6 +512,37 @@ TEST_F(AppTest, SavedSettingsThatCannotStartFallBackToTheCommandLine) {
   ASSERT_TRUE(server["last_restart"].is_object()) << server.dump();
   EXPECT_FALSE(server["last_restart"]["error"].get<std::string>().empty());
   EXPECT_TRUE(running.Stop().ok());
+}
+
+// At boot DHCP may be slower than the server: what the settings need comes
+// a moment later.
+TEST_F(AppTest, TheFirstStartWaitsForWhatTheSavedSettingsNeed) {
+  asio::io_context io;
+  asio::ip::tcp::acceptor busy(io, {asio::ip::make_address_v4("127.0.0.1"), 0});
+  const uint16_t port = busy.local_endpoint().port();
+  options_.cfg_flags["server"]["api_port"] = port;
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  absl::SleepFor(absl::Milliseconds(300));
+  EXPECT_EQ((*app)->generation(), 0u);
+  busy.close();
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  const config::Json server = (*app)->info().Get("/server").value();
+  EXPECT_EQ(server["api_port"], port);
+  EXPECT_TRUE(server["last_restart"].is_null()) << server.dump();
+  EXPECT_TRUE(running.Stop().ok());
+}
+
+TEST_F(AppTest, StopsWhileTheFirstStartWaits) {
+  options_.cfg_flags["server"]["bind_address"] = "192.0.2.1";
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  absl::SleepFor(absl::Milliseconds(300));
+  const absl::Time start = absl::Now();
+  EXPECT_TRUE(running.Stop().ok());
+  EXPECT_LT(absl::Now() - start, absl::Seconds(5));
 }
 
 }  // namespace
