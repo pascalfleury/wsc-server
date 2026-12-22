@@ -135,10 +135,10 @@ CLOSED: [2026-12-22 Tue 00:17]
 - [X] Peers by target name (D-46): servers show what they reach on =/info/placement= and read it from each other every second, found by mDNS or listed in the cfg; a server that cannot reach a target sends the packet to the one peer per name (network targets) or to each server with a dongle on the universe; here first, one hop between peers, one reply per packet; a test with real processes
 - [ ] RDM devices and MIDI ports of peers (D-46 Not done): needs a way for a packet to name a port on another server
 
-* TODO Phase 12 — Hardening
-- [ ] Load test: many universes at 44 Hz (N-03)
-- [ ] API authentication (F-72)
-- [ ] Packaging per OS (D-41): deb and rpm, a macOS =.pkg=, MSI, built with CPack from the =WSC_*= metadata (=assets/=)
+* WIP Phase 12 — Hardening
+- [X] Load test: many universes at 44 Hz (N-03): =wsc-load= (=tools/wsc_load/=), and a small run of it in CTest; 1000 universes through a release build on a PC: every one at 43.5 Hz or more, 99% of the packets within 24 ms, about 0.75 of a core
+- [ ] API authentication (F-72): the access rules (ACL) are still to be decided
+- [X] Packaging per OS (D-41): deb and rpm, a macOS =.pkg=, MSI, built with CPack from the =WSC_*= metadata (=assets/=)
 
 * TODO Phase 13 — Remaining protocols (F-51)
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)

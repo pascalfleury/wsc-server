@@ -13,6 +13,10 @@ endfunction()
 wsc_add_interop_test(chain_test
   $<TARGET_FILE:wsc-server> $<TARGET_FILE:wsc-send>)
 
+wsc_add_interop_test(load_test
+  $<TARGET_FILE:wsc-server> $<TARGET_FILE:wsc-load>)
+set_tests_properties(load_test PROPERTIES RUN_SERIAL TRUE)  # measures time
+
 add_executable(js_gateway_test js_gateway_test.cc)
 wsc_target_defaults(js_gateway_test)
 target_link_libraries(js_gateway_test PRIVATE

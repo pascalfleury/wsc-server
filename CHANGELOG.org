@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- New tool in the source tree, =wsc-load=: checks that a server keeps many universes at 44 Hz.
 - Windows: the service starts again 5 s after a crash.
 - The server starts on a machine whose host name is longer than 63 characters.
 - The limit on connections also counts WebRTC peers whose session is still starting.
