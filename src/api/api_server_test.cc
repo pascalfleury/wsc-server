@@ -162,6 +162,11 @@ TEST_F(ApiServerTest, AnswersRequestsThatAreNotUtf8) {
   httplib::Result layer = client_->Get("/api/v1/cfg?layer=%FF");
   ASSERT_TRUE(layer);
   EXPECT_EQ(layer->status, 400);
+
+  httplib::Result patch = client_->Patch("/api/v1/cfg/server/name/%FF",
+                                         R"("x")", "application/json");
+  ASSERT_TRUE(patch);
+  EXPECT_EQ(patch->status, 404);
 }
 
 // The store copies and merges a patch recursively: a deep one would overflow

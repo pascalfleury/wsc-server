@@ -33,4 +33,11 @@ std::string DumpJson(const Json& json) {
   return json.dump(-1, ' ', false, Json::error_handler_t::replace);
 }
 
+bool IsUtf8(std::string_view text) {
+  // The library's own decoder: the two differ only where it finds bad bytes.
+  const Json json = text;
+  return json.dump(-1, ' ', false, Json::error_handler_t::ignore) ==
+         DumpJson(json);
+}
+
 }  // namespace wsc_server::config

@@ -7,6 +7,7 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
+#include "src/common/json_text.h"
 
 namespace wsc_server::config {
 
@@ -16,6 +17,9 @@ absl::StatusOr<Pointer> ParsePointer(std::string_view text) {
   if (text.front() != '/') {
     return absl::InvalidArgumentError(
         absl::StrCat("JSON Pointer \"", text, "\" does not start with '/'"));
+  }
+  if (!IsUtf8(text)) {
+    return absl::InvalidArgumentError("the JSON Pointer is not UTF-8");
   }
   std::string token;
   for (size_t i = 1; i <= text.size(); ++i) {

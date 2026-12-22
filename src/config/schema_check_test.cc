@@ -90,6 +90,14 @@ TEST(SchemaCheckTest, StringsMatchTheirPattern) {
   EXPECT_THAT(Codes(CheckSchema(unanchored, "a1b", "/p")), IsEmpty());
 }
 
+// std::regex recurses per character, so a long text would overflow the stack.
+TEST(SchemaCheckTest, DoesNotMatchATextThatIsTooLong) {
+  const Json schema = {
+      {"type", "string"}, {"maxLength", 8}, {"pattern", "^(a|b)*$"}};
+  EXPECT_THAT(Codes(CheckSchema(schema, std::string(1 << 20, 'a'), "/p")),
+              ElementsAre("/p maxLength"));
+}
+
 // A collection: any key, each value checked against one schema.
 const Json kCollection = Json::parse(R"({
   "type": "object",

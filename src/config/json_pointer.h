@@ -18,7 +18,7 @@ using Json = nlohmann::json;
 using Pointer = std::vector<std::string>;  // the reference tokens
 
 // "" is the root; otherwise each token follows a '/', with "~1" for '/' and
-// "~0" for '~'.
+// "~0" for '~'. Fails on text that is not UTF-8.
 absl::StatusOr<Pointer> ParsePointer(std::string_view text);
 std::string FormatPointer(std::span<const std::string> tokens);
 

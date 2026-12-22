@@ -25,6 +25,10 @@ absl::StatusOr<Json> ParseJson(std::string_view text,
 // quoted back, become U+FFFD.
 std::string DumpJson(const Json& json);
 
+// Whether `text` is UTF-8. Text from outside that goes into a Json must be:
+// the library's plain dump() aborts on any other.
+bool IsUtf8(std::string_view text);
+
 }  // namespace wsc_server::config
 
 #endif  // WSC_SERVER_SRC_COMMON_JSON_TEXT_H_

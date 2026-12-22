@@ -23,6 +23,9 @@ TEST(JsonPointerTest, RejectsMalformedPointers) {
   EXPECT_FALSE(ParsePointer("outputs").ok());
   EXPECT_FALSE(ParsePointer("/a~2").ok());
   EXPECT_FALSE(ParsePointer("/a~").ok());
+  EXPECT_FALSE(ParsePointer("/a/\xff").ok());   // not UTF-8
+  EXPECT_FALSE(ParsePointer("/\xc3").ok());     // cut short
+  EXPECT_TRUE(ParsePointer("/\xc3\xa9").ok());  // é
 }
 
 TEST(JsonPointerTest, FindsObjectMembersOnly) {

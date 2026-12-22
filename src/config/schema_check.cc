@@ -122,6 +122,7 @@ class Checker {
       Add(path, "maxLength",
           absl::StrCat("longer than ", it->dump(), " characters"),
           {{"value", value}, {"limit", *it}});
+      return;  // std::regex recurses per character: a long text overflows it
     }
     // The schemas are the server's own, so each pattern compiles.
     if (const auto it = schema.find("pattern");
