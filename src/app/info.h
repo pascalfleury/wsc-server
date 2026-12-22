@@ -76,6 +76,7 @@ struct GenerationInfo {
   // The devices behind each protocol (F-54), at /{protocol}/devices.
   const DeviceTable& artnet_devices;
   const DeviceTable& dmx512_devices;
+  const DeviceTable& midi_devices;
   const DeviceTable& osc_devices;
   const DeviceTable& sacn_devices;
   const Clock& clock;  // monotonic: times are shown as wall clock time
@@ -107,10 +108,12 @@ config::Json RdmJson(const rdm::Uid& server,
                      const std::vector<RdmDevice>& devices,
                      const std::optional<rdmnet::BrokerAddress>& broker);
 
-// The entries of the device table of USB DMX. A SERIAL address
+// The entries of the device tables of USB DMX and MIDI. A SERIAL address
 // reaches what has its number in "port_index".
 std::vector<DeviceTable::Device> UsbDmxDevices(
     const usb_dmx::DeviceTable& table);
+std::vector<DeviceTable::Device> MidiDevices(const MidiPorts::Table& outputs,
+                                             const MidiPorts::Table& inputs);
 
 // Runs its argument on an output's strand with the output's streams.
 using WithStreams =

@@ -102,6 +102,27 @@ TEST(InfoTest, UsbDmxDevicesCountTheirOutputsAcrossDevices) {
                              "universe": 7}]}})"));
 }
 
+TEST(InfoTest, AMidiDeviceHasBothItsDirections) {
+  const midi::Identity identity = {.manufacturer = {0, 0x20, 0x29},
+                                   .family = 1,
+                                   .model = 2,
+                                   .version = {1, 2, 3, 4}};
+  MidiPorts::Table outputs;
+  outputs.devices = {
+      {.id = "Desk@usb-1", .name = "Desk", .ports = {0}, .identity = identity},
+      {.id = "Synth", .name = "Synth", .ports = {}}};
+  MidiPorts::Table inputs;
+  inputs.devices = {{.id = "Desk@usb-1", .name = "Desk", .ports = {3}}};
+  EXPECT_EQ(Entries(MidiDevices(outputs, inputs)), Json::parse(R"([
+      {"protocol": "test", "id": "Desk@usb-1", "name": "Desk",
+       "address": {"port_index": [0], "input_index": [3]},
+       "details": {"output": true, "input": true, "manufacturer": "002029",
+                   "family": 1, "model": 2, "version": "1.2.3.4"}},
+      {"protocol": "test", "id": "Synth", "name": "Synth",
+       "address": {"port_index": [], "input_index": []},
+       "details": {"output": true, "input": false}}])"));
+}
+
 TEST(InfoTest, RdmListsDevicesByUid) {
   EXPECT_EQ(
       RdmJson(

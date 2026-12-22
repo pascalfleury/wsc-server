@@ -24,6 +24,7 @@ struct MidiPortInfo {
   friend bool operator==(const MidiPortInfo&, const MidiPortInfo&) = default;
 };
 
+// Thread-safe.
 class MidiOutput {
  public:
   virtual ~MidiOutput() = default;

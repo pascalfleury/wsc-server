@@ -59,6 +59,7 @@ class LibremidiOutput final : public MidiOutput {
       : out_(std::move(out)) {}
 
   absl::Status Send(std::span<const uint8_t> message) override {
+    const absl::MutexLock lock(mutex_);
     return Guard("MIDI send", [&] {
       return ToStatus("MIDI send",
                       out_->send_message(message.data(), message.size()));
@@ -66,6 +67,7 @@ class LibremidiOutput final : public MidiOutput {
   }
 
  private:
+  absl::Mutex mutex_;  // the library takes one message at a time
   std::unique_ptr<libremidi::midi_out> out_;
 };
 

@@ -149,6 +149,44 @@ TEST(MidiPortsTest, InputsHaveNumbersOfTheirOwn) {
   EXPECT_THAT(received, ElementsAre(0xC0, 5, 3));
 }
 
+TEST(MidiPortsTest, AsksADeviceWithBothDirectionsWhoItIs) {
+  FakeSystem system;
+  int passed_on = 0;
+  MidiPorts ports(
+      {{0, "Desk"}, {1, "Synth"}}, {{3, "Desk"}},
+      [&passed_on](uint8_t, auto) { ++passed_on; },
+      /*identify=*/true);
+  system.ports = {{.handle = 1, .name = "Desk", .location = "usb-1"},
+                  {.handle = 2, .name = "Synth", .location = ""}};
+  ports.Scan(system);
+  EXPECT_THAT(system.log.sent, IsEmpty());  // nowhere to hear an answer
+
+  system.inputs = {{.handle = 5, .name = "Desk", .location = "usb-1"}};
+  ports.Scan(system);
+  ports.Scan(system);
+  EXPECT_THAT(system.log.sent, ElementsAre(1));  // once
+  EXPECT_EQ(ports.Outputs().devices[0].identity, std::nullopt);
+
+  constexpr std::array<uint8_t, 15> kReply = {0xF0, 0x7E, 0, 6, 2, 0x43, 1,   0,
+                                              2,    0,    1, 2, 3, 4,    0xF7};
+  system.receive(kReply);
+  EXPECT_EQ(passed_on, 1);
+  ports.Scan(system);
+  EXPECT_THAT(ports.Outputs()
+                  .devices[0]
+                  .identity.value_or(midi::Identity{})
+                  .manufacturer,
+              ElementsAre(0x43));
+  EXPECT_TRUE(ports.Inputs().devices[0].identity.has_value());
+  EXPECT_FALSE(ports.Outputs().devices[1].identity.has_value());
+
+  // Another device may be in the socket now.
+  system.ports[0].handle = 7;
+  ports.Scan(system);
+  EXPECT_THAT(system.log.sent, ElementsAre(1, 7));
+  EXPECT_FALSE(ports.Outputs().devices[0].identity.has_value());
+}
+
 TEST(MidiPortsTest, ScansOnItsOwnThreadUntilDestroyed) {
   Log log;
   absl::Notification made;

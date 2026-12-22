@@ -16,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
+#include "src/midi/midi.h"
 #include "src/midi/midi_sender.h"
 #include "src/midi_ports/midi_system.h"
 
@@ -37,12 +38,15 @@ class MidiPorts final : public MidiSender {
   using OnMessage =
       absl::AnyInvocable<void(uint8_t port, std::span<const uint8_t>) const>;
 
+  // With `identify`, a device that is open as an output and as an input is
+  // asked who it is, each time it is plugged in.
   explicit MidiPorts(Names outputs, Names inputs = {},
-                     OnMessage on_message = nullptr);
+                     OnMessage on_message = nullptr, bool identify = false);
 
-  // Calls Scan() once a second on a thread of its own, with the system that
-  // `make_system` makes there.
-  void Start(MakeSystem make_system);
+  // Calls Scan(), and then `after_scan`, once a second on a thread of its own,
+  // with the system that `make_system` makes there.
+  void Start(MakeSystem make_system,
+             absl::AnyInvocable<void()> after_scan = nullptr);
 
   // Looks for the ports that came and went.
   void Scan(MidiSystem& system) ABSL_LOCKS_EXCLUDED(mutex_);
@@ -59,6 +63,7 @@ class MidiPorts final : public MidiSender {
     std::string id;  // "name@location", or the name without a location
     std::string name;
     std::vector<uint8_t> ports;  // the numbers it is open as
+    std::optional<midi::Identity> identity = std::nullopt;  // its answer
   };
   // The configured ports: name, and whether it is plugged in.
   struct Port {
@@ -79,6 +84,7 @@ class MidiPorts final : public MidiSender {
   struct Slot {
     std::string name;
     uint64_t handle = 0;
+    std::string id = {};         // of the device, while it is open
     std::shared_ptr<Open> open;  // null: unplugged
   };
   template <typename Open>
@@ -93,12 +99,26 @@ class MidiPorts final : public MidiSender {
                 const std::vector<MidiPortInfo>& ports, auto open)
       ABSL_LOCKS_EXCLUDED(mutex_);
   template <typename Open>
-  static Table MakeTable(const Side<Open>& side);
+  Table MakeTable(const Side<Open>& side) const
+      ABSL_SHARED_LOCKS_REQUIRED(mutex_);
+  // Asks the devices that can answer and were not asked yet.
+  void Identify() ABSL_LOCKS_EXCLUDED(mutex_);
+  void OnInput(uint8_t port, std::span<const uint8_t> message)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // A device that was asked who it is, through these handles.
+  struct Asked {
+    uint64_t output;
+    uint64_t input;
+    std::optional<midi::Identity> answer = std::nullopt;
+  };
 
   const OnMessage on_message_;
+  const bool identify_;
   mutable absl::Mutex mutex_;
   Side<MidiOutput> outputs_ ABSL_GUARDED_BY(mutex_);
   Side<MidiInput> inputs_ ABSL_GUARDED_BY(mutex_);
+  std::map<std::string, Asked> asked_ ABSL_GUARDED_BY(mutex_);  // by device ID
   std::jthread thread_;  // last: it uses the members above
 };
 

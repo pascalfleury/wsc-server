@@ -1,6 +1,7 @@
 #include "src/midi/midi.h"
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -115,6 +116,42 @@ TEST(MidiDecodeTest, IgnoresTheRest) {
            {0xF0, 0x7F, 1, 2, 1, 1, 'A', 0xF7}}) {  // no cue number
     EXPECT_EQ(Decode(message), std::nullopt) << testing::PrintToString(message);
   }
+}
+
+TEST(MidiIdentityTest, AsksEveryDevice) {
+  EXPECT_THAT(IdentityRequest(), ElementsAre(0xF0, 0x7E, 0x7F, 6, 1, 0xF7));
+}
+
+TEST(MidiIdentityTest, ReadsShortAndLongManufacturerIds) {
+  // Yamaha has a one-byte ID.
+  EXPECT_EQ(DecodeIdentity(Bytes{0xF0, 0x7E, 0x7F, 6, 2, 0x43, 0, 0x41, 0x46, 1,
+                                 0, 0, 0, 1, 0xF7}),
+            (Identity{.manufacturer = {0x43},
+                      .family = 0x41 << 7,
+                      .model = (1 << 7) | 0x46,
+                      .version = {0, 0, 0, 1}}));
+  EXPECT_EQ(DecodeIdentity(Bytes{0xF0, 0x7E, 3, 6, 2, 0, 0x20, 0x29, 1, 0, 2, 0,
+                                 1, 2, 3, 4, 0xF7}),
+            (Identity{.manufacturer = {0, 0x20, 0x29},
+                      .family = 1,
+                      .model = 2,
+                      .version = {1, 2, 3, 4}}));
+}
+
+TEST(MidiIdentityTest, IgnoresTheRest) {
+  const Bytes reply = {0xF0, 0x7E, 3, 6, 2, 0, 0x20, 0x29, 1,
+                       0,    2,    0, 1, 2, 3, 4,    0xF7};
+  for (size_t size = 0; size < reply.size(); ++size) {
+    Bytes cut(reply.begin(), reply.begin() + static_cast<ptrdiff_t>(size));
+    EXPECT_EQ(DecodeIdentity(cut), std::nullopt) << size;
+    if (size == 0) continue;
+    cut.back() = 0xF7;
+    EXPECT_EQ(DecodeIdentity(cut), std::nullopt) << size;
+  }
+  EXPECT_EQ(DecodeIdentity(IdentityRequest()), std::nullopt);
+  Bytes bad = reply;
+  bad[8] = 0x80;  // no data byte
+  EXPECT_EQ(DecodeIdentity(bad), std::nullopt);
 }
 
 }  // namespace

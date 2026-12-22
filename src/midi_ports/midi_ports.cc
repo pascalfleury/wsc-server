@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -11,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -18,6 +20,7 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "libwsc/error.h"
+#include "src/midi/midi.h"
 #include "src/midi_ports/midi_system.h"
 
 namespace wsc_server {
@@ -42,8 +45,9 @@ const MidiPortInfo* Find(const std::vector<MidiPortInfo>& ports,
 
 }  // namespace
 
-MidiPorts::MidiPorts(Names outputs, Names inputs, OnMessage on_message)
-    : on_message_(std::move(on_message)) {
+MidiPorts::MidiPorts(Names outputs, Names inputs, OnMessage on_message,
+                     bool identify)
+    : on_message_(std::move(on_message)), identify_(identify) {
   const absl::MutexLock lock(mutex_);
   for (auto& [number, name] : outputs) {
     outputs_.slots[number].name = std::move(name);
@@ -53,8 +57,10 @@ MidiPorts::MidiPorts(Names outputs, Names inputs, OnMessage on_message)
   }
 }
 
-void MidiPorts::Start(MakeSystem make_system) {
-  thread_ = std::jthread([this, make_system = std::move(make_system)](
+void MidiPorts::Start(MakeSystem make_system,
+                      absl::AnyInvocable<void()> after_scan) {
+  thread_ = std::jthread([this, make_system = std::move(make_system),
+                          after_scan = std::move(after_scan)](
                              const std::stop_token& stop) mutable {
     const absl::StatusOr<std::unique_ptr<MidiSystem>> system = make_system();
     if (!system.ok()) {
@@ -68,14 +74,24 @@ void MidiPorts::Start(MakeSystem make_system) {
     });
     while (!stop.stop_requested()) {
       Scan(**system);
+      if (after_scan) after_scan();
       const auto stopped = [&stop] { return stop.stop_requested(); };
       const absl::MutexLock lock(mutex);
       mutex.AwaitWithTimeout(absl::Condition(&stopped), kScanInterval);
     }
-    // The ports close before their system goes, on its thread.
+    // The ports close before their system goes, on its thread; not under the
+    // lock, since an input waits for its callback, which may want it.
+    std::vector<std::shared_ptr<MidiOutput>> outputs;
+    std::vector<std::shared_ptr<MidiInput>> inputs;
     const absl::MutexLock lock(mutex_);
-    for (auto& [number, slot] : outputs_.slots) slot.open = nullptr;
-    for (auto& [number, slot] : inputs_.slots) slot.open = nullptr;
+    outputs.reserve(outputs_.slots.size());
+    inputs.reserve(inputs_.slots.size());
+    for (auto& [number, slot] : outputs_.slots) {
+      outputs.push_back(std::exchange(slot.open, nullptr));
+    }
+    for (auto& [number, slot] : inputs_.slots) {
+      inputs.push_back(std::exchange(slot.open, nullptr));
+    }
   });
 }
 
@@ -88,9 +104,50 @@ void MidiPorts::Scan(MidiSystem& system) {
            [this, &system](uint8_t number, const MidiPortInfo& port) {
              return system.OpenInput(
                  port, [this, number](std::span<const uint8_t> message) {
-                   on_message_(number, message);
+                   OnInput(number, message);
                  });
            });
+  if (identify_) Identify();
+}
+
+void MidiPorts::Identify() {
+  std::vector<uint8_t> ask;
+  {
+    const absl::MutexLock lock(mutex_);
+    std::map<std::string, Asked> asked;
+    for (const auto& [number, output] : outputs_.slots) {
+      if (output.open == nullptr) continue;
+      for (const auto& [in, input] : inputs_.slots) {
+        if (input.open == nullptr || input.id != output.id) continue;
+        Asked now{.output = output.handle, .input = input.handle};
+        const auto before = asked_.find(output.id);
+        const bool known = before != asked_.end() &&
+                           before->second.output == now.output &&
+                           before->second.input == now.input;
+        if (known) now.answer = before->second.answer;
+        if (asked.emplace(output.id, std::move(now)).second && !known) {
+          ask.push_back(number);
+        }
+      }
+    }
+    asked_ = std::move(asked);
+  }
+  for (const uint8_t number : ask) {
+    const absl::Status sent = Send(number, midi::IdentityRequest());
+    LOG_IF(WARNING, !sent.ok()) << "MIDI output " << static_cast<int>(number)
+                                << ": identity request: " << sent;
+  }
+}
+
+void MidiPorts::OnInput(uint8_t port, std::span<const uint8_t> message) {
+  if (std::optional<midi::Identity> identity = midi::DecodeIdentity(message)) {
+    const absl::MutexLock lock(mutex_);
+    if (const auto asked = asked_.find(inputs_.slots[port].id);
+        asked != asked_.end()) {
+      asked->second.answer = std::move(identity);
+    }
+  }
+  on_message_(port, message);
 }
 
 template <typename Open>
@@ -130,6 +187,7 @@ void MidiPorts::ScanSide(Side<Open>& side, std::string_view what,
     const absl::MutexLock lock(mutex_);
     Slot<Open>& configured = side.slots[number];
     configured.handle = port->handle;
+    configured.id = Id(*port);
     configured.open = *std::move(opened);
   }
 }
@@ -173,7 +231,7 @@ absl::Status MidiPorts::Send(uint8_t port, std::span<const uint8_t> message) {
 }
 
 template <typename Open>
-MidiPorts::Table MidiPorts::MakeTable(const Side<Open>& side) {
+MidiPorts::Table MidiPorts::MakeTable(const Side<Open>& side) const {
   Table table;
   for (const MidiPortInfo& port : side.seen) {
     Device device{.id = Id(port), .name = port.name, .ports = {}};
@@ -181,6 +239,9 @@ MidiPorts::Table MidiPorts::MakeTable(const Side<Open>& side) {
       if (slot.open != nullptr && slot.handle == port.handle) {
         device.ports.push_back(number);
       }
+    }
+    if (const auto asked = asked_.find(device.id); asked != asked_.end()) {
+      device.identity = asked->second.answer;
     }
     table.devices.push_back(std::move(device));
   }

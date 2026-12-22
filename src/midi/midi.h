@@ -115,6 +115,22 @@ using Event = std::variant<ChannelEvent, ShowControlEvent>;
 // Reads one complete message; nullopt for one that is neither.
 std::optional<Event> Decode(std::span<const uint8_t> message);
 
+// Asks every device on a port who it is ("Device Inquiry" of MIDI 1.0).
+Bytes IdentityRequest();
+
+// What a device answers to it. The numbers are the maker's own.
+struct Identity {
+  Bytes manufacturer;   // the ID: one byte, or three of which the first is 0
+  uint16_t family = 0;  // 14 bits, as the model
+  uint16_t model = 0;
+  std::array<uint8_t, 4> version{};
+
+  friend bool operator==(const Identity&, const Identity&) = default;
+};
+
+// Reads one complete message; nullopt when it is no identity reply.
+std::optional<Identity> DecodeIdentity(std::span<const uint8_t> message);
+
 }  // namespace wsc_server::midi
 
 #endif  // WSC_SERVER_SRC_MIDI_MIDI_H_

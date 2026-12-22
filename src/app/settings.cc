@@ -663,8 +663,8 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                        "Look for the devices behind the server: ask Art-Net "
                        "nodes all the time and not only while Art-Net is "
                        "sent, listen for sACN sources, browse for OSC "
-                       "devices. RDM has its own switch, "
-                       "/outputs/rdm/enabled."}})},
+                       "devices, and ask MIDI devices who they are. RDM has "
+                       "its own switch, /outputs/rdm/enabled."}})},
             {"osc_refresh_s",
              Count(5, 86400,
                    "Seconds after which an OSCQuery device is asked again for "

@@ -417,6 +417,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   DeviceTable dmx512_devices("dmx512",
                              {wsc::AddrType::kUsb, wsc::AddrType::kSerial},
                              publishes("dmx512"));
+  DeviceTable midi_devices("midi", {wsc::AddrType::kSerial}, publishes("midi"));
   DeviceTable osc_devices("osc", {}, publishes("osc"));
   DeviceTable sacn_devices("sacn", {wsc::AddrType::kIpv4}, publishes("sacn"));
 
@@ -593,10 +594,14 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
         if (const std::optional<midi::Event> event = midi::Decode(message)) {
           feedback.Publish(MidiToWsc(port, *event, settings_.midi_map));
         }
-      });
-  midi_ports.Start(&MakeMidiSystem);
+      },
+      /*identify=*/settings_.discovery_enabled);
+  midi_ports.Start(&MakeMidiSystem, [&midi_ports, &midi_devices] {
+    midi_devices.Replace(
+        MidiDevices(midi_ports.Outputs(), midi_ports.Inputs()));
+  });
   MidiAdapter midi(io.get_executor(), clock, {.map = settings_.midi_map},
-                   midi_ports, metrics_);
+                   midi_ports, metrics_, {.devices = &midi_devices});
   RETURN_IF_ERROR(router.Register(midi));
 
   std::optional<WscLink> next_hop;
@@ -745,6 +750,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                 .rdm = rdm_output,
                 .artnet_devices = artnet_devices,
                 .dmx512_devices = dmx512_devices,
+                .midi_devices = midi_devices,
                 .osc_devices = osc_devices,
                 .sacn_devices = sacn_devices,
                 .clock = clock,

@@ -17,6 +17,10 @@ namespace {
 constexpr uint8_t kSysExStart = 0xF0;
 constexpr uint8_t kSysExEnd = 0xF7;
 constexpr uint8_t kRealTime = 0x7F;  // universal real-time SysEx
+constexpr uint8_t kNonRealTime = 0x7E;
+constexpr uint8_t kInquiry = 0x06;  // sub-ID 1, and its sub-ID 2:
+constexpr uint8_t kIdentityRequest = 0x01;
+constexpr uint8_t kIdentityReply = 0x02;
 constexpr uint8_t kQuarterFrame = 0xF1;
 constexpr size_t kMaxCueNumber = 32;
 constexpr uint8_t kMsc = 0x02;  // sub-ID 1
@@ -177,6 +181,35 @@ std::optional<Event> Decode(std::span<const uint8_t> message) {
     default:
       return std::nullopt;
   }
+}
+
+Bytes IdentityRequest() {
+  return {kSysExStart, kNonRealTime,     0x7F /* every device */,
+          kInquiry,    kIdentityRequest, kSysExEnd};
+}
+
+std::optional<Identity> DecodeIdentity(std::span<const uint8_t> message) {
+  // F0 7E <device> 06 02 <manufacturer, 1 or 3> <family, 2> <model, 2>
+  // <version, 4> F7; two-byte numbers have the low 7 bits first.
+  constexpr size_t kHeader = 5;
+  constexpr size_t kNumbers = 8;
+  if (message.size() <= kHeader || message[0] != kSysExStart ||
+      message[1] != kNonRealTime || message[3] != kInquiry ||
+      message[4] != kIdentityReply || message.back() != kSysExEnd) {
+    return std::nullopt;
+  }
+  const std::span<const uint8_t> data =
+      message.subspan(kHeader, message.size() - kHeader - 1);
+  const size_t id = !data.empty() && data[0] == 0 ? 3 : 1;
+  if (data.size() != id + kNumbers ||
+      !std::ranges::all_of(data, [](uint8_t byte) { return byte < 0x80; })) {
+    return std::nullopt;
+  }
+  const std::span<const uint8_t> n = data.subspan(id);
+  return Identity{.manufacturer = {data.begin(), n.begin()},
+                  .family = static_cast<uint16_t>(n[0] | (n[1] << 7)),
+                  .model = static_cast<uint16_t>(n[2] | (n[3] << 7)),
+                  .version = {n[4], n[5], n[6], n[7]}};
 }
 
 }  // namespace wsc_server::midi

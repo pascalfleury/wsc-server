@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <future>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -12,11 +13,13 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "libwsc/status_macros.h"
 #include "src/common/host_port.h"
 #include "src/core/version.h"
+#include "src/midi/midi.h"
 #include "src/outputs/device_table.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/api/usb_id.h"
@@ -177,6 +180,52 @@ std::vector<DeviceTable::Device> UsbDmxDevices(
   return devices;
 }
 
+std::vector<DeviceTable::Device> MidiDevices(const MidiPorts::Table& outputs,
+                                             const MidiPorts::Table& inputs) {
+  // shortcut: devices with the same name and no location, as WinMM gives them,
+  // share an entry; number them when somebody has two.
+  std::map<std::string, DeviceTable::Device> devices;
+  const auto add = [&devices](const MidiPorts::Table& table, const char* index,
+                              const char* direction) {
+    for (const MidiPorts::Device& device : table.devices) {
+      DeviceTable::Device& entry =
+          devices
+              .try_emplace(
+                  device.id,
+                  DeviceTable::Device{
+                      .id = device.id,
+                      .name = device.name,
+                      .address = {{"port_index", Json::array()},
+                                  {"input_index", Json::array()}},
+                      .details = {{"output", false}, {"input", false}}})
+              .first->second;
+      entry.details[direction] = true;
+      for (const uint8_t port : device.ports) {
+        entry.address[index].push_back(port);
+      }
+      if (!device.identity) continue;
+      const midi::Identity& identity = *device.identity;
+      std::string manufacturer;
+      for (const uint8_t byte : identity.manufacturer) {
+        absl::StrAppend(&manufacturer, absl::Hex(byte, absl::kZeroPad2));
+      }
+      entry.details["manufacturer"] = std::move(manufacturer);
+      entry.details["family"] = identity.family;
+      entry.details["model"] = identity.model;
+      entry.details["version"] = absl::StrJoin(
+          identity.version, ".", [](std::string* out, uint8_t part) {
+            absl::StrAppend(out, static_cast<int>(part));
+          });
+    }
+  };
+  add(outputs, "port_index", "output");
+  add(inputs, "input_index", "input");
+  std::vector<DeviceTable::Device> list;
+  list.reserve(devices.size());
+  for (auto& [id, device] : devices) list.push_back(std::move(device));
+  return list;
+}
+
 Json RdmJson(const rdm::Uid& server, const std::vector<RdmDevice>& devices,
              const std::optional<rdmnet::BrokerAddress>& broker) {
   Json list = Json::array();
@@ -303,14 +352,16 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
        .get = [&usb_dmx = sources.usb_dmx] {
          return UsbDmxJson(usb_dmx.Table());
        }}));
-  RETURN_IF_ERROR(
-      info.Register({.path = "/midi",
-                     .schema = Object({{"outputs", {{"type", "object"}}},
-                                       {"inputs", {{"type", "object"}}}}),
-                     .get = [&midi = sources.midi] {
-                       return Json{{"outputs", MidiJson(midi.Outputs())},
-                                   {"inputs", MidiJson(midi.Inputs())}};
-                     }}));
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/midi",
+       .schema = Object({{"devices", kArray},
+                         {"outputs", {{"type", "object"}}},
+                         {"inputs", {{"type", "object"}}}}),
+       .get = [&midi = sources.midi, &devices = sources.midi_devices] {
+         return Json{{"devices", devices.Entries()},
+                     {"outputs", MidiJson(midi.Outputs())},
+                     {"inputs", MidiJson(midi.Inputs())}};
+       }}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/rdm",
        .schema = Object({{"uid", kString},
