@@ -31,7 +31,7 @@ std::optional<std::string> HostAddress(std::string_view text);
 
 // Which sessions get the feedback that matches.
 struct FeedbackRoute {
-  std::optional<std::string> source;      // "midi", "osc", "rdm"; nullopt: any
+  std::optional<std::string> source;      // "midi", "rdm", ...; nullopt: any
   std::optional<AddressPattern> address;  // nullopt: any, also none
   std::vector<std::string> sessions;      // HostAddress() of the clients
 };

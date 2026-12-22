@@ -17,6 +17,7 @@
 #include "src/artnet/artnet.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/outputs/device_table.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
@@ -50,6 +51,9 @@ struct ArtNetConfig {
   // Nodes heard from at once: anybody on the network can send ArtPollReply,
   // so one more is left out until another falls silent.
   size_t max_nodes = 1024;
+  // Lists the nodes heard from (DISCOVER); null: nobody asks. Must outlive
+  // the streams.
+  DeviceTable* devices = nullptr;
 };
 
 // The streams of one Art-Net output: per (destination, Port-Address) the
@@ -88,19 +92,13 @@ class ArtNetStreams {
   // Each stream, for its locked ranges (D-23).
   std::vector<NamedStream> Named();
 
-  // Records a node's subscriptions from its ArtPollReply, received at `now`.
+  // Records a node from its ArtPollReply, received at `now`; Tick() forgets it
+  // when it falls silent.
   void OnPollReply(const artnet::Node& node, absl::Time now);
 
-  struct SeenNode {
-    artnet::Node node;
-    absl::Time last_seen;
-  };
-  // The nodes heard from within kNodeTimeout before `now`, by IP and bind
-  // index.
-  [[nodiscard]] std::vector<SeenNode> Nodes(absl::Time now) const;
-
   // Sends every stream that is due, then the ArtSync if configured; returns
-  // the next deadline (InfiniteFuture when no stream will be due).
+  // the next deadline (InfiniteFuture when no stream will be due and no node
+  // is known).
   absl::Time Tick(absl::Time now);
 
   [[nodiscard]] size_t stream_count() const { return streams_.size(); }
@@ -143,7 +141,8 @@ class ArtNetStreams {
   // every broadcast address. Returns whether anything was sent.
   // Calls on_active when the output starts or stops having streams.
   void UpdateActive();
-  void ForgetSilentNodes(absl::Time now);
+  // Returns when the next one may have to be forgotten.
+  absl::Time ForgetSilentNodes(absl::Time now);
   bool SendToAll(std::span<const uint8_t> datagram, uint16_t port_address);
   void Send(const Ipv4Endpoint& to, std::span<const uint8_t> datagram,
             uint16_t port_address);

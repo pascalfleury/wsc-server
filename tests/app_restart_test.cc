@@ -27,6 +27,7 @@
 #include "libwsc_server/asio.h"
 #include "src/app/app.h"
 #include "src/common/config_error.h"
+#include "src/common/json_text.h"
 #include "src/platform/net_interfaces.h"
 #include "tests/ws_client.h"
 
@@ -174,6 +175,21 @@ TEST_F(AppRestartTest, SendsACueAsTheMappedOscMessage) {
 }
 
 // The way back: an OSC message arrives over UDP and reaches the client.
+// Waits up to 5 s for a STATE_ANSWER whose JSON data `matches`, among those of
+// `query_id`; null when none comes. (The computer's own devices also report.)
+config::Json WaitForAnswer(Client& client, uint32_t query_id, auto matches) {
+  for (size_t i = 0; client.WaitReceived(i + 1); ++i) {
+    const wsc::Packet packet = client.Received(i);
+    const auto* answer = std::get_if<wsc::StateAnswer>(&packet.body);
+    if (answer == nullptr || answer->query_id != query_id) continue;
+    config::Json data =
+        config::ParseJson(std::string(answer->data.begin(), answer->data.end()))
+            .value_or(config::Json());
+    if (matches(data)) return data;
+  }
+  return {};
+}
+
 TEST_F(AppRestartTest, SendsAnOscMessageToTheClientAsFeedback) {
   asio::io_context io;
   asio::ip::udp::socket device(io, {asio::ip::make_address_v4("127.0.0.1"), 0});
@@ -205,15 +221,12 @@ TEST_F(AppRestartTest, SendsAnOscMessageToTheClientAsFeedback) {
   device.send_to(asio::buffer(kMessage),
                  {asio::ip::make_address_v4("127.0.0.1"), input_port}, 0, ec);
   EXPECT_FALSE(ec) << ec.message();
-  EXPECT_TRUE(client.WaitReceived(2));
-  if (client.WaitReceived(2)) {
-    const wsc::Packet packet = client.Received(1);
-    const auto& answer = std::get<wsc::StateAnswer>(packet.body);
-    EXPECT_EQ(answer.query_id, 0u);
-    EXPECT_EQ(std::string(answer.data.begin(), answer.data.end()),
-              R"({"address":"audio.track.3.level","from":"127.0.0.1",)"
-              R"("source":"osc","value":0.5})");
-  }
+  EXPECT_EQ(WaitForAnswer(
+                client, 0,
+                [](const config::Json& data) { return data.contains("from"); }),
+            config::Json::parse(
+                R"({"address": "audio.track.3.level", "from": "127.0.0.1",
+                    "source": "osc", "value": 0.5})"));
   stop.request_stop();
   runner.join();
   EXPECT_TRUE(result.ok()) << result;

@@ -175,41 +175,61 @@ TEST_F(ArtNetStreamsTest, StrictForgetsNodesThatStopAnswering) {
   EXPECT_EQ(sender_.sent.size(), 1u);  // the keepalive found no subscriber
 }
 
+// The IDs of the nodes in the table.
+std::vector<std::string> Ids(const DeviceTable& table) {
+  std::vector<std::string> ids;
+  for (const auto& entry : table.Entries()) ids.push_back(entry["id"]);
+  return ids;
+}
+
 TEST_F(ArtNetStreamsTest, LeavesOutNodesOverTheLimit) {
+  DeviceTable table("artnet", {}, nullptr);
   ArtNetConfig config = Config();
   config.max_nodes = 2;
+  config.devices = &table;
   ArtNetStreams capped(config, sender_, metrics_);
   for (const uint8_t host : {uint8_t{1}, uint8_t{2}, uint8_t{3}}) {
     capped.OnPollReply({.ip = {10, 0, 0, host}, .port_addresses = {1}}, kStart);
   }
-  EXPECT_EQ(capped.Nodes(kStart).size(), 2u);
+  EXPECT_THAT(Ids(table), ElementsAre("10.0.0.1/0", "10.0.0.2/0"));
   // Once the others fall silent, a new one is kept.
-  const absl::Time later =
-      kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1);
-  capped.OnPollReply({.ip = {10, 0, 0, 3}, .port_addresses = {1}}, later);
-  const std::vector<ArtNetStreams::SeenNode> nodes = capped.Nodes(later);
-  ASSERT_EQ(nodes.size(), 1u);
-  EXPECT_EQ(nodes[0].node.ip, (std::array<uint8_t, 4>{10, 0, 0, 3}));
+  capped.OnPollReply({.ip = {10, 0, 0, 3}, .port_addresses = {1}},
+                     kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1));
+  EXPECT_THAT(Ids(table), ElementsAre("10.0.0.3/0"));
 }
 
-TEST_F(ArtNetStreamsTest, ListsTheNodesStillAnswering) {
-  streams_.OnPollReply(
-      {.ip = {10, 0, 0, 2}, .bind_index = 1, .port_addresses = {3}}, kStart);
-  streams_.OnPollReply(
-      {.ip = {10, 0, 0, 1}, .bind_index = 0, .port_addresses = {7, 8}},
-      kStart + absl::Seconds(2));
-  const std::vector<ArtNetStreams::SeenNode> nodes =
-      streams_.Nodes(kStart + absl::Seconds(2));
-  ASSERT_EQ(nodes.size(), 2u);
-  EXPECT_EQ(nodes[0].node.ip, (std::array<uint8_t, 4>{10, 0, 0, 1}));
-  EXPECT_EQ(nodes[0].node.port_addresses, (std::vector<uint16_t>{7, 8}));
-  EXPECT_EQ(nodes[0].last_seen, kStart + absl::Seconds(2));
-  EXPECT_EQ(nodes[1].node.bind_index, 1);
-  // The first stopped answering.
-  EXPECT_EQ(
-      streams_.Nodes(kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1))
-          .size(),
-      1u);
+TEST_F(ArtNetStreamsTest, ListsTheNodesThatAnswer) {
+  DeviceTable table("artnet", {}, nullptr);
+  ArtNetConfig config = Config();
+  config.devices = &table;
+  ArtNetStreams streams(config, sender_, metrics_);
+  EXPECT_EQ(streams.Tick(kStart), absl::InfiniteFuture());
+  streams.OnPollReply(
+      {.ip = {10, 0, 0, 2},
+       .bind_index = 1,
+       .port_addresses = {3, 4},
+       .ports = {{.number = 1, .output = 3}, {.number = 2, .input = 4}},
+       .short_name = "Dim",
+       .long_name = "Dimmer room",
+       .mac = {2, 3, 4, 5, 6, 0xAB},
+       .firmware = 258,
+       .oem = 0x1234,
+       .esta = 0x6574,
+       .rdm = true},
+      kStart);
+  EXPECT_EQ(table.Entries(), config::Json::parse(R"([{
+      "protocol": "artnet", "id": "10.0.0.2/1", "name": "Dimmer room",
+      "address": {"ip": "10.0.0.2", "bind_index": 1},
+      "details": {"short_name": "Dim", "mac": "02:03:04:05:06:ab",
+                  "ports": [{"port": 1, "output": 3}, {"port": 2, "input": 4}],
+                  "rdm": true, "firmware": 258, "oem": "1234",
+                  "esta": "6574"}}])"));
+  // Without a stream, the tick that forgets it is still asked for.
+  const absl::Time next = streams.Tick(kStart);
+  EXPECT_LE(next, kStart + ArtNetStreams::kNodeTimeout + absl::Seconds(1));
+  EXPECT_EQ(table.Entries().size(), 1u);
+  EXPECT_EQ(streams.Tick(next), absl::InfiniteFuture());
+  EXPECT_EQ(table.Entries().size(), 0u);
 }
 
 TEST_F(ArtNetStreamsTest, SequenceRunsFrom1To255AndSkips0) {

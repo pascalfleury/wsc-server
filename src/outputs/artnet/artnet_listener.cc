@@ -133,12 +133,21 @@ void ArtNetListener::Receive() {
 void ArtNetListener::Report(const artnet::Received& received,
                             const std::array<uint8_t, 4>& from) {
   if (const auto* node = std::get_if<artnet::Node>(&received)) {
-    if (options_.on_node) options_.on_node(*node);
+    if (options_.on_node && !IsSelf(*node)) options_.on_node(*node);
   } else if (const auto* tod = std::get_if<artnet::TodData>(&received)) {
     if (options_.on_tod) options_.on_tod(from, *tod);
   } else if (const auto* rdm = std::get_if<artnet::RdmPacket>(&received)) {
     if (options_.on_rdm) options_.on_rdm(from, *rdm);
   }
+}
+
+bool ArtNetListener::IsSelf(const artnet::Node& node) {
+  if (node.short_name != options_.short_name ||
+      node.long_name != options_.long_name) {
+    return false;
+  }
+  const asio::ip::address_v4 ip(node.ip);
+  return LocalAddressFor(strand_, ip) == ip;
 }
 
 void ArtNetListener::OnPoll(const artnet::Poll& poll,

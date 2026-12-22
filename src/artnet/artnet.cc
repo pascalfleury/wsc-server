@@ -200,17 +200,29 @@ absl::StatusOr<Received> DecodePoll(wsc::Reader& r) {
 }
 
 // ArtPollReply offsets (Art-Net 4 field table).
+constexpr size_t kFirmwareAt = 16;
 constexpr size_t kNetSwitchAt = 18;
 constexpr size_t kSubSwitchAt = 19;
+constexpr size_t kOemAt = 20;
 constexpr size_t kStatus1At = 23;
 constexpr uint8_t kStatus1Rdm = 0x02;
+constexpr size_t kEstaAt = 24;  // low byte first
+constexpr size_t kShortNameAt = 26;
+constexpr size_t kLongNameAt = 44;
 constexpr size_t kPortTypesAt = 174;
 constexpr size_t kSwInAt = 186;
 constexpr size_t kSwOutAt = 190;
+constexpr size_t kMacAt = 201;
 constexpr size_t kBindIndexAt = 211;
 constexpr size_t kPorts = 4;
 constexpr uint8_t kPortOutputs = 0x80;
 constexpr uint8_t kPortInputs = 0x40;
+
+// The text of a field that a null ends, unless it fills the field.
+std::string Text(std::span<const uint8_t> field) {
+  const auto end = std::ranges::find(field, uint8_t{0});
+  return {field.begin(), end};
+}
 
 absl::StatusOr<Received> DecodePollReply(std::span<const uint8_t> d) {
   if (d.size() < kMinPollReplySize) {
@@ -220,21 +232,31 @@ absl::StatusOr<Received> DecodePollReply(std::span<const uint8_t> d) {
       .ip = {d[10], d[11], d[12], d[13]},
       .bind_index = d.size() > kBindIndexAt ? d[kBindIndexAt] : uint8_t{0},
       .port_addresses = {},
-      .rdm_port_addresses = {}};
-  const bool rdm = (d[kStatus1At] & kStatus1Rdm) != 0;
+      .short_name = Text(d.subspan(kShortNameAt, kShortNameSize)),
+      .long_name = Text(d.subspan(kLongNameAt, kLongNameSize)),
+      .firmware =
+          static_cast<uint16_t>((d[kFirmwareAt] << 8) | d[kFirmwareAt + 1]),
+      .oem = static_cast<uint16_t>((d[kOemAt] << 8) | d[kOemAt + 1]),
+      .esta = static_cast<uint16_t>(d[kEstaAt] | (d[kEstaAt + 1] << 8)),
+      .rdm = (d[kStatus1At] & kStatus1Rdm) != 0};
+  std::ranges::copy(d.subspan(kMacAt, node.mac.size()), node.mac.begin());
   const auto net_sub = static_cast<uint16_t>(((d[kNetSwitchAt] & 0x7F) << 8) |
                                              ((d[kSubSwitchAt] & 0x0F) << 4));
   for (size_t port = 0; port < kPorts; ++port) {
     const uint8_t type = d[kPortTypesAt + port];
+    NodePort entry{.number = static_cast<uint8_t>(port + 1)};
     if ((type & kPortInputs) != 0) {
-      node.port_addresses.push_back(net_sub | (d[kSwInAt + port] & 0x0F));
+      entry.input = net_sub | (d[kSwInAt + port] & 0x0F);
+      node.port_addresses.push_back(*entry.input);
     }
     if ((type & kPortOutputs) != 0) {
       const auto output =
           static_cast<uint16_t>(net_sub | (d[kSwOutAt + port] & 0x0F));
       node.port_addresses.push_back(output);
-      if (rdm) node.rdm_port_addresses.push_back(output);
+      if (node.rdm) node.rdm_port_addresses.push_back(output);
+      entry.output = output;
     }
+    if (entry.input || entry.output) node.ports.push_back(entry);
   }
   return node;
 }

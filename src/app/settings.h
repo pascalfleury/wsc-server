@@ -89,6 +89,8 @@ struct Settings {
   std::string wsc_next;  // ws://host:port; empty: no next hop (D-46)
   std::vector<std::string> wsc_peers;  // JSON APIs of peers, host:port
   bool wsc_find_peers = true;          // and those that mDNS announces
+  // Looks for the devices behind the server (F-53).
+  bool discovery_enabled = true;
   Limits limits;
 };
 

@@ -24,6 +24,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/time/time.h"
 #include "libwsc/status_macros.h"
+#include "libwsc/types.h"
 #include "libwsc/wsc_constants.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
@@ -46,6 +47,7 @@
 #include "src/outputs/artnet/artnet_listener.h"
 #include "src/outputs/artnet/artnet_streams.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/outputs/device_table.h"
 #include "src/outputs/dmx512/dmx512_adapter.h"
 #include "src/outputs/local_networks.h"
 #include "src/outputs/midi/midi_adapter.h"
@@ -399,6 +401,17 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
        .params = static_cast<size_t>(settings_.limits.feedback_params),
        .queued = settings_.limits.feedback_queue},
       metrics_);
+  // The devices behind each protocol (F-53). A TD address narrows a DISCOVER
+  // where the protocol has devices with such an address.
+  const auto publishes = [&feedback](std::string_view protocol) {
+    return
+        [&feedback, protocol](std::string_view id, const config::Json& entry) {
+          feedback.Publish(DeviceFeedback(protocol, id, entry));
+        };
+  };
+  DeviceTable artnet_devices("artnet", {wsc::AddrType::kIpv4},
+                             publishes("artnet"));
+
   const Uuid sacn_cid = SacnCid(server_id_, "default");
   SacnConfig sacn_config{.cid = sacn_cid};
   sacn_config.stream.merge.arbitration = settings_.sacn_arbitration;
@@ -426,9 +439,12 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   artnet_config.stream.ranges = settings_.artnet_ranges;
   artnet_config.max_streams = static_cast<size_t>(settings_.limits.streams);
   artnet_config.max_nodes = static_cast<size_t>(settings_.limits.artnet_nodes);
-  ArtNetAdapter artnet(
-      io.get_executor(), clock, std::move(artnet_config), **udp, metrics_,
-      {.enabled = settings_.artnet_enabled, .networks = networks_seen});
+  artnet_config.devices = &artnet_devices;
+  ArtNetAdapter artnet(io.get_executor(), clock, std::move(artnet_config),
+                       **udp, metrics_,
+                       {.enabled = settings_.artnet_enabled,
+                        .networks = networks_seen,
+                        .devices = &artnet_devices});
   RETURN_IF_ERROR(router.Register(artnet));
   // Art-Net output works without it, though strict mode then finds no
   // nodes; another program may hold the port.
@@ -439,7 +455,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
           io.get_executor(),
           {.poll_to = artnet_broadcasts,
            .strict = settings_.artnet_strict,
-           .always_poll = settings_.rdm_enabled,
+           .always_poll =
+               settings_.rdm_enabled ||
+               (settings_.artnet_enabled && settings_.discovery_enabled),
            .on_node =
                [&artnet, &rdm](const artnet::Node& node) {
                  artnet.Post([node](ArtNetStreams& streams, absl::Time now) {
@@ -683,8 +701,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
         info_, {.ws = **ws,
                 .usb_dmx = usb_dmx,
                 .midi = midi_ports,
-                .artnet = artnet,
                 .rdm = rdm_output,
+                .artnet_devices = artnet_devices,
                 .clock = clock,
                 .artnet_broadcast = artnet_broadcasts,
                 .placement = {.id = server_id_.ToString(),

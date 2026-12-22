@@ -17,6 +17,7 @@
 #include "libwsc/status_macros.h"
 #include "src/common/host_port.h"
 #include "src/core/version.h"
+#include "src/outputs/device_table.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/api/usb_id.h"
 
@@ -147,22 +148,6 @@ Json MidiJson(const MidiPorts::Table& table) {
                                    {"online", port.online}};
   }
   return {{"devices", std::move(devices)}, {"ports", std::move(ports)}};
-}
-
-Json ArtNetJson(const std::vector<ArtNetStreams::SeenNode>& nodes,
-                const std::vector<Ipv4Endpoint>& broadcast) {
-  Json devices = Json::array();
-  for (const ArtNetStreams::SeenNode& seen : nodes) {
-    devices.push_back({{"ip", Dotted(seen.node.ip)},
-                       {"bind_index", seen.node.bind_index},
-                       {"port_addresses", seen.node.port_addresses},
-                       {"last_seen", Timestamp(seen.last_seen)}});
-  }
-  Json addresses = Json::array();
-  for (const Ipv4Endpoint& to : broadcast) {
-    addresses.push_back(Dotted(to.address));
-  }
-  return {{"devices", std::move(devices)}, {"broadcast", std::move(addresses)}};
 }
 
 Json RdmJson(const rdm::Uid& server, const std::vector<RdmDevice>& devices,
@@ -305,7 +290,8 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
                          {"rdmnet_broker", {{"type", {"string", "null"}}}},
                          {"devices", kArray}}),
        .get = [&rdm = sources.rdm, to_wall] {
-         // As for /artnet.
+         // The devices live on the output's strand. Shared: the post may run
+         // after a timed-out wait.
          auto promise = std::make_shared<std::promise<Json>>();
          std::future<Json> result = promise->get_future();
          rdm.WithDevices(
@@ -343,25 +329,16 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
          }
          return list;
        }}));
+  Json broadcast = Json::array();
+  for (const Ipv4Endpoint& to : sources.artnet_broadcast) {
+    broadcast.push_back(Dotted(to.address));
+  }
   return info.Register(
       {.path = "/artnet",
        .schema = Object({{"devices", kArray}, {"broadcast", kArray}}),
-       .get = [&artnet = sources.artnet,
-               broadcast = std::move(sources.artnet_broadcast), to_wall] {
-         // The nodes live on the output's strand. Shared: the post may run
-         // after a timed-out wait.
-         auto promise = std::make_shared<std::promise<Json>>();
-         std::future<Json> result = promise->get_future();
-         artnet.Post([promise, broadcast, to_wall](ArtNetStreams& streams,
-                                                   absl::Time now) {
-           std::vector<ArtNetStreams::SeenNode> nodes = streams.Nodes(now);
-           for (auto& seen : nodes) seen.last_seen += to_wall;
-           promise->set_value(ArtNetJson(nodes, broadcast));
-         });
-         if (result.wait_for(kStrandWait) != std::future_status::ready) {
-           return Json();
-         }
-         return result.get();
+       .get = [&devices = sources.artnet_devices,
+               broadcast = std::move(broadcast)] {
+         return Json{{"devices", devices.Entries()}, {"broadcast", broadcast}};
        }});
 }
 

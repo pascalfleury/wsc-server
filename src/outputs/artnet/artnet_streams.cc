@@ -1,11 +1,14 @@
 #include "src/outputs/artnet/artnet_streams.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
-#include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -21,7 +24,9 @@
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "src/artnet/artnet.h"
+#include "src/common/config_error.h"
 #include "src/common/host_port.h"
+#include "src/outputs/device_table.h"
 
 namespace wsc_server {
 
@@ -29,7 +34,40 @@ using wsc::Invalid;
 
 namespace {
 
+using config::Json;
+
 constexpr uint8_t kDefaultPriority = 100;  // as sACN's, for the merge
+
+// Of a node in the device table.
+std::string DeviceId(const std::array<uint8_t, 4>& ip, uint8_t bind_index) {
+  return absl::StrCat(Dotted(ip), "/", bind_index);
+}
+
+DeviceTable::Device ToDevice(const artnet::Node& node) {
+  Json ports = Json::array();
+  for (const artnet::NodePort& port : node.ports) {
+    Json entry = {{"port", port.number}};
+    if (port.output) entry["output"] = *port.output;
+    if (port.input) entry["input"] = *port.input;
+    ports.push_back(std::move(entry));
+  }
+  Json details = {{"short_name", node.short_name},
+                  {"ports", std::move(ports)},
+                  {"rdm", node.rdm},
+                  {"firmware", node.firmware},
+                  {"oem", std::format("{:04x}", node.oem)},
+                  {"esta", std::format("{:04x}", node.esta)}};
+  const auto& mac = node.mac;
+  if (mac != std::array<uint8_t, 6>{}) {
+    details["mac"] =
+        std::format("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", mac[0], mac[1],
+                    mac[2], mac[3], mac[4], mac[5]);
+  }
+  return {.id = DeviceId(node.ip, node.bind_index),
+          .name = node.long_name.empty() ? node.short_name : node.long_name,
+          .address = {{"ip", Dotted(node.ip)}, {"bind_index", node.bind_index}},
+          .details = std::move(details)};
+}
 
 }  // namespace
 
@@ -105,34 +143,28 @@ void ArtNetStreams::OnPollReply(const artnet::Node& node, absl::Time now) {
   }
   nodes_.insert_or_assign(
       key, NodeState{.port_addresses = node.port_addresses, .last_seen = now});
+  if (config_.devices != nullptr) config_.devices->Put(ToDevice(node));
 }
 
-std::vector<ArtNetStreams::SeenNode> ArtNetStreams::Nodes(
-    absl::Time now) const {
-  std::vector<SeenNode> nodes;
-  for (const auto& [key, state] : nodes_) {
-    if (now - state.last_seen > kNodeTimeout) continue;
-    nodes.push_back({.node = {.ip = key.ip,
-                              .bind_index = key.bind_index,
-                              .port_addresses = state.port_addresses},
-                     .last_seen = state.last_seen});
-  }
-  absl::c_sort(nodes, [](const SeenNode& a, const SeenNode& b) {
-    return std::tie(a.node.ip, a.node.bind_index) <
-           std::tie(b.node.ip, b.node.bind_index);
-  });
-  return nodes;
-}
-
-void ArtNetStreams::ForgetSilentNodes(absl::Time now) {
+absl::Time ArtNetStreams::ForgetSilentNodes(absl::Time now) {
+  absl::Time next = absl::InfiniteFuture();
   absl::erase_if(nodes_, [&](const auto& entry) {
-    return now - entry.second.last_seen > kNodeTimeout;
+    const auto& [key, node] = entry;
+    if (now - node.last_seen > kNodeTimeout) {
+      if (config_.devices != nullptr) {
+        config_.devices->Remove(DeviceId(key.ip, key.bind_index));
+      }
+      return true;
+    }
+    next =
+        std::min(next, node.last_seen + kNodeTimeout + absl::Milliseconds(1));
+    return false;
   });
+  return next;
 }
 
 absl::Time ArtNetStreams::Tick(absl::Time now) {
-  ForgetSilentNodes(now);
-  absl::Time next = absl::InfiniteFuture();
+  absl::Time next = ForgetSilentNodes(now);
   bool sent = false;
   for (auto& [key, stream] : streams_) {
     if (const UniverseFrame* frame = stream.universe.Poll(now)) {

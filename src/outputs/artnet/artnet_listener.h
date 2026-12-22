@@ -79,6 +79,8 @@ class ArtNetListener final : public DatagramSender {
   // All but ArtPoll.
   void Report(const artnet::Received& received,
               const std::array<uint8_t, 4>& from);
+  // The server's own answer: its broadcast ArtPoll reaches it too.
+  bool IsSelf(const artnet::Node& node);
   void SendNow(const Ipv4Endpoint& to, std::span<const uint8_t> datagram);
   void OnPoll(const artnet::Poll& poll, const asio::ip::address_v4& poller);
   void Reply(const asio::ip::address_v4& poller);

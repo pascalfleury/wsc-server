@@ -20,8 +20,8 @@
 #include "src/core/uuid.h"
 #include "src/metrics/metrics.h"
 #include "src/midi_ports/midi_ports.h"
-#include "src/outputs/artnet/artnet_adapter.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/outputs/device_table.h"
 #include "src/outputs/rdm/rdm_adapter.h"
 #include "src/outputs/rdm/rdm_port.h"
 #include "src/peers/peer_directory.h"
@@ -72,8 +72,9 @@ struct GenerationInfo {
   const WsServer& ws;
   const usb_dmx::DmxPortDirectory& usb_dmx;
   const MidiPorts& midi;
-  ArtNetAdapter& artnet;
   RdmAdapter& rdm;
+  // The devices behind each protocol (F-54), at /{protocol}/devices.
+  const DeviceTable& artnet_devices;
   const Clock& clock;  // monotonic: times are shown as wall clock time
   std::vector<Ipv4Endpoint> artnet_broadcast;
   // What this server reaches, but its USB DMX devices, which /placement
@@ -88,8 +89,8 @@ inline constexpr std::array<std::string_view, 7> kGenerationInfoPaths = {
     "/rdm",      "/placement", "/peers"};
 
 // Registers a generation's nodes; unregister them (kGenerationInfoPaths)
-// before its components go. /artnet and /rdm wait up to a second for their
-// output's strand and are null when it does not answer.
+// before its components go. /rdm waits up to a second for its output's strand
+// and is null when it does not answer.
 absl::Status RegisterGenerationInfo(config::LiveTree& info,
                                     GenerationInfo sources);
 
@@ -99,8 +100,6 @@ config::Json MetricsJson(const std::vector<Metrics::Sample>& samples);
 // The JSON of each node, for tests; times are wall clock times.
 config::Json SessionsJson(const std::vector<WsServer::SessionInfo>& sessions);
 config::Json UsbDmxJson(const usb_dmx::DeviceTable& table);
-config::Json ArtNetJson(const std::vector<ArtNetStreams::SeenNode>& nodes,
-                        const std::vector<Ipv4Endpoint>& broadcast);
 config::Json RdmJson(const rdm::Uid& server,
                      const std::vector<RdmDevice>& devices,
                      const std::optional<rdmnet::BrokerAddress>& broker);

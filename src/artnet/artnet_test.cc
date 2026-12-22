@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -182,6 +183,32 @@ TEST(ArtNetTest, DecodesTheSubscriptionsOfAnArtPollReply) {
   EXPECT_EQ(std::get<Node>(*old_got).bind_index, 0);
   old.pop_back();
   EXPECT_EQ(Decode(old).status().code(), absl::StatusCode::kInvalidArgument);
+}
+
+TEST(ArtNetTest, DecodesWhatANodeSaysAboutItself) {
+  std::vector<uint8_t> reply = NodeReply();
+  const auto put = [&reply](size_t at, std::string_view text) {
+    std::ranges::copy(text, reply.begin() + static_cast<ptrdiff_t>(at));
+  };
+  put(16, {"\x01\x02", 2});              // VersInfo
+  put(20, "\x12\x34");                   // Oem
+  put(24, "te");                         // EstaMan, low byte first
+  put(26, "eighteen bytes yes");         // ShortName without its null
+  put(44, "Dimmer room");                // LongName
+  put(201, "\x02\x03\x04\x05\x06\x07");  // MAC
+  const absl::StatusOr<Received> got = Decode(reply);
+  ASSERT_TRUE(got.ok()) << got.status();
+  const Node& node = std::get<Node>(*got);
+  EXPECT_EQ(node.short_name, "eighteen bytes yes");
+  EXPECT_EQ(node.long_name, "Dimmer room");
+  EXPECT_THAT(node.mac, ElementsAre(2, 3, 4, 5, 6, 7));
+  EXPECT_EQ(node.firmware, 0x0102);
+  EXPECT_EQ(node.oem, 0x1234);
+  EXPECT_EQ(node.esta, 0x6574);
+  EXPECT_FALSE(node.rdm);
+  EXPECT_THAT(node.ports, ElementsAre(NodePort{.number = 1, .output = 0x0123},
+                                      NodePort{.number = 2, .output = 0x0125},
+                                      NodePort{.number = 3, .input = 0x0127}));
 }
 
 TEST(ArtNetTest, OnlyOutputPortsOfAnRdmNodeDoRdm) {

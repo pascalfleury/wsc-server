@@ -171,6 +171,19 @@ TEST(ArtNetOutputTest, PollsWhileActiveAndReportsTheNodesThatAnswer) {
   (*listener)->SetActive(true);
   const std::optional<std::vector<uint8_t>> poll = Receive(node);
   std::array<uint8_t, artnet::kPollReplySize> reply{};
+  asio::error_code ec;
+  // A broadcast ArtPoll reaches its sender too, which answers it: the server
+  // is no node of its own.
+  ASSERT_TRUE(artnet::EncodePollReply({.ip = {127, 0, 0, 1},
+                                       .short_name = "s",
+                                       .long_name = "l",
+                                       .node_report = ""},
+                                      reply)
+                  .ok());
+  node.send_to(asio::buffer(reply),
+               {asio::ip::make_address_v4("127.0.0.1"), (*listener)->port()}, 0,
+               ec);
+  ASSERT_FALSE(ec) << ec.message();
   ASSERT_TRUE(artnet::EncodePollReply({.ip = {127, 0, 0, 1},
                                        .short_name = "node",
                                        .long_name = "node",
@@ -179,7 +192,6 @@ TEST(ArtNetOutputTest, PollsWhileActiveAndReportsTheNodesThatAnswer) {
                   .ok());
   reply[174] = 0x80;  // one output port,
   reply[190] = 0x03;  // at Port-Address 3
-  asio::error_code ec;
   node.send_to(asio::buffer(reply),
                {asio::ip::make_address_v4("127.0.0.1"), (*listener)->port()}, 0,
                ec);

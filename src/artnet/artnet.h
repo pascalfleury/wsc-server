@@ -4,7 +4,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -53,6 +55,16 @@ struct Poll {
   uint8_t diag_priority = 0;
 };
 
+// One of the up to four ports of a node, with the Port-Address of each
+// direction it has.
+struct NodePort {
+  uint8_t number = 0;                             // 1-4
+  std::optional<uint16_t> output = std::nullopt;  // plays Art-Net on DMX
+  std::optional<uint16_t> input = std::nullopt;   // sends DMX as Art-Net
+
+  friend bool operator==(const NodePort&, const NodePort&) = default;
+};
+
 // What the server reads from an ArtPollReply: a node and the Port-Addresses
 // its ports subscribe to (Art-Net 4 "Unicast Subscription": those of its
 // input and output ports, from SwIn and SwOut).
@@ -62,6 +74,14 @@ struct Node {
   std::vector<uint16_t> port_addresses;
   // Its output ports, when it says that it can do RDM.
   std::vector<uint16_t> rdm_port_addresses = {};
+  std::vector<NodePort> ports = {};
+  std::string short_name = {};  // both as sent, maybe not UTF-8
+  std::string long_name = {};
+  std::array<uint8_t, 6> mac = {};  // all 0: not reported
+  uint16_t firmware = 0;
+  uint16_t oem = 0;   // the product's code from Artistic Licence
+  uint16_t esta = 0;  // the maker's ID from ESTA
+  bool rdm = false;
 };
 
 // What the server reads from an ArtTodData: a part of the table of devices

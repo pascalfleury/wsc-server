@@ -66,18 +66,6 @@ TEST(InfoTest, UsbDmxTableUsesStableNames) {
   EXPECT_EQ(json["warnings"][0]["devices"], Json({"a", "b"}));
 }
 
-TEST(InfoTest, ArtNetListsNodesAndBroadcastAddresses) {
-  EXPECT_EQ(ArtNetJson({{.node = {.ip = {10, 0, 0, 9},
-                                  .bind_index = 1,
-                                  .port_addresses = {0, 17}},
-                         .last_seen = kNoon}},
-                       {{.address = {10, 0, 0, 255}, .port = 6454}}),
-            Json::parse(R"({"devices": [{"ip": "10.0.0.9", "bind_index": 1,
-                                   "port_addresses": [0, 17],
-                                   "last_seen": "2025-12-11T12:00:00+00:00"}],
-                      "broadcast": ["10.0.0.255"]})"));
-}
-
 TEST(InfoTest, RdmListsDevicesByUid) {
   EXPECT_EQ(
       RdmJson(

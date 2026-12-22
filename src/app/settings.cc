@@ -418,7 +418,7 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
     return subtree != nullptr ? *subtree : Json::object();
   };
   const Settings defaults;
-  const std::array<config::ConfigNode, 14> nodes = {{
+  const std::array<config::ConfigNode, 15> nodes = {{
       {.path = "/server",
        .schema = Object(
            {{"name",
@@ -655,6 +655,18 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
        .defaults = {{"port", 0}},
        .check = nullptr,
        .apply = nullptr},
+      {.path = "/discovery",
+       .schema = Object(
+           {{"enabled",
+             Restart({{"type", "boolean"},
+                      {"description",
+                       "Look for the devices behind the server: ask Art-Net "
+                       "nodes all the time and not only while Art-Net is "
+                       "sent. RDM has its own switch, "
+                       "/outputs/rdm/enabled."}})}}),
+       .defaults = {{"enabled", defaults.discovery_enabled}},
+       .check = nullptr,
+       .apply = nullptr},
       {.path = "/limits",
        .schema = Object(
            {{"connections",
@@ -788,6 +800,7 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
       .wsc_peers =
           cfg["outputs"]["wsc"]["peers"].get<std::vector<std::string>>(),
       .wsc_find_peers = cfg["outputs"]["wsc"]["find_peers"].get<bool>(),
+      .discovery_enabled = cfg["discovery"]["enabled"].get<bool>(),
       .limits = {.connections = cfg["limits"]["connections"].get<int>(),
                  .idle_s = cfg["limits"]["idle_s"].get<int>(),
                  .next_hop_silence_s =
