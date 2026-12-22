@@ -358,6 +358,7 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
        }}));
   for (const auto& [path, table] :
        {std::pair{"/dmx512", &sources.dmx512_devices},
+        std::pair{"/osc", &sources.osc_devices},
         std::pair{"/sacn", &sources.sacn_devices}}) {
     RETURN_IF_ERROR(info.Register(
         {.path = path, .schema = Object({{"devices", kArray}}), .get = [table] {

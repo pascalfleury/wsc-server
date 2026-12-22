@@ -36,7 +36,7 @@ struct Limits {
   int rdm_devices = 4096;      // from Art-Net, and from RDMnet
   int stream_counters = 4096;  // streams with counters of their own
   int artnet_nodes = 1024;     // that answer ArtPoll
-  int mdns_services = 64;      // per mDNS search: peers, RDMnet Brokers
+  int mdns_services = 64;      // per mDNS search: peers, RDMnet Brokers, OSC
   int sacn_sources = 16;       // per input universe
   int sacn_discovered = 256;   // sources that announce their universes
   int feedback_events = 1024;  // waiting, per console
@@ -90,8 +90,10 @@ struct Settings {
   std::string wsc_next;  // ws://host:port; empty: no next hop (D-46)
   std::vector<std::string> wsc_peers;  // JSON APIs of peers, host:port
   bool wsc_find_peers = true;          // and those that mDNS announces
-  // Looks for the devices behind the server (F-53).
+  // Looks for the devices behind the server (F-53), and how often it asks an
+  // OSCQuery device again for its methods.
   bool discovery_enabled = true;
+  int osc_refresh_s = 60;
   Limits limits;
 };
 

@@ -35,6 +35,7 @@
 #include "src/core/identity.h"
 #include "src/core/version.h"
 #include "src/discovery/mdns_announcer.h"
+#include "src/discovery/mdns_browser.h"
 #include "src/e131/e131.h"
 #include "src/feedback/feedback.h"
 #include "src/feedback/feedback_router.h"
@@ -52,6 +53,7 @@
 #include "src/outputs/local_networks.h"
 #include "src/outputs/midi/midi_adapter.h"
 #include "src/outputs/osc/osc_adapter.h"
+#include "src/outputs/osc/osc_devices.h"
 #include "src/outputs/rdm/rdm_adapter.h"
 #include "src/outputs/rdm/rdm_port.h"
 #include "src/outputs/rdm/rdm_query.h"
@@ -415,6 +417,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   DeviceTable dmx512_devices("dmx512",
                              {wsc::AddrType::kUsb, wsc::AddrType::kSerial},
                              publishes("dmx512"));
+  DeviceTable osc_devices("osc", {}, publishes("osc"));
   DeviceTable sacn_devices("sacn", {wsc::AddrType::kIpv4}, publishes("sacn"));
 
   const Uuid sacn_cid = SacnCid(server_id_, "default");
@@ -577,10 +580,12 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   Dmx512Adapter dmx512(io.get_executor(), clock, std::move(dmx512_config),
                        usb_dmx, metrics_, {.devices = &dmx512_devices});
   RETURN_IF_ERROR(router.Register(dmx512));
-  OscAdapter osc(io.get_executor(), clock,
-                 {.map = settings_.osc_map,
-                  .max_streams = static_cast<size_t>(settings_.limits.streams)},
-                 **udp, metrics_, {.enabled = true, .networks = networks_seen});
+  OscAdapter osc(
+      io.get_executor(), clock,
+      {.map = settings_.osc_map,
+       .max_streams = static_cast<size_t>(settings_.limits.streams)},
+      **udp, metrics_,
+      {.enabled = true, .networks = networks_seen, .devices = &osc_devices});
   RETURN_IF_ERROR(router.Register(osc));
   MidiPorts midi_ports(
       settings_.midi_ports, settings_.midi_inputs,
@@ -654,6 +659,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   // After the sACN input: where a socket cannot bind to a group, the port's
   // unicast is the input's (SacnDiscovery::Create()).
   std::unique_ptr<SacnDiscovery> sacn_discovery;
+  std::optional<OscDevices> osc_finder;
+  std::optional<MdnsBrowser> osc_browser;
   if (settings_.discovery_enabled) {
     absl::StatusOr<std::unique_ptr<SacnDiscovery>> discovery =
         SacnDiscovery::Create(io.get_executor(), clock,
@@ -667,6 +674,14 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     } else {
       LOG(WARNING) << "sACN sources are not listed: " << discovery.status();
     }
+    osc_finder.emplace(osc_devices, absl::Seconds(settings_.osc_refresh_s));
+    osc_browser.emplace(
+        std::vector<std::string>(OscDevices::kServiceTypes.begin(),
+                                 OscDevices::kServiceTypes.end()),
+        static_cast<size_t>(settings_.limits.mdns_services),
+        [&osc_finder](const std::vector<MdnsService>& services) {
+          osc_finder->OnServices(services);
+        });
   }
 
   asio::steady_timer sweep(io);
@@ -730,6 +745,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                 .rdm = rdm_output,
                 .artnet_devices = artnet_devices,
                 .dmx512_devices = dmx512_devices,
+                .osc_devices = osc_devices,
                 .sacn_devices = sacn_devices,
                 .clock = clock,
                 .artnet_broadcast = artnet_broadcasts,

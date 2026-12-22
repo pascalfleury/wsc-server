@@ -662,9 +662,15 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                       {"description",
                        "Look for the devices behind the server: ask Art-Net "
                        "nodes all the time and not only while Art-Net is "
-                       "sent, listen for sACN sources. RDM has its own switch, "
-                       "/outputs/rdm/enabled."}})}}),
-       .defaults = {{"enabled", defaults.discovery_enabled}},
+                       "sent, listen for sACN sources, browse for OSC "
+                       "devices. RDM has its own switch, "
+                       "/outputs/rdm/enabled."}})},
+            {"osc_refresh_s",
+             Count(5, 86400,
+                   "Seconds after which an OSCQuery device is asked again for "
+                   "its methods.")}}),
+       .defaults = {{"enabled", defaults.discovery_enabled},
+                    {"osc_refresh_s", defaults.osc_refresh_s}},
        .check = nullptr,
        .apply = nullptr},
       {.path = "/limits",
@@ -706,8 +712,9 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags) {
                    "one more is left out until another falls silent.")},
             {"mdns_services",
              Count(1, 4096,
-                   "Services each mDNS search keeps: peers and RDMnet "
-                   "Brokers; one more is left out until another goes.")},
+                   "Services each mDNS search keeps: peers, RDMnet "
+                   "Brokers and OSC devices; one more is left out until "
+                   "another goes.")},
             {"sacn_sources", Count(1, 1024,
                                    "sACN sources of each input universe at "
                                    "once; packets from one more are dropped.")},
@@ -806,6 +813,7 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
           cfg["outputs"]["wsc"]["peers"].get<std::vector<std::string>>(),
       .wsc_find_peers = cfg["outputs"]["wsc"]["find_peers"].get<bool>(),
       .discovery_enabled = cfg["discovery"]["enabled"].get<bool>(),
+      .osc_refresh_s = cfg["discovery"]["osc_refresh_s"].get<int>(),
       .limits = {.connections = cfg["limits"]["connections"].get<int>(),
                  .idle_s = cfg["limits"]["idle_s"].get<int>(),
                  .next_hop_silence_s =

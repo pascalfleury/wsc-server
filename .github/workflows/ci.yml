@@ -156,6 +156,7 @@ jobs:
           session_fuzzer tests/golden
           signalling_fuzzer fuzz/signalling_seeds
           osc_decode_fuzzer fuzz/osc_seeds
+          osc_query_fuzzer fuzz/osc_query_seeds
           midi_decode_fuzzer fuzz/midi_seeds
           rdm_decode_fuzzer fuzz/rdm_seeds
           rdmnet_message_fuzzer fuzz/rdmnet_seeds

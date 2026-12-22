@@ -34,9 +34,13 @@ wsc_output(dmx512 dmx512/dmx512_adapter.h dmx512/dmx512_streams.cc
 wsc_output(midi midi/midi_adapter.h midi/midi_map.cc midi/midi_map.h
   midi/midi_streams.cc midi/midi_streams.h
   LINKS wsc_midi)
-wsc_output(osc osc/osc_adapter.h osc/osc_map.cc osc/osc_map.h
+find_package(httplib CONFIG REQUIRED)
+wsc_output(osc osc/osc_adapter.h osc/osc_devices.cc osc/osc_devices.h
+  osc/osc_map.cc osc/osc_map.h osc/osc_query.cc osc/osc_query.h
   osc/osc_streams.cc osc/osc_streams.h
-  LINKS wsc_osc)
+  LINKS wsc_discovery wsc_osc)
+target_compile_definitions(wsc_output_osc PRIVATE CPPHTTPLIB_NO_EXCEPTIONS)
+target_link_libraries(wsc_output_osc PRIVATE httplib::httplib)
 wsc_output(rdm rdm/rdm_adapter.cc rdm/rdm_adapter.h rdm/rdm_devices.cc
   rdm/rdm_devices.h rdm/rdm_port.h rdm/rdm_query.cc rdm/rdm_query.h
   rdm/rdm_transactions.cc rdm/rdm_transactions.h
@@ -51,7 +55,7 @@ foreach(pair device_table_test:wsc_outputs local_networks_test:wsc_outputs targe
     artnet/artnet_streams_test:wsc_output_artnet
     dmx512/dmx512_adapter_test:wsc_output_dmx512
     midi/midi_map_test:wsc_output_midi midi/midi_streams_test:wsc_output_midi
-    osc/osc_map_test:wsc_output_osc
+    osc/osc_map_test:wsc_output_osc osc/osc_query_test:wsc_output_osc
     osc/osc_streams_test:wsc_output_osc
     rdm/rdm_adapter_test:wsc_output_rdm rdm/rdm_devices_test:wsc_output_rdm
     rdm/rdm_query_test:wsc_output_rdm rdm/rdm_transactions_test:wsc_output_rdm

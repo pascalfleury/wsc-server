@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- =DISCOVER= and =/info/osc/devices= list the OSC devices that announce themselves by mDNS, with their methods where they have OSCQuery.
 - =DISCOVER= and =/info/sacn/devices= list the sACN sources on the network with their universes, at most =/limits/sacn_discovered= of them.
 - =DISCOVER= and =/info/dmx512/devices= list the USB DMX devices.
 - Consoles can list the Art-Net nodes with =DISCOVER= and hear when one comes or goes. =/info/artnet/devices= has the same entries: programs that read it need a change. =/discovery/enabled= turns the search off.
