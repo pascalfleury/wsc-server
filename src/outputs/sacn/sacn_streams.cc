@@ -1,11 +1,14 @@
 #include "src/outputs/sacn/sacn_streams.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/log/log.h"
@@ -100,7 +103,45 @@ absl::Time SacnStreams::Tick(absl::Time now) {
     }
     next = std::min(next, stream.universe.NextDeadline());
   }
-  return next;
+  return std::min(next, Announce(now));
+}
+
+absl::Time SacnStreams::Announce(absl::Time now) {
+  if (streams_.empty()) return announce_at_ = absl::InfiniteFuture();
+  // The first list waits too, so that a console that starts has set them all.
+  if (announce_at_ == absl::InfiniteFuture()) {
+    return announce_at_ = now + kAnnounceInterval;
+  }
+  if (now < announce_at_) return announce_at_;
+  announce_at_ = now + kAnnounceInterval;
+  // As ETC's library does, without the universes sent only by unicast: a
+  // receiver that joins their group hears nothing.
+  std::set<uint16_t> multicast;
+  for (const auto& [key, stream] : streams_) {
+    if (key.destination.address == e131::MulticastAddress(key.universe)) {
+      multicast.insert(key.universe);
+    }
+  }
+  const std::vector<uint16_t> universes(multicast.begin(), multicast.end());
+  const size_t pages = (universes.size() + e131::kMaxUniversesPerPage - 1) /
+                       e131::kMaxUniversesPerPage;
+  for (size_t page = 0; page < pages; ++page) {
+    const std::span<const uint16_t> rest =
+        std::span(universes).subspan(page * e131::kMaxUniversesPerPage);
+    const std::span<const uint16_t> part =
+        rest.first(std::min(rest.size(), e131::kMaxUniversesPerPage));
+    SendDatagram(
+        {.address = e131::MulticastAddress(e131::kDiscoveryUniverse),
+         .port = e131::kPort},
+        e131::kDiscoveryUniverse,
+        e131::EncodeDiscovery({.cid = config_.cid,
+                               .source_name = config_.source_name,
+                               .page = static_cast<uint8_t>(page),
+                               .last_page = static_cast<uint8_t>(pages - 1),
+                               .universes = {part.begin(), part.end()}},
+                              packet_));
+  }
+  return announce_at_;
 }
 
 void SacnStreams::Send(const Key& key, Stream& stream,
@@ -115,14 +156,19 @@ void SacnStreams::Send(const Key& key, Stream& stream,
                     .universe = key.universe,
                     .slots = frame.channels()},
                    packet_);
+  SendDatagram(key.destination, key.universe, size);
+}
+
+void SacnStreams::SendDatagram(const Ipv4Endpoint& to, uint16_t universe,
+                               const absl::StatusOr<size_t>& size) {
   absl::Status status = size.status();
   if (size.ok()) {
-    status = sender_.Send(key.destination, std::span(packet_).first(*size));
+    status = sender_.Send(to, std::span(packet_).first(*size));
   }
   if (!status.ok()) {
     send_errors_.Add();
     LOG_EVERY_N_SEC(WARNING, 5)
-        << "sACN universe " << key.universe << ": " << status;
+        << "sACN universe " << universe << ": " << status;
   }
 }
 

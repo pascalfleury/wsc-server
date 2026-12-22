@@ -40,6 +40,8 @@ class InputTranslator {          // foreign protocol -> WSC frames
 | MIDI    | event         | libremidi (D-43)                        | n/a / bandwidth-limited       | notes, CC, MSC, MTC; target mapping                                                      |
 | RDM     | transactional | Art-Net ArtRdm, USB DMX, RDMnet (E1.33) | request-driven                | self-contained module, see below                                                         |
 | RAW     | event         | per TD iface                            | n/a / configurable            | =TUNNEL_RAW= passthrough                                                                 |
+sACN (=src/outputs/sacn/=, codec =src/e131/=):
+- Every 10 s the output announces the universes that it sends by multicast, sorted, in universe discovery packets of up to 512 (E1.31 section 4.3), so that sACN viewers and other servers list it; the first time 10 s after its first stream. Universes sent only by unicast are left out, and an empty list is not sent, as in ETC's library.
 Art-Net (=src/outputs/artnet/=, codec =src/artnet/=):
 - ArtDmx per (destination, Port-Address), with the same merge, rates and loss action as sACN (flags =--artnet_merge=, =--artnet_loss_action=). A TD IPv4 address sends unicast; port 0 means 6454. =MC= sends to the directed broadcast address of each interface that can broadcast (=ListBroadcastInterfaces=, =src/platform/=), listed once at startup; Art-Net must not use 255.255.255.255. With =--artnet_strict= (D-38), =MC= instead sends by unicast to each node whose last ArtPollReply subscribes to the universe, and sends nothing when no node does. Art-Net only asks for a repeat every ~4 s; 1 s matches sACN receivers.
 - Odd lengths (=partial_dmx=) are padded to even with one zero slot; the sequence runs 1-255.
@@ -183,11 +185,10 @@ Each adapter that can find devices keeps its own device table, refreshed in the 
 - =/discovery/enabled= (default true) turns the search on; DMX512 lists its devices always, and RDM has its own switch. What it sends: an ArtPoll every 2.5 s while Art-Net is on; one Identity Request to each MIDI device when it is plugged in; mDNS queries; and two HTTP requests to each OSCQuery device when it appears and every =/discovery/osc_refresh_s= (60 s). For sACN it only listens.
 - Art-Net: a node is listed until it is silent for 5.5 s; =id= is its IP address and bind index (=10.0.0.9/1=).
 - DMX512: the USB DMX devices, plugged in or configured. =port_index= in the address lists the numbers that a SERIAL address uses for its outputs.
-- sACN (=SacnDiscovery=, =SacnSources=): sources send the list of their universes every 10 s; one is listed once all pages of its list came, and until it is silent for 25 s. =id= is the CID. The first 2048 universes are listed, then =more_universes= is true. The socket binds to the multicast group, so that it takes no unicast sACN from other receivers on the computer.
+- sACN (=SacnDiscovery=, =SacnSources=): sources send the list of their universes every 10 s; one is listed once all pages of its list came, and until it is silent for 25 s. =id= is the CID. The first 2048 universes are listed, then =more_universes= is true. The socket binds to the multicast group, so that it takes no unicast sACN from other receivers on the computer. The server's own output is not listed.
 - OSC (=OscDevices=): each DNS-SD service is an entry, so a device with OSCQuery usually has two. =id= is =<name>.<type>=. =methods= in the details has the address, type, access, range and description of each method, up to 32 KiB; =methods_left_out= counts the rest. Values are not kept. A device that does not answer keeps the methods it told before.
 - MIDI: one entry per device, with both its directions: =port_index= and =input_index= are the numbers that the cfg gives it. Only a device that is configured as an output and as an input is asked who it is, since the server opens no other port. =manufacturer= is the MIDI ID in hex.
 - JSON entries share a common envelope: ={"protocol": "artnet", "id": "<stable key>", "name": "...", "address": {...}, "details": {...}}=; =id= is what later changes refer to. =name= and =details= are missing where nothing is known, as for RDM.
-- Not done: the server does not announce its own sACN universes (E1.31 section 4.3 asks it of sources), so sACN viewers see its data but not its list.
 - Not included: KiNET, AES70/OCA, NDI, Dante discovery (later, with their adapters).
 
 * Open points
@@ -198,6 +199,5 @@ Each adapter that can find devices keeps its own device table, refreshed in the 
 - [ ] Some nodes may accept ArtDmx only from source port 6454: check with real nodes; if so, send ArtDmx through the listener's socket.
 - [ ] Embed an RDMnet Broker for networks that have none? (The library has one, without LLRP target / RDM responder.)
 - [ ] Use OSCQuery =LISTEN= for OSC feedback where a device supports it, instead of manual mapping.
-- [ ] Announce the universes that the sACN output sends, every 10 s (E1.31 section 4.3).
-- [ ] Verify against the E1.31 text: the 10 s interval of universe discovery. (The packet layout agrees with ETC's sACN library.)
+- [ ] Verify universe discovery against the E1.31 text. (Packet layout, the 10 s interval and which universes are listed agree with ETC's sACN library.)
 - [ ] Get an ESTA manufacturer ID for the server's RDM UID (F-46).

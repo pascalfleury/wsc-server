@@ -1,6 +1,7 @@
 #ifndef WSC_SERVER_SRC_OUTPUTS_SACN_SACN_STREAMS_H_
 #define WSC_SERVER_SRC_OUTPUTS_SACN_SACN_STREAMS_H_
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -8,6 +9,7 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
@@ -53,6 +55,8 @@ class SacnStreams {
   static constexpr std::array kProtocols = {wsc::Protocol::kSacn};
   static constexpr std::array kIfaces = {wsc::Iface::kUdp};
 
+  static constexpr absl::Duration kAnnounceInterval = absl::Seconds(10);
+
   // Counts into `metrics` under /outputs/sacn (CONFIG.org, "Metrics").
   SacnStreams(SacnConfig config, DatagramSender& sender, Metrics& metrics)
       : config_(std::move(config)),
@@ -72,7 +76,8 @@ class SacnStreams {
   // Each stream, for its locked ranges (D-23).
   std::vector<NamedStream> Named();
 
-  // Sends every stream that is due; returns the next deadline
+  // Sends every stream that is due, and every kAnnounceInterval the list of the
+  // universes sent by multicast (E1.31 section 4.3); returns the next deadline
   // (InfiniteFuture when no stream will be due).
   absl::Time Tick(absl::Time now);
 
@@ -101,6 +106,10 @@ class SacnStreams {
 
   void Send(const Key& key, Stream& stream, const UniverseFrame& frame,
             uint8_t options);
+  // Announces the universes when that is due; returns the next deadline.
+  absl::Time Announce(absl::Time now);
+  void SendDatagram(const Ipv4Endpoint& to, uint16_t universe,
+                    const absl::StatusOr<size_t>& size);
 
   SacnConfig config_;
   // The counters of a new stream.
@@ -110,7 +119,11 @@ class SacnStreams {
   Metrics& metrics_;
   Counter& send_errors_;
   absl::flat_hash_map<Key, Stream> streams_;
-  std::array<uint8_t, e131::kMaxPacketSize> packet_{};  // encode scratch
+  absl::Time announce_at_ = absl::InfiniteFuture();  // while there are streams
+  // Encode scratch.
+  std::array<uint8_t,
+             std::max(e131::kMaxPacketSize, e131::kMaxDiscoveryPacketSize)>
+      packet_{};
 };
 
 }  // namespace wsc_server

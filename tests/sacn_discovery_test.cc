@@ -23,28 +23,34 @@ namespace {
 TEST(SacnDiscoveryTest, ListsASourceThatAnnouncesItsUniverses) {
   asio::io_context io;
   const SystemClock clock;
+  const Uuid own = Uuid::FromBytes({1});
   DeviceTable table("sacn", {}, nullptr);
   constexpr std::array<std::array<uint8_t, 4>, 1> kLoopback = {
       {{127, 0, 0, 1}}};
   auto discovery = SacnDiscovery::Create(
-      io.get_executor(), clock, {.interfaces = kLoopback, .port = 0}, table);
+      io.get_executor(), clock,
+      {.interfaces = kLoopback, .port = 0, .own_cid = own}, table);
   ASSERT_TRUE(discovery.ok()) << discovery.status();
   (*discovery)->Start();
 
   auto sender = UdpSender::Create(io, kLoopback);
   ASSERT_TRUE(sender.ok()) << sender.status();
-  std::array<uint8_t, e131::kMaxDiscoveryPacketSize> packet{};
-  const size_t size =
-      e131::EncodeDiscovery(
-          {.cid = Uuid::FromBytes({}), .source_name = "Desk", .universes = {3}},
-          packet)
-          .value();
-  ASSERT_TRUE(
-      (*sender)
-          ->Send({.address = e131::MulticastAddress(e131::kDiscoveryUniverse),
-                  .port = (*discovery)->port()},
-                 std::span(packet).first(size))
-          .ok());
+  // The server's own announcement first: it is left out.
+  for (const Uuid& cid : {own, Uuid::FromBytes({})}) {
+    std::array<uint8_t, e131::kMaxDiscoveryPacketSize> packet{};
+    const size_t size =
+        e131::EncodeDiscovery({.cid = cid,
+                               .source_name = cid == own ? "own" : "Desk",
+                               .universes = {3}},
+                              packet)
+            .value();
+    ASSERT_TRUE(
+        (*sender)
+            ->Send({.address = e131::MulticastAddress(e131::kDiscoveryUniverse),
+                    .port = (*discovery)->port()},
+                   std::span(packet).first(size))
+            .ok());
+  }
   const auto give_up =
       std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (table.Entries().empty() &&

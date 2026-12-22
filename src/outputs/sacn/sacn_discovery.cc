@@ -58,20 +58,21 @@ absl::StatusOr<std::unique_ptr<SacnDiscovery>> SacnDiscovery::Create(
     return absl::UnavailableError(absl::StrCat(
         "cannot join the group ", group.to_string(), ": ", ec.message()));
   }
-  return std::unique_ptr<SacnDiscovery>(
-      new SacnDiscovery(std::move(strand), std::move(socket), clock,
-                        options.max_sources, devices));
+  return std::unique_ptr<SacnDiscovery>(new SacnDiscovery(
+      std::move(strand), std::move(socket), clock, options, devices));
 }
 
 SacnDiscovery::SacnDiscovery(asio::strand<asio::any_io_executor> strand,
                              asio::ip::udp::socket socket, const Clock& clock,
-                             size_t max_sources, DeviceTable& devices)
+                             const SacnDiscoveryOptions& options,
+                             DeviceTable& devices)
     : strand_(std::move(strand)),
       socket_(std::move(socket)),
       timer_(strand_, [this] { Tick(clock_.Now()); }),
       clock_(clock),
       port_(socket_.local_endpoint().port()),
-      sources_(max_sources, devices) {}
+      own_cid_(options.own_cid),
+      sources_(options.max_sources, devices) {}
 
 void SacnDiscovery::Start() {
   asio::post(strand_, [this] { Receive(); });
@@ -96,7 +97,8 @@ void SacnDiscovery::OnDatagram(std::span<const uint8_t> datagram,
   const absl::StatusOr<e131::Received> packet = e131::Decode(datagram);
   if (!packet.ok()) return;
   // Bound to any address, it also gets the levels that the host receives.
-  if (const auto* page = std::get_if<e131::DiscoveryPacket>(&*packet)) {
+  if (const auto* page = std::get_if<e131::DiscoveryPacket>(&*packet);
+      page != nullptr && page->cid != own_cid_) {
     sources_.OnPacket(*page, from_.address().to_v4().to_bytes(), now);
   }
 }

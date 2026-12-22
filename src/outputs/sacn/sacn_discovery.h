@@ -5,11 +5,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 
 #include "absl/status/statusor.h"
 #include "libwsc_server/asio.h"
 #include "libwsc_server/clock.h"
+#include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/outputs/device_table.h"
 #include "src/outputs/sacn/sacn_sources.h"
@@ -22,6 +24,9 @@ struct SacnDiscoveryOptions {
   std::span<const std::array<uint8_t, 4>> interfaces;
   uint16_t port = e131::kPort;  // 0: any free port (tests)
   size_t max_sources = 256;
+  // The server's own sACN output, which is not listed: its announcements come
+  // back to this computer.
+  std::optional<Uuid> own_cid = std::nullopt;
 };
 
 // Listens for the universe discovery packets of sACN sources and lists the
@@ -40,7 +45,7 @@ class SacnDiscovery final {
  private:
   SacnDiscovery(asio::strand<asio::any_io_executor> strand,
                 asio::ip::udp::socket socket, const Clock& clock,
-                size_t max_sources, DeviceTable& devices);
+                const SacnDiscoveryOptions& options, DeviceTable& devices);
 
   void Receive();
   void OnDatagram(std::span<const uint8_t> datagram, absl::Time now);
@@ -51,6 +56,7 @@ class SacnDiscovery final {
   DeadlineTimer timer_;
   const Clock& clock_;
   uint16_t port_;
+  const std::optional<Uuid> own_cid_;
   SacnSources sources_;
   std::array<uint8_t, 1500> buffer_{};  // one Ethernet MTU
   asio::ip::udp::endpoint from_;

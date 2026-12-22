@@ -671,7 +671,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
         SacnDiscovery::Create(io.get_executor(), clock,
                               {.interfaces = multicast_interfaces,
                                .max_sources = static_cast<size_t>(
-                                   settings_.limits.sacn_discovered)},
+                                   settings_.limits.sacn_discovered),
+                               .own_cid = sacn_cid},
                               sacn_devices);
     if (discovery.ok()) {
       sacn_discovery = *std::move(discovery);

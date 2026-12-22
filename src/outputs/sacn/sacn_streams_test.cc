@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -15,6 +16,7 @@
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "src/core/uuid.h"
+#include "src/e131/e131.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
 #include "testing/fake_datagram_sender.h"
@@ -228,6 +230,67 @@ TEST_F(SacnStreamsTest, ReleasedStreamSendsThreeTerminationPackets) {
     EXPECT_EQ(View(sender_.sent[i]).sequence(), i);
   }
   EXPECT_EQ(releasing.Tick(kStart + absl::Seconds(5)), absl::InfiniteFuture());
+}
+
+// The universe discovery packets among those sent, decoded.
+std::vector<e131::DiscoveryPacket> Announced(const FakeDatagramSender& sender) {
+  std::vector<e131::DiscoveryPacket> pages;
+  for (const auto& datagram : sender.sent) {
+    const auto packet = e131::Decode(datagram.bytes);
+    if (!packet.ok()) continue;
+    if (const auto* page = std::get_if<e131::DiscoveryPacket>(&*packet)) {
+      EXPECT_EQ(datagram.to, (Ipv4Endpoint{{239, 255, 250, 214}, 5568}));
+      pages.push_back(*page);
+    }
+  }
+  return pages;
+}
+
+TEST_F(SacnStreamsTest, AnnouncesItsMulticastUniversesEvery10Seconds) {
+  EXPECT_EQ(streams_.Tick(kStart), absl::InfiniteFuture());
+  const std::vector<uint8_t> values = {1};
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(7, 1, values, true)).ok());
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(3, 1, values, true)).ok());
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(5, 1, values)).ok());  // unicast
+  streams_.Tick(kStart);
+  streams_.Tick(kStart + absl::Seconds(9));
+  EXPECT_TRUE(Announced(sender_).empty());
+
+  streams_.Tick(kStart + absl::Seconds(10));
+  streams_.Tick(kStart + absl::Seconds(19));
+  const std::vector<e131::DiscoveryPacket> pages = Announced(sender_);
+  ASSERT_EQ(pages.size(), 1u);
+  EXPECT_EQ(pages[0].cid, SacnCid(kServerId, "main"));
+  EXPECT_EQ(pages[0].source_name, "wsc-server");
+  EXPECT_EQ(pages[0].page, 0);
+  EXPECT_EQ(pages[0].last_page, 0);
+  EXPECT_THAT(pages[0].universes, ElementsAre(3, 7));
+  streams_.Tick(kStart + absl::Seconds(20));
+  EXPECT_EQ(Announced(sender_).size(), 2u);
+}
+
+TEST_F(SacnStreamsTest, AnnouncesNothingForUnicastOnly) {
+  const std::vector<uint8_t> values = {1};
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(5, 1, values)).ok());
+  streams_.Tick(kStart);
+  streams_.Tick(kStart + absl::Seconds(10));
+  EXPECT_TRUE(Announced(sender_).empty());
+}
+
+TEST_F(SacnStreamsTest, AnnouncesManyUniversesInPages) {
+  const std::vector<uint8_t> values = {1};
+  for (uint16_t universe = 1; universe <= 513; ++universe) {
+    ASSERT_TRUE(
+        streams_.Apply(kSource, Channels(universe, 1, values, true)).ok());
+  }
+  streams_.Tick(kStart);
+  streams_.Tick(kStart + absl::Seconds(10));
+  const std::vector<e131::DiscoveryPacket> pages = Announced(sender_);
+  ASSERT_EQ(pages.size(), 2u);
+  EXPECT_EQ(pages[0].universes.size(), 512u);
+  EXPECT_EQ(pages[0].last_page, 1);
+  EXPECT_EQ(pages[1].page, 1);
+  EXPECT_THAT(pages[1].universes, ElementsAre(513));
 }
 
 TEST(SacnCidTest, IsStablePerServerAndOutput) {
