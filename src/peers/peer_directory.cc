@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -21,8 +22,9 @@
 #include "httplib.h"
 #include "libwsc/packet.h"
 #include "libwsc_server/asio.h"
-#include "nlohmann/json.hpp"
+#include "src/common/config_error.h"
 #include "src/common/host_port.h"
+#include "src/common/json_text.h"
 #include "src/discovery/mdns_announcer.h"
 #include "src/discovery/mdns_browser.h"
 #include "src/outputs/wsc/wsc_link.h"
@@ -33,6 +35,8 @@ namespace wsc_server {
 namespace {
 
 constexpr std::string_view kPlacementPath = "/api/v1/info/placement";
+// Far more than any server reaches.
+constexpr size_t kMaxAnswerBytes = size_t{1024} * 1024;
 
 // What the server whose JSON API is at `api` reaches; nullopt when it does
 // not answer with one.
@@ -40,17 +44,20 @@ std::optional<Reach> Fetch(const HostPort& api) {
   httplib::Client client(api.host, api.port);
   client.set_connection_timeout(std::chrono::milliseconds(500));
   client.set_read_timeout(std::chrono::seconds(1));
+  // For the whole answer: the read timeout starts again at each byte.
+  client.set_max_timeout(std::chrono::seconds(2));
+  client.set_payload_max_length(kMaxAnswerBytes);
   const httplib::Result result = client.Get(std::string(kPlacementPath));
   if (!result || result->status != 200) return std::nullopt;
-  const nlohmann::json json =
-      nlohmann::json::parse(result->body, nullptr, false);
-  absl::StatusOr<Reach> reach = ReachFromJson(json);
+  const absl::StatusOr<config::Json> json = config::ParseJson(result->body);
+  const absl::StatusOr<Reach> reach =
+      json.ok() ? ReachFromJson(*json) : json.status();
   if (!reach.ok()) {
     LOG_EVERY_N_SEC(WARNING, 10) << "peer " << UrlHost(api.host) << ":"
                                  << api.port << ": " << reach.status();
     return std::nullopt;
   }
-  return *std::move(reach);
+  return *reach;
 }
 
 }  // namespace
@@ -100,6 +107,11 @@ std::vector<std::string> PeerDirectory::Addresses() const {
 }
 
 WscLink* PeerDirectory::LinkTo(const std::string& url) {
+  if (!links_.contains(url) && links_.size() >= options_.max_links) {
+    LOG_EVERY_N_SEC(WARNING, 10) << "peer " << url << " ignored: already "
+                                 << options_.max_links << " links";
+    return nullptr;
+  }
   std::unique_ptr<WscLink>& link = links_[url];
   if (link == nullptr) {
     link =
@@ -146,7 +158,9 @@ void PeerDirectory::Poll(const std::stop_token& stop) {
     {
       const absl::MutexLock lock(mutex_);
       for (auto& [reach, url] : found) {
-        table->links.push_back(LinkTo(url));
+        WscLink* const link = LinkTo(url);
+        if (link == nullptr) continue;
+        table->links.push_back(link);
         table->reaches.push_back(std::move(reach));
       }
       for (const Reach& reach : table->reaches) {

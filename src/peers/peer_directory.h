@@ -38,6 +38,7 @@ class PeerDirectory final : public Peers {
     std::vector<std::string> listed;  // the JSON APIs of peers, "host:port"
     bool find = true;                 // also those that mDNS announces
     size_t max_found = 64;            // of those (MdnsServiceTable)
+    size_t max_links = 1024;          // to addresses ever seen
     absl::Duration silence = absl::Seconds(5);  // WscLink::Options
   };
 
@@ -66,6 +67,7 @@ class PeerDirectory final : public Peers {
   void Poll(const std::stop_token& stop);
   // The JSON APIs to poll: those listed, then those found.
   std::vector<std::string> Addresses() const ABSL_LOCKS_EXCLUDED(mutex_);
+  // Null when there are max_links to other addresses.
   WscLink* LinkTo(const std::string& url) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
 
   const asio::any_io_executor executor_;
@@ -77,7 +79,8 @@ class PeerDirectory final : public Peers {
   std::shared_ptr<const Table> known_ ABSL_GUARDED_BY(mutex_) =
       std::make_shared<const Table>();
   // By URL; kept until the end, since a link must outlive the io_context's
-  // run.
+  // run. shortcut: max_links addresses per generation, when peers move more
+  // than that between restarts, delete a link once its strand is idle.
   absl::flat_hash_map<std::string, std::unique_ptr<WscLink>> links_
       ABSL_GUARDED_BY(mutex_);
   // The last members: their threads use the rest.

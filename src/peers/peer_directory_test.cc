@@ -1,5 +1,7 @@
 #include "src/peers/peer_directory.h"
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -227,6 +229,60 @@ TEST_F(PeerDirectoryTest, ASilentPeerDoesNotDelayTheOthers) {
   Start(std::move(listed));
   ASSERT_TRUE(WaitKnown(1));
   EXPECT_LT(absl::Now() - start, absl::Seconds(2));
+}
+
+TEST_F(PeerDirectoryTest, SurvivesADeeplyNestedAnswer) {
+  constexpr size_t kDepth = 200000;
+  PlacementServer hostile(R"({"id": "c", "port": 8080, "outputs": )" +
+                          std::string(kDepth, '[') + std::string(kDepth, ']') +
+                          "}");
+  PlacementServer peer(R"({"id": "b", "port": 8080, "outputs": ["artnet"]})");
+  Start({hostile.address(), peer.address()});
+  ASSERT_TRUE(WaitKnown(1));
+  EXPECT_THAT(directory_->Known(), ElementsAre(Field(&Reach::id, "b")));
+}
+
+TEST_F(PeerDirectoryTest, APeerThatDripsItsAnswerDoesNotHoldUpTheStop) {
+  httplib::Server slow;
+  std::atomic<bool> asked = false;
+  slow.Get("/api/v1/info/placement", [&asked](const httplib::Request&,
+                                              httplib::Response& response) {
+    asked = true;
+    response.set_content_provider(1000, "application/json",
+                                  [](size_t, size_t, httplib::DataSink& sink) {
+                                    absl::SleepFor(absl::Milliseconds(200));
+                                    return sink.write(" ", 1);
+                                  });
+  });
+  const int port = slow.bind_to_any_port("127.0.0.1");
+  ASSERT_GT(port, 0);
+  std::thread serving([&slow] { slow.listen_after_bind(); });
+  slow.wait_until_ready();
+  Start({"127.0.0.1:" + std::to_string(port)});
+  while (!asked) absl::SleepFor(absl::Milliseconds(5));
+  const absl::Time stop = absl::Now();
+  directory_.reset();
+  EXPECT_LT(absl::Now() - stop, absl::Seconds(5));
+  slow.stop();
+  serving.join();
+}
+
+// A device could announce ever new addresses, and a link lives on until the
+// io_context has stopped.
+TEST_F(PeerDirectoryTest, KeepsNoMoreLinksThanItsLimit) {
+  PlacementServer b(R"({"id": "b", "port": 8080, "outputs": ["artnet"]})");
+  PlacementServer c(R"({"id": "c", "port": 8081, "outputs": ["artnet"]})");
+  directory_ = std::make_unique<PeerDirectory>(
+      io_.get_executor(), clock_,
+      PeerDirectory::Options{.self = "a",
+                             .listed = {b.address(), c.address()},
+                             .find = false,
+                             .max_links = 1},
+      metrics_);
+  directory_->Start();
+  ASSERT_TRUE(WaitKnown(1));
+  EXPECT_FALSE(WaitKnown(2, 2 * PeerDirectory::kPoll));
+  EXPECT_THAT(directory_->Known(), ElementsAre(Field(&Reach::id, "b")));
 }
 
 TEST_F(PeerDirectoryTest, SearchesAgainWhenDnsSdWasNotReadyAtTheStart) {
