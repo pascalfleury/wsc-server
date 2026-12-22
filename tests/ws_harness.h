@@ -64,6 +64,7 @@ class Harness {
   Harness(const Harness&) = delete;
   Harness& operator=(const Harness&) = delete;
 
+  [[nodiscard]] uint16_t port() const { return server_->port(); }
   [[nodiscard]] std::string Url(std::string_view path = "/ws") const {
     return absl::StrCat("ws://127.0.0.1:", server_->port(), path);
   }

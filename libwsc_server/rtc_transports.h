@@ -15,6 +15,10 @@
 // SessionTransports over libdatachannel objects (C API ids).
 namespace wsc_server {
 
+// Spec 06 send path: above this many queued bytes a packet is dropped rather
+// than queued, so latency cannot build up behind a slow peer.
+inline constexpr int kMaxBufferedBytes = 64 * 1024;
+
 // Data channels carrying WSC: labels starting with "WSC!DC" (spec 06 uses
 // "WSC!DC!<timestamp>", the reference client "WSC!DC:<TYPE>").
 bool IsWscChannelLabel(std::string_view label);

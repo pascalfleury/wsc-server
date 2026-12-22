@@ -10,6 +10,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "libwsc_server/rtc_transports.h"
 #include "rtc/rtc.h"
 
 namespace wsc_server {
@@ -48,6 +49,10 @@ void WsClient::Send(std::span<const uint8_t> bytes) {
   if (!rtcIsOpen(ws_)) return;
   rtcSendMessage(ws_, reinterpret_cast<const char*>(bytes.data()),
                  static_cast<int>(bytes.size()));
+}
+
+bool WsClient::Ready() const {
+  return rtcGetBufferedAmount(ws_) <= kMaxBufferedBytes;
 }
 
 }  // namespace wsc_server

@@ -37,6 +37,9 @@ class WsClient {
 
   // Sends one binary message; dropped unless the socket is open.
   void Send(std::span<const uint8_t> bytes);
+  // Whether the server keeps up: false while more than kMaxBufferedBytes
+  // (rtc_transports.h) wait to be sent.
+  [[nodiscard]] bool Ready() const;
 
  private:
   WsClient(int ws, Callbacks callbacks)

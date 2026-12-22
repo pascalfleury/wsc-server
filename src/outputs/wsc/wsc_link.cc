@@ -87,6 +87,11 @@ void WscLink::Send(const Message& message) {
     Report(message, NoRoute("nothing to pass on"));
     return;
   }
+  if (session.open && !session.socket->Ready()) {
+    dropped_.Add();
+    GiveUp(pending, absl::StrCat(what_, " too slow"));
+    return;
+  }
   std::vector<uint8_t> bytes(message.frame->bytes().size());
   wsc::Packet copy = packet;
   copy.header.id = NextId(session.last_id);

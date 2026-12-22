@@ -19,9 +19,6 @@ namespace wsc_server {
 namespace {
 
 constexpr std::string_view kLabelPrefix = "WSC!DC";
-// Spec 06 send path: above this many queued bytes a packet is dropped rather
-// than queued, so latency cannot build up behind a slow peer.
-constexpr int kMaxBufferedBytes = 64 * 1024;
 // From here on feedback waits instead, so that it is never dropped.
 constexpr int kReadyBufferedBytes = 16 * 1024;
 

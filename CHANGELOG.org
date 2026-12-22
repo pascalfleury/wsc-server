@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Next hop and peers: when the other server reads too slowly, packets are dropped and counted (=NO_ROUTE= to a client that asked for an ACK) instead of piling up in memory.
 - Peers: another device on the network can no longer crash the server or hold up its stop with a broken or very slow answer.
 - API: a =PATCH= with a path that is not valid text, or with a very long text value, gets an error answer; it could stop the server.
 - Windows: an incomplete IPv4 address such as =10.0.0= or one with a port too many such as =10.0.0.5:80:80= is refused in the settings, as on Linux and macOS.

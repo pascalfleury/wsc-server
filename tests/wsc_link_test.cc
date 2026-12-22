@@ -329,6 +329,84 @@ TEST(WscLinkSilenceTest, GivesUpWhatWaitsWhenTheNextHopCloses) {
   runner.join();
 }
 
+// Passes the WebSocket handshake between a link and the server at `port`,
+// then reads nothing more, like a next hop behind a bad Wi-Fi.
+class StalledRelay {
+ public:
+  explicit StalledRelay(uint16_t port)
+      : acceptor_(io_, {asio::ip::make_address_v4("127.0.0.1"), 0}) {
+    acceptor_.set_option(asio::socket_base::receive_buffer_size(4096));
+    thread_ = std::thread([this, port] {
+      std::string head;
+      acceptor_.accept(link_);
+      next_.connect({asio::ip::make_address_v4("127.0.0.1"), port});
+      asio::read_until(link_, asio::dynamic_buffer(head), "\r\n\r\n");
+      asio::write(next_, asio::buffer(head));
+      head.clear();
+      asio::read_until(next_, asio::dynamic_buffer(head), "\r\n\r\n");
+      asio::write(link_, asio::buffer(head));
+    });
+  }
+  ~StalledRelay() { thread_.join(); }
+  StalledRelay(const StalledRelay&) = delete;
+  StalledRelay& operator=(const StalledRelay&) = delete;
+
+  [[nodiscard]] std::string Url() const {
+    return absl::StrCat("ws://127.0.0.1:", acceptor_.local_endpoint().port());
+  }
+
+ private:
+  asio::io_context io_;
+  asio::ip::tcp::acceptor acceptor_;
+  asio::ip::tcp::socket link_{io_};
+  asio::ip::tcp::socket next_{io_};
+  std::thread thread_;
+};
+
+TEST(WscLinkSilenceTest, DropsWhatASlowNextHopDoesNotTake) {
+  Harness next;
+  StalledRelay relay(next.port());
+  SystemClock clock;
+  Metrics metrics;
+  asio::io_context io;
+  auto work = asio::make_work_guard(io);
+  WscLink link(io.get_executor(), clock,
+               {.url = relay.Url(), .self = "B", .silence = absl::Minutes(1)},
+               metrics);
+  std::thread runner([&io] { io.run(); });
+  const auto sink = std::make_shared<WaitingSink>();
+  const std::vector<uint8_t> levels(512, 9);
+  const std::vector<uint8_t> packet = EncodeOrDie(
+      {.header = {.flags = wsc::flags::kTransport | wsc::flags::kGateway |
+                           wsc::flags::kAck,
+                  .id = 8},
+       .transport = wsc::TransportDescriptor{.protocol = wsc::Protocol::kSacn,
+                                             .iface = wsc::Iface::kUdp,
+                                             .addr_type = wsc::AddrType::kNone,
+                                             .addr_data = {},
+                                             .params = {}},
+       .body = wsc::StreamChannels{
+           .universe = 1, .start_channel = 1, .values = levels}});
+  // More than the kernel buffers, spread out so that the link opens first.
+  Counter& sent = metrics.At({"outputs", "wsc", "sent"});
+  link.Submit(Routed(packet, SourceId{1}, {}, sink));
+  for (absl::Time end = absl::Now() + kWait;
+       sent.value() == 0 && absl::Now() < end;) {
+    absl::SleepFor(absl::Milliseconds(5));
+  }
+  for (int i = 0; i < 20000; ++i) {
+    link.Submit(Routed(packet, SourceId{1}, {}, sink));
+  }
+  const WaitingSink::Result result = sink->WaitResult();
+  EXPECT_EQ(result.id, 8u);
+  EXPECT_EQ(wsc::GetErrorCode(result.status), wsc::ErrorCode::kNoRoute);
+  EXPECT_EQ(result.status.message(), "next hop too slow");
+  EXPECT_GT(metrics.At({"outputs", "wsc", "dropped"}).value(), 0u);
+  work.reset();
+  io.stop();
+  runner.join();
+}
+
 class WscLinkWithoutNextHopTest : public WscLinkTest {
  protected:
   WscLinkWithoutNextHopTest() : WscLinkTest("ws://127.0.0.1:1") {}
