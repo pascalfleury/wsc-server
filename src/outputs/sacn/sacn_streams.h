@@ -48,6 +48,7 @@ class SacnStreams {
  public:
   using Config = SacnConfig;
   static constexpr std::string_view kName = "sacn";  // in metric paths
+  static constexpr bool kSendsEvents = false;
   using Sender = DatagramSender;
   static constexpr std::array kProtocols = {wsc::Protocol::kSacn};
   static constexpr std::array kIfaces = {wsc::Iface::kUdp};

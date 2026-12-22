@@ -35,6 +35,7 @@ class Dmx512Streams {
   using Config = UniverseStreamConfig;
   using Sender = usb_dmx::DmxPortDirectory;
   static constexpr std::string_view kName = "dmx512";  // in metric paths
+  static constexpr bool kSendsEvents = false;
   static constexpr std::array kProtocols = {wsc::Protocol::kDmx512};
   static constexpr std::array<wsc::Iface, 2> kIfaces = {wsc::Iface::kUsb,
                                                         wsc::Iface::kSerial};

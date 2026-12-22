@@ -44,6 +44,7 @@ wsc_output(wsc wsc/wsc_link.cc wsc/wsc_link.h LINKS wsc_sessions)
 
 # <test> <library>: each test of a package, next to its code.
 foreach(pair local_networks_test:wsc_outputs target_map_test:wsc_outputs
+    streams_adapter_test:wsc_outputs
     artnet/artnet_streams_test:wsc_output_artnet
     dmx512/dmx512_adapter_test:wsc_output_dmx512
     midi/midi_map_test:wsc_output_midi midi/midi_streams_test:wsc_output_midi

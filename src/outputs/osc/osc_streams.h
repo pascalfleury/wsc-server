@@ -41,6 +41,7 @@ class OscStreams {
   static constexpr std::array kProtocols = {wsc::Protocol::kOsc};
   static constexpr std::array kIfaces = {wsc::Iface::kUdp};
   static constexpr std::string_view kName = "osc";
+  static constexpr bool kSendsEvents = true;
 
   // Counts into `metrics` under /outputs/osc.
   OscStreams(Config config, DatagramSender& sender, Metrics& metrics);

@@ -26,9 +26,10 @@ namespace wsc_server {
 // `Streams` is the protocol's pure logic: built from a `Streams::Config` and
 // a `Streams::Sender`, with Apply(SourceId, const wsc::Packet&) ->
 // absl::Status, Remove(SourceId) and Tick(absl::Time) -> the next deadline;
-// `kProtocols` are its TD protocols and `kIfaces` their interfaces. Must
-// outlive the io_context's run; destroy it only after
-// the io_context has stopped.
+// `kProtocols` are its TD protocols and `kIfaces` their interfaces. With
+// `kSendsEvents` it ticks after each packet, so that nothing set after an
+// event goes out before it; else once for the packets that wait. Must outlive
+// the io_context's run; destroy it only after the io_context has stopped.
 template <typename Streams>
 class StreamsAdapter final : public OutputAdapter {
  public:
@@ -81,7 +82,16 @@ class StreamsAdapter final : public OutputAdapter {
           streams_.Apply(message.source, message.packet);
       (status.ok() ? applied_ : rejected_).Add();
       Report(message, status);
-      Tick();  // a rejected packet may be applied too (DMX512, unplugged)
+      // A rejected packet may be applied too (DMX512, unplugged).
+      if constexpr (Streams::kSendsEvents) {
+        Tick();
+      } else if (!tick_posted_) {
+        tick_posted_ = true;  // one pass over the streams after a burst
+        asio::post(strand_, [this] {
+          tick_posted_ = false;
+          Tick();
+        });
+      }
     });
   }
 
@@ -120,8 +130,9 @@ class StreamsAdapter final : public OutputAdapter {
   const typename Streams::Sender& sender_;  // for Place(), thread-safe
   const Placing placing_;
   Streams streams_;
-  Counter& applied_;   // packets taken
-  Counter& rejected_;  // packets answered with an error
+  bool tick_posted_ = false;  // on the strand
+  Counter& applied_;          // packets taken
+  Counter& rejected_;         // packets answered with an error
 };
 
 }  // namespace wsc_server

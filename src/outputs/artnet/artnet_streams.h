@@ -61,6 +61,7 @@ class ArtNetStreams {
  public:
   using Config = ArtNetConfig;
   static constexpr std::string_view kName = "artnet";  // in metric paths
+  static constexpr bool kSendsEvents = false;
   using Sender = DatagramSender;
   static constexpr std::array kProtocols = {wsc::Protocol::kArtNet};
   static constexpr std::array kIfaces = {wsc::Iface::kUdp};

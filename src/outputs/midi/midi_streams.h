@@ -45,6 +45,7 @@ class MidiStreams {
       wsc::Protocol::kMidi, wsc::Protocol::kMsc, wsc::Protocol::kMtc};
   static constexpr std::array kIfaces = {wsc::Iface::kUsb, wsc::Iface::kSerial};
   static constexpr std::string_view kName = "midi";
+  static constexpr bool kSendsEvents = true;
 
   // Counts into `metrics` under /outputs/midi.
   MidiStreams(Config config, MidiSender& sender, Metrics& metrics);
