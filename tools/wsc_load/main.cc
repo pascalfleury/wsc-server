@@ -44,7 +44,8 @@ ABSL_FLAG(
     "Universes of 512 channels (the server's /limits/streams caps them).");
 ABSL_FLAG(absl::Duration, duration, absl::Seconds(10), "How long to send.");
 ABSL_FLAG(double, min_rate, 0.95,
-          "The share of the 44 Hz that each universe must keep.");
+          "The share that each universe must get of the packets that a 44 Hz "
+          "limit lets through; fewer than 44 Hz when this program is late.");
 ABSL_FLAG(absl::Duration, max_delay, absl::Milliseconds(45),
           "How late 99% of the packets may be at most: up to one period in the "
           "rate limiter, and as much again.");
@@ -69,6 +70,38 @@ uint32_t GetRound(std::span<const uint8_t> slots) {
   for (size_t i = 0; i < 4; ++i) round |= uint32_t{slots[i]} << (8 * i);
   return round;
 }
+
+// Counts what an exact 44 Hz limit sends of a universe: an update at once when
+// the last one was a period ago, else the latest one when the period is over.
+class ExactLimit {
+ public:
+  void Update(Clock::time_point now) {
+    Advance(now);
+    if (waiting_) return;
+    if (now < next_) {
+      waiting_ = true;
+    } else {
+      Send(now);
+    }
+  }
+  // Sends what waits until `now`.
+  void Advance(Clock::time_point now) {
+    if (waiting_ && next_ <= now) Send(next_);
+  }
+  [[nodiscard]] int sent() const { return sent_; }
+
+ private:
+  void Send(Clock::time_point at) {
+    waiting_ = false;
+    ++sent_;
+    next_ = at + std::chrono::duration_cast<Clock::duration>(
+                     std::chrono::duration<double>(1 / kRate));
+  }
+
+  Clock::time_point next_;  // no update goes out before
+  bool waiting_ = false;
+  int sent_ = 0;
+};
 
 struct UniversePacket {
   std::vector<uint8_t> bytes;
@@ -186,6 +219,7 @@ absl::Status Run() {
   std::thread receiver([&] { Receive(socket, stop, load); });
   const auto rounds = static_cast<uint32_t>(
       absl::ToDoubleSeconds(absl::GetFlag(FLAGS_duration)) * kRate);
+  std::vector<ExactLimit> limits(packets.size());
   const Clock::time_point start = Clock::now();
   uint32_t late_rounds = 0;  // this program's own, not the server's
   for (uint32_t round = 0; round < rounds; ++round) {
@@ -195,8 +229,10 @@ absl::Status Run() {
     if (Clock::now() - due > std::chrono::milliseconds(10)) ++late_rounds;
     for (size_t u = 0; u < packets.size(); ++u) {
       PutRound(packets[u].bytes.data() + packets[u].values_at, round);
+      const Clock::time_point now = Clock::now();
       load.sent[(u * kRoundsKept) + (round % kRoundsKept)] =
-          Clock::now().time_since_epoch().count();
+          now.time_since_epoch().count();
+      limits[u].Update(now);
       (*client)->Send(packets[u].bytes);
     }
   }
@@ -211,14 +247,18 @@ absl::Status Run() {
     return load.delays_ms[static_cast<size_t>(
         share * static_cast<double>(load.delays_ms.size() - 1))];
   };
-  const double worst =
-      static_cast<double>(*absl::c_min_element(load.received)) / rounds;
+  double worst = 1;  // share of what the limit lets through
+  for (size_t u = 0; u < limits.size(); ++u) {
+    limits[u].Advance(Clock::now());
+    worst = std::min(worst,
+                     static_cast<double>(load.received[u]) / limits[u].sent());
+  }
   std::cout << absl::StreamFormat(
       "%d universes, %d rounds at %.0f Hz (%d sent late by this program)\n"
-      "slowest universe: %.1f Hz\n"
+      "worst universe: %.0f%% of the packets that 44 Hz lets through (%d)\n"
       "delay in ms: median %.2f, 99%% %.2f, longest %.2f\n",
-      universes, rounds, kRate, late_rounds, worst * kRate, delay(0.5),
-      delay(0.99), delay(1.0));
+      universes, rounds, kRate, late_rounds, worst * 100, limits.front().sent(),
+      delay(0.5), delay(0.99), delay(1.0));
   if (worst < absl::GetFlag(FLAGS_min_rate)) {
     return absl::DataLossError("a universe did not keep its rate");
   }
