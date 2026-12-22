@@ -49,6 +49,9 @@ else()
   set(CPACK_WIX_PATCH_FILE ${pkg}/windows/service.xml)
   set(CPACK_WIX_EXTRA_SOURCES ${pkg}/windows/ui.wxs ${pkg}/windows/state.wxs)
   set(CPACK_WIX_UI_REF WscServerUI)
+  # For util:ServiceConfig in service.xml.
+  set(CPACK_WIX_EXTENSIONS WixToolset.Util.wixext)
+  set(CPACK_WIX_CUSTOM_XMLNS util=http://wixtoolset.org/schemas/v4/wxs/util)
 endif()
 
 set(CPACK_PACKAGE_NAME ${WSC_NAME})

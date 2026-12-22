@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Windows: the service starts again 5 s after a crash.
 - The server starts on a machine whose host name is longer than 63 characters.
 - The limit on connections also counts WebRTC peers whose session is still starting.
 - sACN input: a sync packet that arrives before its data no longer keeps the server out of the sync group.

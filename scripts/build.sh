@@ -9,9 +9,10 @@
 #   raspi    the same for arm64: on a Raspberry Pi 4 or 5 with a 64-bit OS,
 #            or another arm64 Linux machine
 #   osx      .pkg (productbuild)
-#   windows  MSI; from Git Bash, with WiX 5 and its UI extension:
+#   windows  MSI; from Git Bash, with WiX 5 and two extensions:
 #              dotnet tool install -g wix --version 5.0.2
 #              wix extension add -g WixToolset.UI.wixext/5.0.2
+#              wix extension add -g WixToolset.Util.wixext/5.0.2
 #            WiX 5 is MS-RL; WiX 6 and later need their Open Source
 #            Maintenance Fee EULA accepted first. On a newer .NET than 6:
 #            DOTNET_ROLL_FORWARD=Major.
