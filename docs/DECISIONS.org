@@ -257,7 +257,7 @@ Art-Net 4 forbids broadcasting ArtDmx: a controller unicasts each universe to th
 :END:
 The server exposes =cfg= (settings, persisted), =state= (runtime, writable) and =info= (read-only), as WLED does. Each component owns nodes at paths in these trees and may hand a key to another node. Clients read any subtree and write partial trees as JSON Merge Patch (RFC 7386); a =cfg= patch applies fully or not at all. Stored settings override command-line flags, which override defaults; each layer stays readable so a client can show where a flag differs. Clients get changes pushed as server-sent events, each a merge patch with the tree's revision. The API takes no shape from the planned web UI. Design: CONFIG.org.
 
-* D-40 Settings apply by restarting the server in its process
+* D-40 Settings apply by restarting the server in its process (amended by D-47, D-48)
 :PROPERTIES:
 :DATE: 2026-12-11
 :STATUS: confirmed
@@ -343,3 +343,72 @@ The packet goes once to each chosen server, and to this server too when it has a
 *State.* Metrics =outputs/wsc/{sent,replies,dropped}=. A server reads its networks when it starts.
 
 *Not done.* RDM devices and MIDI ports of peers. Feedback from another server (=STATE_ANSWER= with =query_id= 0) stays there. Packets are passed on as they come, without merging them here first. WebRTC links, which the upstream JS gateway would need. Encryption (=wss://=) and authentication of links, which come with F-72.
+
+* D-47 Network interfaces: a list that counts, applied while the server runs
+:PROPERTIES:
+:DATE: 2026-12-22
+:STATUS: confirmed, not built yet
+:END:
+A change of the network interfaces no longer restarts the server. A restart disconnects every console and stops every output, also for an interface that has nothing to do with the show (docker, a VPN), and a restart while the network is down can fail. Amends D-40, and D-46 where it says that a server reads its networks when it starts.
+
+*Which interfaces count.* A setting lists them by name, since a name survives a new address. An empty list, the default, means every interface that can broadcast, also one that appears later: a lighting network plugged in after boot works without any setup. The interfaces in use at start are not taken as the list, because that network would then stay unused until a restart. A listed name that no interface has is accepted and reported: it may come later. On Windows the name is the one that the system's settings show, not the adapter's GUID.
+
+*What a change does.* One object, =NetworkInterfaces=, owns the current list. It reads the system's interfaces every 5 s, keeps those that count, and tells its users when that list changed:
+| User                                                         | On a change                                                  |
+|--------------------------------------------------------------+--------------------------------------------------------------|
+| sACN output                                                  | opens and closes the multicast socket of each interface      |
+| Art-Net output and listener                                  | replace the broadcast addresses, also those of ArtPoll       |
+| sACN discovery and sACN input                                | join their multicast groups again                            |
+| =Place()= of sACN, Art-Net and OSC; =/info/placement= for peers | replace the networks that the server sees                    |
+| =/info/interfaces=                                           | shows this list, not one it reads itself                     |
+Each user applies the change on its own strand. An interface that goes, or whose socket cannot be opened, is logged and left out; the others keep sending. When it comes back it is used again. Streams, levels, locks and sessions stay.
+
+*Listen address.* =/server/bind_address= stays a value that applies at a restart. When its interface goes, the server keeps running and its outputs keep sending.
+
+*Alternatives.* Restarting only for the interfaces that count: still a blackout when a cable of the show's own network is pulled. Restarting once the list is stable: fewer restarts, with the same effect.
+
+*Open.* What sockets and group memberships do when an interface goes and returns may differ between Linux, Windows and macOS. A test on each comes before the code that relies on it.
+
+* D-48 Settings as typed parameters, some applied at once
+:PROPERTIES:
+:DATE: 2026-12-22
+:STATUS: confirmed, not built yet
+:END:
+Each setting is one object, declared in one place with its path, type, default, limits, description and when it applies. The schema, the defaults and the validation of the cfg tree come from that declaration, instead of being written once more for each. The object is thread-safe: the API sets it through the =ConfigStore=, and the code that needs the value reads it. Amends D-40: a restart is no longer the only way that a setting applies.
+
+#+begin_src c++
+// The reading side, in a low layer: all that a component sees.
+template <typename T>
+class Value {
+ public:
+  virtual ~Value() = default;
+  virtual T Get() const = 0;  // thread-safe
+};
+
+// The declaration, in the config layer; implements Value<T>.
+Param<int> connections{{.path = "/limits/connections",
+                        .initial = 256,
+                        .min = 1,
+                        .max = 4096,
+                        .applies = Applies::kAtOnce}};
+#+end_src
+
+*Rules.*
+- A component gets the values it needs, never the whole configuration. This works as =Clock= does: a test passes a fixed value, and no lower layer depends on the config layer (D-32).
+- Values that belong together are one parameter, such as an OSC map or a range table, and are replaced as a whole. A reader never sees half a change.
+- One API patch still applies fully or not at all (D-39). Checks across several parameters stay in the store, before any of them changes.
+- A parameter applies at once or at a restart. The schema's =x-restart= comes from the declaration. Until the restart, =Get()= of a restart parameter gives the running value, not the saved one; =/info/config/pending_restart= keeps showing both.
+- "At once" means at the next use: the code reads the value when it decides, for example when a connection opens. What must act on a change, such as a port to open again, applies at a restart until there is a reason for more.
+- A lowered limit refuses new things. It closes and drops nothing that is there.
+- Reading a number takes no lock. A larger value is read when it is needed or has changed, not for each packet.
+
+*When each applies.*
+| When                  | Settings                                                                                     |
+|-----------------------+----------------------------------------------------------------------------------------------|
+| At once, first        | =/limits=, the OSCQuery times, the Art-Net poll interval                                     |
+| At once, maybe later  | OSC and MIDI maps, feedback routes, ArtSync                                                  |
+| At a restart          | ports, listen address, USB DMX and MIDI devices, RDM on or off, and all others not named here |
+| Always at a restart   | range tables                                                                                 |
+Range tables never change under a running show: a change of who owns a motor's channels while it moves needs safety rules of its own (D-23). The server's name already applies at once (D-29), and the interface list of D-47 does too.
+
+*Alternatives.* A table for the limits alone: removes most of the repetition, but nothing applies without a restart. Components that read the =ConfigStore= by path: no declarations to pass on, but every layer then depends on the config, and a misspelled path shows only when it runs.
