@@ -206,7 +206,8 @@ std::optional<Identity> DecodeIdentity(std::span<const uint8_t> message) {
     return std::nullopt;
   }
   const std::span<const uint8_t> n = data.subspan(id);
-  return Identity{.manufacturer = {data.begin(), n.begin()},
+  const std::span<const uint8_t> maker = data.first(id);
+  return Identity{.manufacturer = {maker.begin(), maker.end()},
                   .family = static_cast<uint16_t>(n[0] | (n[1] << 7)),
                   .model = static_cast<uint16_t>(n[2] | (n[3] << 7)),
                   .version = {n[4], n[5], n[6], n[7]}};

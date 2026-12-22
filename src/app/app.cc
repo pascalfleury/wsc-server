@@ -64,6 +64,7 @@
 #include "src/outputs/wsc/wsc_link.h"
 #include "src/peers/peer_directory.h"
 #include "src/peers/reach.h"
+#include "src/platform/fine_timers.h"
 #include "src/platform/net_interfaces.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/controller.h"
@@ -274,6 +275,7 @@ absl::Status App::EnsureApi(const ApiServer::Options& options) {
 }
 
 absl::Status App::Run(std::stop_token stop) {
+  const FineTimers fine_timers;  // the outputs' 44 Hz needs them
   const std::stop_callback on_stop(stop, [this] {
     const absl::MutexLock lock(mutex_);
     stopped_ = true;

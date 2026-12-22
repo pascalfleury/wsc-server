@@ -5,7 +5,7 @@ add_library(wsc_api api_server.cc api_server.h)
 wsc_target_defaults(wsc_api)
 target_compile_definitions(wsc_api PRIVATE CPPHTTPLIB_NO_EXCEPTIONS)
 target_link_libraries(wsc_api PUBLIC wsc_config absl::statusor
-  PRIVATE httplib::httplib absl::log absl::status absl::strings
+  PRIVATE wsc_platform httplib::httplib absl::log absl::status absl::strings
   absl::synchronization absl::time)
 
 wsc_add_test(api_server_test wsc_api wsc_config httplib::httplib)

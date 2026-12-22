@@ -30,8 +30,9 @@ absl::StatusOr<std::unique_ptr<SacnDiscovery>> SacnDiscovery::Create(
   asio::error_code ec;
   // Other sACN receivers listen on the same port, also the server's own input.
   // Bound to the group, this socket takes no unicast sACN away from them.
-  // shortcut: Windows binds only to addresses of its own, and does not say who
-  // gets unicast then; share SacnInput's socket if a universe goes missing.
+  // shortcut: Windows binds only to addresses of its own, and gives unicast to
+  // the first socket on the port, so a receiver started after the server gets
+  // none; listen through SacnInput's socket only if users run into it.
   if (socket.open(asio::ip::udp::v4(), ec) ||
       socket.set_option(asio::socket_base::reuse_address(true), ec) ||
       (socket.bind({group, options.port}, ec) &&

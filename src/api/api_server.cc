@@ -30,6 +30,7 @@
 #include "src/common/config_error.h"
 #include "src/common/json_text.h"
 #include "src/config/merge_patch.h"
+#include "src/platform/listen_socket.h"
 
 namespace wsc_server {
 
@@ -383,6 +384,9 @@ absl::StatusOr<std::unique_ptr<ApiServer>> ApiServer::Start(
 
   auto server = std::make_unique<httplib::Server>();
   server->set_payload_max_length(kMaxBody);
+  // Its default shares the port with other programs.
+  server->set_socket_options(
+      [](socket_t socket) { ListenAlone(static_cast<std::intptr_t>(socket)); });
   if (!options.server_id.empty()) {
     server->set_default_headers({{"X-WSC-Server-Id", options.server_id}});
   }

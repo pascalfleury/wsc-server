@@ -35,6 +35,7 @@
 #include "libwsc_server/ws_client.h"
 #include "rtc/rtc.h"
 #include "src/e131/e131.h"
+#include "src/platform/fine_timers.h"
 
 ABSL_FLAG(std::string, url, "ws://127.0.0.1:4515/ws",
           "The server, on this machine: its sACN comes back over loopback.");
@@ -151,6 +152,7 @@ absl::Status Run() {
   if (universes < 1 || universes > 63999) {
     return absl::InvalidArgumentError("--universes must be 1 to 63999");
   }
+  const FineTimers fine_timers;
   asio::io_context io;
   asio::ip::udp::socket socket(io, {asio::ip::make_address_v4("127.0.0.1"), 0});
   asio::error_code ec;

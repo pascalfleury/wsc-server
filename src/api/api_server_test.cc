@@ -8,6 +8,7 @@
 #include <system_error>
 #include <thread>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -96,6 +97,16 @@ TEST_F(ApiServerTest, EveryResponseNamesTheServer) {
               "0a1b2c3d-0000-4000-8000-000000000001")
         << path << " " << result->status;
   }
+}
+
+TEST_F(ApiServerTest, FailsWhenThePortIsTaken) {
+  const auto second =
+      ApiServer::Start({.port = api_->port(),
+                        .bind_address = "127.0.0.1",
+                        .server_id = "",
+                        .restart = nullptr},
+                       {.cfg = *store_, .state = state_, .info = info_});
+  EXPECT_EQ(second.status().code(), absl::StatusCode::kUnavailable);
 }
 
 TEST_F(ApiServerTest, ReadsTreesLayersAndSchemas) {

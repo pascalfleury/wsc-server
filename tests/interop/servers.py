@@ -1,5 +1,7 @@
 """Real processes and sockets for the interop tests."""
 
+import json
+import pathlib
 import signal
 import socket
 import subprocess
@@ -74,9 +76,15 @@ class InteropTest(unittest.TestCase):
     wsc_server = None  # the program, from the command line
 
     def start_server(self, name, *flags, port=None):
-        """A server that finds no peers on the network: only those listed."""
+        """A server that finds no peers on the network: only those listed.
+
+        It searches for no devices either: on Windows its search for sACN
+        sources would take the unicast sACN of a server started after it.
+        """
         state = tempfile.TemporaryDirectory()
         self.addCleanup(state.cleanup)
+        pathlib.Path(state.name, "config.json").write_text(
+            json.dumps({"discovery": {"enabled": False}}))
         port = port or free_port()
         api_port = free_port()
         server = Process(self, name, [
