@@ -88,7 +88,9 @@ void SacnReceiver::OnData(const e131::DataPacket& packet, absl::Time now) {
 
 void SacnReceiver::OnSync(const e131::SyncPacket& packet, absl::Time now) {
   if (own_cids_.contains(packet.cid)) return;
-  syncs_[packet.sync_address].last_seen = now;
+  const auto sync = syncs_.find(packet.sync_address);
+  if (sync == syncs_.end()) return;  // no data named it: not ours
+  sync->second.last_seen = now;
   for (auto& [number, universe] : universes_) {
     if (universe.held_for == packet.sync_address) {
       universe.held_for = 0;

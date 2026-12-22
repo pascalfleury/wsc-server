@@ -173,17 +173,33 @@ TEST_F(SacnReceiverTest, SynchronisedDataWaitsForItsSyncPacket) {
   EXPECT_THAT(sink_.events, UnorderedElementsAre("u1 p100 [2]", "u2 p100 [3]"));
 }
 
-TEST_F(SacnReceiverTest, HeldDataIsReleasedWhenSyncStops) {
+// A sync packet can arrive by unicast or for another receiver on this
+// machine, before the data that names its address.
+TEST_F(SacnReceiverTest, JoinsASyncGroupThatWasHeardBeforeItsData) {
   Sync(5, kStart);
-  Receive({.sync_address = 5, .slots = {1}}, kStart + absl::Seconds(1));
-  EXPECT_THAT(sink_.events, IsEmpty());  // the sync group is already joined
+  Receive({.sync_address = 5, .slots = {1}});
+  EXPECT_THAT(sink_.events, ElementsAre("sync 5", "u1 p100 [1]"));
+}
+
+TEST_F(SacnReceiverTest, HeldDataIsReleasedWhenSyncStops) {
+  Receive({.sync_address = 5, .slots = {9}});
+  Sync(5, kStart);
+  sink_.events.clear();
+  Receive({.sequence = 1, .sync_address = 5, .slots = {1}},
+          kStart + absl::Seconds(1));
+  EXPECT_THAT(sink_.events, IsEmpty());
   receiver_.Tick(kStart + absl::Milliseconds(2501));
   EXPECT_THAT(sink_.events, ElementsAre("u1 p100 [1]"));
 }
 
 TEST_F(SacnReceiverTest, ForcedSyncKeepsHoldingWhenSyncStops) {
+  Receive({.sync_address = 5, .slots = {9}});
   Sync(5, kStart);
-  Receive({.options = e131::kOptionForceSync, .sync_address = 5, .slots = {1}},
+  sink_.events.clear();
+  Receive({.sequence = 1,
+           .options = e131::kOptionForceSync,
+           .sync_address = 5,
+           .slots = {1}},
           kStart + absl::Seconds(1));
   receiver_.Tick(kStart + absl::Seconds(2));
   receiver_.Tick(kStart + absl::Seconds(3));
