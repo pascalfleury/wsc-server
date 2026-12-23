@@ -277,7 +277,7 @@ class DmxPort {
 
 struct PortSelector {
   std::optional<UsbId> usb;        // TD iface USB, addr USB: [u16 vendor][u16 product]
-  std::optional<uint8_t> serial;   // TD iface SERIAL, addr SERIAL: [u8 port_index] = DmxPortEntry::index of the n-th port in table order
+  std::optional<uint8_t> serial;   // TD iface SERIAL, addr SERIAL: [u8 port_index] = DmxPortEntry::number
   uint16_t universe;               // STREAM_CHANNELS universe
 };
 
@@ -431,9 +431,10 @@ The TD USB address is only =[vendor][product]= (spec 05), so two identical widge
 |-------------------------------------+---------------------------------------------------|
 | iface USB, addr USB =vid:pid=       | ports of devices with that ID                     |
 | iface USB or SERIAL, addr NONE      | all ports                                         |
-| iface SERIAL, addr SERIAL =n=       | the n-th port in device-table order               |
+| iface SERIAL, addr SERIAL =n=       | the port with =DmxPortEntry::number= n (below)    |
 Among those, the ports whose =universe= equals the packet's universe get the frame.
 - Universe of a port: the cfg node =/usb_dmx/devices=, per device + port index; =--usb_dmx= sets its flags layer. Not configured: no universe, and the port plays nothing.
+- Number of a port: the ports with a universe count from 0, in the order of the keys in =/usb_dmx/devices= and then of their =universes=, also while their device is unplugged. So their numbers change only with the configuration. All other ports follow, in device-table order.
 - A configured device that is not plugged in is logged once; packets for its universes get =NO_ROUTE= ("... is unplugged").
 - Upstream issue to raise (WSC_UPSTREAM.org): a TD address for USB with a serial number, so that a client can pick one of two identical widgets without the node configuration.
 

@@ -33,8 +33,10 @@ enum class DeviceState : uint8_t {
 struct DmxPortEntry {
   uint32_t port_id = 0;  // unique for the process; same again on replug
   uint8_t index = 0;     // 0 = first DMX output of the device
-  // Counts the outputs of all devices in the table's order, from 0: what a
-  // SERIAL address names (USB_DMX.org, Addressing).
+  // Counts the outputs of all devices from 0: first those that the
+  // configuration gives a universe, in its order and whether plugged in or
+  // not, then the others in the table's order. What a SERIAL address names
+  // (USB_DMX.org, Addressing).
   uint32_t number = 0;
   std::optional<uint16_t> universe;  // nullopt: kUnassigned
   PortState state = PortState::kUnassigned;

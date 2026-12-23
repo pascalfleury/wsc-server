@@ -299,12 +299,22 @@ std::vector<IdentityWarning> DeviceMonitor::Warnings() const {
 void DeviceMonitor::Publish() {
   std::vector<DeviceEntry> devices;
   devices.reserve(devices_.size());
-  for (const auto& [key, tracked] : devices_) devices.push_back(Entry(tracked));
-  std::vector<IdentityWarning> warnings = Warnings();
+  // The number of each configured device's first output.
+  std::map<std::string, uint32_t> first;
   uint32_t number = 0;
-  for (DeviceEntry& device : devices) {
-    for (DmxPortEntry& port : device.ports) port.number = number++;
+  for (const DeviceAssignment& assignment : config_.devices) {
+    first.try_emplace(assignment.device, number);
+    number += static_cast<uint32_t>(assignment.universes.size());
   }
+  for (const auto& [key, tracked] : devices_) {
+    devices.push_back(Entry(tracked));
+    for (DmxPortEntry& port : devices.back().ports) {
+      port.number = port.universe
+                        ? first.at(tracked.assignment->device) + port.index
+                        : number++;
+    }
+  }
+  std::vector<IdentityWarning> warnings = Warnings();
   if (devices == table_.devices && warnings == table_.warnings) return;
   table_.devices = std::move(devices);
   table_.warnings = std::move(warnings);

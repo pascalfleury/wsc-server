@@ -1,5 +1,7 @@
 #include "src/usb_dmx/device_monitor.h"
 
+#include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,6 +21,7 @@ namespace {
 using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::IsEmpty;
+using ::testing::Pair;
 using ::testing::SizeIs;
 
 UsbDeviceInfo Usb(UsbId id, std::string product, std::string serial,
@@ -209,6 +212,40 @@ TEST(DeviceMonitorTest, ASharedSerialUnassignsBothDevicesAndWarns) {
   EXPECT_EQ(monitor.table().warnings[0].kind,
             IdentityWarningKind::kSerialShared);
   EXPECT_THAT(monitor.table().warnings[0].devices, SizeIs(2));
+}
+
+// A SERIAL address names an output by its number: the outputs with a universe
+// keep theirs whatever else is plugged in or out.
+TEST(DeviceMonitorTest, ConfiguredOutputsKeepTheirNumbers) {
+  const UsbDeviceInfo first =
+      Usb({.vendor = 0x0403, .product = 0x6001}, "DMX USB PRO", "EN100", "1-4",
+          "/dev/ttyUSB4");
+  DeviceMonitor monitor(Config({"EN1=enttec-pro:3", "EN2=enttec-pro:4"}));
+  const auto numbers = [&monitor] {
+    std::map<std::string, uint32_t> result;
+    for (const DeviceEntry& device : monitor.table().devices) {
+      for (const DmxPortEntry& port : device.ports) {
+        result[device.serial] = port.number;
+      }
+    }
+    return result;
+  };
+  UsbDeviceInfo second = kPro;
+  second.serial = "EN2";
+  second.location = "1-5";
+  second.port_path = "/dev/ttyUSB5";
+
+  // EN1 is not there yet: its number stays free.
+  (void)monitor.OnScan({second});
+  (void)monitor.OnProbed("0403:6001:EN2:0", std::nullopt);
+  EXPECT_THAT(numbers(), ElementsAre(Pair("EN2", 1)));
+  (void)monitor.OnScan({second, first});
+  (void)monitor.OnProbed("0403:6001:EN100:0", std::nullopt);
+  EXPECT_THAT(numbers(), ElementsAre(Pair("EN100", 2), Pair("EN2", 1)));
+  (void)monitor.OnScan({second, first, kPro});
+  (void)monitor.OnProbed("0403:6001:EN1:0", std::nullopt);
+  EXPECT_THAT(numbers(),
+              ElementsAre(Pair("EN1", 0), Pair("EN100", 2), Pair("EN2", 1)));
 }
 
 }  // namespace
