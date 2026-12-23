@@ -54,9 +54,10 @@ void StartFrom(const Json& file) {
   const std::filesystem::path path =
       ConfigFile().string() + std::string(".start");
   if (!(std::ofstream(path) << file.dump())) return;
+  wsc_server::LiveSettings settings;  // outlives the store
   absl::StatusOr<std::unique_ptr<ConfigStore>> store = ConfigStore::Open(path);
   if (!store.ok()) return;
-  if (!wsc_server::RegisterSettings(**store, Json::object()).ok()) {
+  if (!wsc_server::RegisterSettings(**store, Json::object(), settings).ok()) {
     std::abort();  // a stored value that does not fit is dropped, never fatal
   }
   const absl::StatusOr<Json> cfg = (*store)->Get("");
@@ -72,10 +73,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 
   std::error_code ec;
   std::filesystem::remove(ConfigFile(), ec);
+  wsc_server::LiveSettings settings;  // outlives the store
   absl::StatusOr<std::unique_ptr<ConfigStore>> store =
       ConfigStore::Open(ConfigFile());
   if (!store.ok() ||
-      !wsc_server::RegisterSettings(**store, Json::object()).ok()) {
+      !wsc_server::RegisterSettings(**store, Json::object(), settings).ok()) {
     std::abort();  // the real nodes always register on an empty store
   }
   LiveTree live;

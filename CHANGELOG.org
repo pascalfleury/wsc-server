@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The fuzz test of the JSON API builds again; the server is unchanged.
 - The limits of =/limits=, the Art-Net poll interval and the OSCQuery times apply at once, without a restart.
 - A change of the network interfaces no longer restarts the server: consoles stay connected and the outputs keep running. =/server/interfaces= names the interfaces to use; empty: all. On Windows, interfaces have the names of the system's settings.
 - A test of the locked channel ranges no longer fails now and then; the server is unchanged.
