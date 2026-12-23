@@ -152,6 +152,13 @@ using WithStreams = std::function<void(
 absl::Status RegisterLocks(config::LiveNodes& state, std::string_view output,
                            RangeLocks& locks, const WithStreams& with_streams);
 
+// Registers the state node /outputs/{output}/held: the streams that no source
+// feeds and that go on by their loss action (D-23), keyed
+// "<universe>@<where>"; null when the output does not answer. A merge patch
+// that sets a key to null ends that stream, once it has no locked range.
+absl::Status RegisterHeld(config::LiveNodes& state, std::string_view output,
+                          const WithStreams& with_streams);
+
 }  // namespace wsc_server
 
 #endif  // WSC_SERVER_SRC_APP_INFO_H_

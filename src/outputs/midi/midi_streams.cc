@@ -88,16 +88,11 @@ absl::Status MidiStreams::Apply(SourceId source, const wsc::Packet& packet) {
 std::optional<MidiStreams::Found> MidiStreams::Find(
     uint8_t port, const wsc::Segments& address,
     std::optional<wsc::CueAction> action, bool msc) const {
-  for (const MidiMapping& mapping : config_.map) {
-    if (mapping.cue != action.has_value()) continue;
-    if (std::holds_alternative<MscTarget>(mapping.target) != msc) continue;
-    if (mapping.action && mapping.action != action) continue;
-    if (mapping.port && mapping.port != port) continue;
-    if (auto indices = mapping.address.Match(address)) {
-      return Found{.mapping = &mapping, .indices = *std::move(indices)};
-    }
-  }
-  return std::nullopt;
+  return FindMapping(
+      config_.map, address, action, [&](const MidiMapping& mapping) {
+        return std::holds_alternative<MscTarget>(mapping.target) == msc &&
+               (!mapping.port || mapping.port == port);
+      });
 }
 
 absl::Status MidiStreams::ApplyMsc(uint8_t port, const wsc::ControlCue& cue) {

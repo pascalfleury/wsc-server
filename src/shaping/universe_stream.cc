@@ -55,6 +55,7 @@ UniverseStream::Removal UniverseStream::Remove(SourceId source) {
   }
   // A locked range keeps its loss values whatever the universe does.
   if (loss_action_ == LossAction::kRelease && merge_.Locks().empty()) {
+    ended_ = true;
     return Removal::kReleased;
   }
   if (UniverseFrame loss = merge_.LossFrame(last_); loss != last_) {
@@ -62,6 +63,11 @@ UniverseStream::Removal UniverseStream::Remove(SourceId source) {
     slot_.Update(last_);
   }
   return Removal::kRemaining;
+}
+
+bool UniverseStream::End() {
+  if (held() && merge_.Locks().empty()) ended_ = true;
+  return ended_;
 }
 
 bool UniverseStream::Release(uint16_t first, uint16_t last) {

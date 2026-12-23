@@ -81,15 +81,10 @@ absl::Status OscStreams::Apply(SourceId source, const wsc::Packet& packet) {
 std::optional<OscStreams::Found> OscStreams::Find(
     const Ipv4Endpoint& to, const wsc::Segments& address,
     std::optional<wsc::CueAction> action) const {
-  for (const OscMapping& mapping : config_.map) {
-    if (mapping.cue != action.has_value()) continue;
-    if (mapping.action && mapping.action != action) continue;
-    if (mapping.destination && mapping.destination != to) continue;
-    if (auto indices = mapping.address.Match(address)) {
-      return Found{.mapping = &mapping, .indices = *std::move(indices)};
-    }
-  }
-  return std::nullopt;
+  return FindMapping(config_.map, address, action,
+                     [&](const OscMapping& mapping) {
+                       return !mapping.destination || mapping.destination == to;
+                     });
 }
 
 absl::Status OscStreams::ApplyCue(const Ipv4Endpoint& to,

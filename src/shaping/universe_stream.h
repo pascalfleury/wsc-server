@@ -17,6 +17,9 @@
 
 namespace wsc_server {
 
+// Of a source that names none; as sACN's (E1.31 section 6.2.3).
+inline constexpr uint8_t kDefaultPriority = 100;
+
 // What a stream does when its last source is gone (D-23).
 enum class LossAction : uint8_t {
   kHold,     // keep sending the last value (lighting default)
@@ -63,6 +66,14 @@ class UniverseStream {
 
   Removal Remove(SourceId source);
 
+  // No source feeds it any more; the loss action keeps it going.
+  [[nodiscard]] bool held() const { return merge_.empty(); }
+  // Ends a held stream, unless it has a locked range. Returns whether the
+  // stream ends: its output drops it when it next sends.
+  bool End();
+  // Ended, or released by its loss action.
+  [[nodiscard]] bool ended() const { return ended_; }
+
   // The exclusive ranges whose owner was lost; see UniverseMerge.
   [[nodiscard]] const std::vector<LockedRange>& Locks() const {
     return merge_.Locks();
@@ -86,6 +97,7 @@ class UniverseStream {
   StreamSlot<UniverseFrame> slot_;
   UniverseFrame last_;  // last published
   uint8_t priority_ = 0;
+  bool ended_ = false;
 };
 
 }  // namespace wsc_server

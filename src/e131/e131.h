@@ -31,7 +31,6 @@ inline constexpr size_t kDiscoveryHeaderSize = 120;
 inline constexpr size_t kMaxDiscoveryPacketSize =
     kDiscoveryHeaderSize + 2 * kMaxUniversesPerPage;
 inline constexpr uint8_t kMaxPriority = 200;
-inline constexpr uint8_t kDefaultPriority = 100;
 inline constexpr size_t kMaxSourceNameSize = 63;  // plus a terminating null
 
 // Framing-layer option bits.
@@ -42,8 +41,8 @@ inline constexpr uint8_t kOptionForceSync = 0x20;
 struct DataPacket {
   Uuid cid;
   std::string_view source_name;  // UTF-8, at most kMaxSourceNameSize bytes
-  uint8_t priority = kDefaultPriority;  // 0 to kMaxPriority
-  uint16_t sync_address = 0;            // 0 = no synchronisation
+  uint8_t priority = 100;        // 0 to kMaxPriority; the default of E1.31
+  uint16_t sync_address = 0;     // 0 = no synchronisation
   uint8_t sequence = 0;
   uint8_t options = 0;
   uint16_t universe = kMinUniverse;  // kMinUniverse to kMaxUniverse

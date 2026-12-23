@@ -731,11 +731,13 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   const auto with = [](auto& adapter) {
     return [&adapter](auto use) { adapter.WithStreams(std::move(use)); };
   };
-  RETURN_IF_ERROR(RegisterLocks(state, "sacn", locks_->locks(), with(sacn)));
-  RETURN_IF_ERROR(
-      RegisterLocks(state, "artnet", locks_->locks(), with(artnet)));
-  RETURN_IF_ERROR(
-      RegisterLocks(state, "dmx512", locks_->locks(), with(dmx512)));
+  for (const auto& [name, with_streams] :
+       {std::pair<std::string_view, WithStreams>("sacn", with(sacn)),
+        {"artnet", with(artnet)},
+        {"dmx512", with(dmx512)}}) {
+    RETURN_IF_ERROR(RegisterLocks(state, name, locks_->locks(), with_streams));
+    RETURN_IF_ERROR(RegisterHeld(state, name, with_streams));
+  }
   RETURN_IF_ERROR(RegisterGenerationInfo(
       info, {.ws = **ws,
              .usb_dmx = usb_dmx,

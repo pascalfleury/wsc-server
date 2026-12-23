@@ -21,6 +21,7 @@
 #include "src/osc/osc.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/osc/osc_map.h"
+#include "src/outputs/target_map.h"
 #include "src/shaping/param_streams.h"
 #include "src/shaping/source_id.h"
 
@@ -83,11 +84,7 @@ class OscStreams {
   absl::Status ApplyParam(SourceId source, const Ipv4Endpoint& to,
                           const wsc::ControlParam& param,
                           const wsc::Segments& address);
-  // The map's entry for a message, with the address's indices.
-  struct Found {
-    const OscMapping* mapping;
-    AddressPattern::Indices indices;
-  };
+  using Found = MapMatch<OscMapping>;
   [[nodiscard]] std::optional<Found> Find(
       const Ipv4Endpoint& to, const wsc::Segments& address,
       std::optional<wsc::CueAction> action) const;

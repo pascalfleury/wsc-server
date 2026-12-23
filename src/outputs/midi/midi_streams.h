@@ -15,11 +15,11 @@
 #include "libwsc/address.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
-#include "src/common/address_pattern.h"
 #include "src/metrics/metrics.h"
 #include "src/midi/midi.h"
 #include "src/midi/midi_sender.h"
 #include "src/outputs/midi/midi_map.h"
+#include "src/outputs/target_map.h"
 #include "src/shaping/param_streams.h"
 #include "src/shaping/source_id.h"
 
@@ -91,11 +91,7 @@ class MidiStreams {
     int next_piece = 0;
     std::vector<QuarterFrame> waiting;
   };
-  // The map's entry for a message, with the address's indices.
-  struct Found {
-    const MidiMapping* mapping;
-    AddressPattern::Indices indices;
-  };
+  using Found = MapMatch<MidiMapping>;
 
   // For MSC entries with `msc`, else for the others.
   [[nodiscard]] std::optional<Found> Find(uint8_t port,

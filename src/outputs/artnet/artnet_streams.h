@@ -19,9 +19,11 @@
 #include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/device_table.h"
+#include "src/platform/ip_address.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
+#include "src/shaping/universe_streams.h"
 
 namespace wsc_server {
 
@@ -52,7 +54,7 @@ struct ArtNetConfig {
   // Called with true when the first stream starts and with false when the
   // last one ends: the Art-Net listener polls only in between, as QLC+ does.
   std::function<void(bool active)> on_active;
-  // Streams at once; a held stream lives until its universe is released.
+  // Streams at once; a held stream lives until a user ends it.
   Live<size_t> max_streams = 1024;
   // Nodes heard from at once: anybody on the network can send ArtPollReply,
   // so one more is left out until another falls silent.
@@ -83,8 +85,9 @@ class ArtNetStreams {
   ArtNetStreams(ArtNetConfig config, DatagramSender& sender, Metrics& metrics)
       : config_(std::move(config)),
         sender_(sender),
-        metrics_(metrics),
-        send_errors_(metrics.At({"outputs", "artnet", "send_errors"})) {}
+        send_errors_(metrics.At({"outputs", "artnet", "send_errors"})),
+        streams_(config_.stream, std::string(kName), metrics,
+                 config_.max_streams) {}
 
   // Applies a STREAM_CHANNELS packet with an Art-Net Transport Descriptor
   // from `source`. Failures carry a WSC error code (VALIDATION_FAILED, or
@@ -96,7 +99,7 @@ class ArtNetStreams {
   void Remove(SourceId source);
 
   // Each stream, for its locked ranges (D-23).
-  std::vector<UniverseStream*> Universes();
+  std::vector<UniverseStream*> Universes() { return streams_.Universes(); }
 
   // From now on; see ArtNetConfig::broadcast.
   void SetBroadcast(std::vector<Ipv4Endpoint> broadcast) {
@@ -141,33 +144,26 @@ class ArtNetStreams {
     // Of the interval when it answered: the next poll may still wait as long.
     absl::Duration timeout;
   };
-  struct Stream {
-    Stream(const UniverseStreamConfig& config, StreamName name,
-           StreamCounters counters)
-        : universe(config, std::move(name), counters) {}
+  // The sequence number of the last packet sent; 0 before the first.
+  using Sequence = uint8_t;
 
-    UniverseStream universe;
-    uint8_t sequence = 0;  // of the last packet sent; 0 before the first
-  };
-
-  // An MC packet: to the subscribers of `port_address` when strict, else to
-  // every broadcast address. Returns whether anything was sent.
   // Calls on_active when the output starts or stops having streams.
   void UpdateActive();
   // Returns when the next one may have to be forgotten.
   absl::Time ForgetSilentNodes(absl::Time now);
+  // Returns whether anything was sent.
+  bool SendFrame(const Key& key, Sequence& sequence,
+                 const UniverseFrame& frame);
+  // An MC packet: to the subscribers of `port_address` when strict, else to
+  // every broadcast address. Returns whether anything was sent.
   bool SendToAll(std::span<const uint8_t> datagram, uint16_t port_address);
   void Send(const Ipv4Endpoint& to, std::span<const uint8_t> datagram,
             uint16_t port_address);
 
   ArtNetConfig config_;
-  // The counters of a new stream.
-  StreamCounters CountersFor(const Key& key);
-
   DatagramSender& sender_;
-  Metrics& metrics_;
   Counter& send_errors_;
-  absl::flat_hash_map<Key, Stream> streams_;
+  UniverseStreams<Key, Sequence> streams_;
   absl::flat_hash_map<NodeKey, NodeState> nodes_;
   bool active_ = false;
   std::array<uint8_t, artnet::kMaxDmxPacketSize> packet_{};  // encode scratch

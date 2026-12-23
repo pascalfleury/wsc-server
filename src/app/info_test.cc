@@ -220,5 +220,52 @@ TEST(InfoTest, LocksListAndReleaseLockedRanges) {
   EXPECT_TRUE(state.Patch("/outputs/sacn/locks", {{kKey, nullptr}}).ok());
 }
 
+TEST(InfoTest, HeldListsAndEndsTheStreamsWithoutASource) {
+  UniverseStreamConfig config;
+  config.ranges[4] = {{.first = 10,
+                       .last = 11,
+                       .merge = ChannelRange::Merge::kExclusive,
+                       .on_loss = RangeLoss::kHold,
+                       .safe_value = {}}};
+  UniverseStream held(config,
+                      {.output = "sacn", .where = "10.0.0.7", .universe = 1});
+  UniverseStream fed(config,
+                     {.output = "sacn", .where = "10.0.0.7", .universe = 2});
+  UniverseStream locked(config,
+                        {.output = "sacn", .where = "10.0.0.7", .universe = 4});
+  constexpr SourceId kSource{1};
+  for (UniverseStream* stream : {&held, &fed, &locked}) {
+    ASSERT_TRUE(
+        stream->Apply(kSource, 100, 10, std::vector<uint8_t>{9, 9}).ok());
+  }
+  held.Remove(kSource);
+  locked.Remove(kSource);
+
+  config::LiveTree state;
+  config::LiveNodes nodes(state);
+  ASSERT_TRUE(RegisterHeld(nodes, "sacn", [&](auto use) {
+                const std::array<UniverseStream*, 3> streams = {&held, &fed,
+                                                                &locked};
+                use(streams);
+              }).ok());
+  EXPECT_EQ(
+      state.Get("/outputs/sacn/held").value(),
+      Json({{"1@10.0.0.7",
+             {{"universe", 1}, {"where", "10.0.0.7"}, {"locked", false}}},
+            {"4@10.0.0.7",
+             {{"universe", 4}, {"where", "10.0.0.7"}, {"locked", true}}}}));
+
+  ASSERT_TRUE(state
+                  .Patch("/outputs/sacn/held",
+                         {{"1@10.0.0.7", nullptr}, {"2@10.0.0.7", nullptr}})
+                  .ok());
+  EXPECT_TRUE(held.ended());
+  EXPECT_FALSE(fed.ended());  // a source feeds it
+  EXPECT_EQ(config::ErrorCode(
+                state.Patch("/outputs/sacn/held", {{"4@10.0.0.7", nullptr}})),
+            "validation_failed");
+  EXPECT_FALSE(locked.ended());
+}
+
 }  // namespace
 }  // namespace wsc_server

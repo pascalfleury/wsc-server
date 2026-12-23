@@ -180,7 +180,7 @@ src/
 ├── memory/             frame_pool
 ├── metrics/            metrics: the counters, kept by the App across restarts
 ├── routing/            router (forward, stateless)
-├── shaping/            universe_merge (arbiter), universe_stream, range_locks, param_streams, stream_slot, event_queue
+├── shaping/            universe_merge (arbiter), universe_stream, universe_streams, range_locks, param_streams, stream_slot
 ├── feedback/           feedback_router (routes and a return shaper per session), feedback_session
 ├── artnet/             Art-Net codec: ArtDmx, ArtSync, ArtPollReply, ArtTodRequest, ArtRdm out; ArtPoll, ArtPollReply, ArtTodData, ArtRdm in
 ├── rdm/                RDM (E1.20) messages, through ETC's library

@@ -18,13 +18,13 @@
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
 #include "src/outputs/packet_ports.h"
+#include "src/shaping/universe_buffer.h"
+#include "src/shaping/universe_stream.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 
 namespace wsc_server {
 
 namespace {
-
-constexpr uint8_t kDefaultPriority = 100;  // as sACN's default
 
 // Where a packet goes: the ports of its universe, narrowed by its address,
 // at its priority.
@@ -43,6 +43,11 @@ absl::StatusOr<Target> TargetOf(const wsc::Packet& packet) {
                 .priority = priority.value_or(kDefaultPriority)};
 }
 
+// A port whose stream has ended is given back.
+constexpr auto kGiveBack =
+    [](uint32_t /*id*/, const UniverseStream& /*universe*/,
+       const std::shared_ptr<usb_dmx::DmxPort>& port) { port->Release(); };
+
 }  // namespace
 
 bool Dmx512Streams::Reaches(const usb_dmx::DmxPortDirectory& ports,
@@ -51,22 +56,8 @@ bool Dmx512Streams::Reaches(const usb_dmx::DmxPortDirectory& ports,
   return !target.ok() || !ports.Find(target->ports).empty();
 }
 
-std::vector<UniverseStream*> Dmx512Streams::Universes() {
-  std::vector<UniverseStream*> universes;
-  universes.reserve(streams_.size());
-  for (auto& [id, stream] : streams_) universes.push_back(&stream.universe);
-  return universes;
-}
-
 void Dmx512Streams::Remove(SourceId source) {
-  std::erase_if(streams_, [&](auto& entry) {
-    Stream& stream = entry.second;
-    if (stream.universe.Remove(source) != UniverseStream::Removal::kReleased) {
-      return false;
-    }
-    stream.port->Release();
-    return true;
-  });
+  streams_.Remove(source, kGiveBack);
 }
 
 absl::Status Dmx512Streams::Apply(SourceId source, const wsc::Packet& packet) {
@@ -84,27 +75,16 @@ absl::Status Dmx512Streams::Apply(SourceId source, const wsc::Packet& packet) {
   bool online = false;
   for (const std::shared_ptr<usb_dmx::DmxPort>& port : ports) {
     online = online || port->online();
-    auto it = streams_.find(port->id());
-    const bool inserted = it == streams_.end();
-    if (inserted) {
-      const StreamCounters counters = metrics_.Stream(
-          {"outputs", "dmx512", "streams"},
-          {absl::StrCat(port->id()), absl::StrCat(channels.universe)});
-      it = streams_
-               .try_emplace(port->id(),
-                            Stream{.port = port,
-                                   .universe = UniverseStream(
-                                       config_,
-                                       {.output = std::string(kName),
-                                        .where = "all",
-                                        .universe = channels.universe},
-                                       counters)})
-               .first;
-    }
-    if (absl::Status status = it->second.universe.Apply(
-            source, target->priority, channels.start_channel, channels.values);
+    if (absl::Status status =
+            streams_.Apply(port->id(), source, target->priority, channels,
+                           [&]() -> Streams::Start {
+                             return {.name = {.output = {},
+                                              .where = "all",
+                                              .universe = channels.universe},
+                                     .instance = absl::StrCat(port->id()),
+                                     .state = port};
+                           });
         !status.ok()) {
-      if (inserted) streams_.erase(it);
       return status;
     }
   }
@@ -117,15 +97,15 @@ absl::Status Dmx512Streams::Apply(SourceId source, const wsc::Packet& packet) {
 }
 
 absl::Time Dmx512Streams::Tick(absl::Time now) {
-  absl::Time next = absl::InfiniteFuture();
-  for (auto& [id, stream] : streams_) {
-    if (const UniverseFrame* frame = stream.universe.Poll(now)) {
-      // An unplugged port keeps its frame for the replug; nothing to do here.
-      (void)stream.port->Send(frame->channels());
-    }
-    next = std::min(next, stream.universe.NextDeadline());
-  }
-  return next;
+  return streams_.Poll(
+      now,
+      [](uint32_t /*id*/, const UniverseStream& /*universe*/,
+         const std::shared_ptr<usb_dmx::DmxPort>& port,
+         const UniverseFrame& frame) {
+        // An unplugged port keeps its frame for the replug.
+        (void)port->Send(frame.channels());
+      },
+      kGiveBack);
 }
 
 }  // namespace wsc_server

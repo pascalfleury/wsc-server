@@ -3,19 +3,20 @@
 
 #include <array>
 #include <cstdint>
-#include <map>
 #include <memory>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
-#include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
 #include "src/metrics/metrics.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_stream.h"
+#include "src/shaping/universe_streams.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 
 namespace wsc_server {
@@ -40,7 +41,8 @@ class Dmx512Streams {
   // (/info/usb_dmx) and universe.
   Dmx512Streams(UniverseStreamConfig config, usb_dmx::DmxPortDirectory& ports,
                 Metrics& metrics)
-      : config_(std::move(config)), ports_(ports), metrics_(metrics) {}
+      : ports_(ports),
+        streams_(std::move(config), std::string(kName), metrics) {}
 
   // False for a universe without a port here, plugged or not; a bad packet
   // is here, to get its error. Thread-safe.
@@ -55,20 +57,16 @@ class Dmx512Streams {
   void Remove(SourceId source);
   // Each stream, for its locked ranges (D-23). All ports of a universe share
   // their name, "all": a port's number may be another's after a restart.
-  std::vector<UniverseStream*> Universes();
+  std::vector<UniverseStream*> Universes() { return streams_.Universes(); }
   // Sends every stream that is due; returns the next deadline.
   absl::Time Tick(absl::Time now);
 
  private:
-  struct Stream {
-    std::shared_ptr<usb_dmx::DmxPort> port;
-    UniverseStream universe;
-  };
+  // By port ID.
+  using Streams = UniverseStreams<uint32_t, std::shared_ptr<usb_dmx::DmxPort>>;
 
-  const UniverseStreamConfig config_;
   usb_dmx::DmxPortDirectory& ports_;
-  Metrics& metrics_;
-  std::map<uint32_t, Stream> streams_;  // by port ID
+  Streams streams_;
 };
 
 }  // namespace wsc_server

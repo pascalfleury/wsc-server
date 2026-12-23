@@ -21,6 +21,7 @@
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
+#include "src/shaping/universe_streams.h"
 
 namespace wsc_server {
 
@@ -35,7 +36,7 @@ struct SacnConfig {
       .merge = {},
       .loss_action = LossAction::kHold,
       .ranges = {}};
-  // Streams at once; a held stream lives until its universe is released.
+  // Streams at once; a held stream lives until a user ends it.
   Live<size_t> max_streams = 1024;
 };
 
@@ -62,8 +63,9 @@ class SacnStreams {
   SacnStreams(SacnConfig config, DatagramSender& sender, Metrics& metrics)
       : config_(std::move(config)),
         sender_(sender),
-        metrics_(metrics),
-        send_errors_(metrics.At({"outputs", "sacn", "send_errors"})) {}
+        send_errors_(metrics.At({"outputs", "sacn", "send_errors"})),
+        streams_(config_.stream, std::string(kName), metrics,
+                 config_.max_streams) {}
 
   // Applies a STREAM_CHANNELS packet with an sACN Transport Descriptor from
   // `source`. Failures carry a WSC error code (VALIDATION_FAILED, or
@@ -75,7 +77,7 @@ class SacnStreams {
   void Remove(SourceId source);
 
   // Each stream, for its locked ranges (D-23).
-  std::vector<UniverseStream*> Universes();
+  std::vector<UniverseStream*> Universes() { return streams_.Universes(); }
 
   // Sends every stream that is due, and every kAnnounceInterval the list of the
   // universes sent by multicast (E1.31 section 4.3); returns the next deadline
@@ -95,31 +97,24 @@ class SacnStreams {
       return H::combine(std::move(h), k.destination, k.universe);
     }
   };
-  struct Stream {
-    Stream(const UniverseStreamConfig& config, StreamName name,
-           StreamCounters counters)
-        : universe(config, std::move(name), counters) {}
-
-    UniverseStream universe;
+  struct State {
     UniverseFrame last_sent;  // repeated in the termination packets
     uint8_t sequence = 0;
   };
 
-  void Send(const Key& key, Stream& stream, const UniverseFrame& frame,
-            uint8_t options);
+  void Send(const Key& key, const UniverseStream& universe, State& state,
+            const UniverseFrame& frame, uint8_t options);
+  // E1.31 section 6.2.6: three packets with Stream_Terminated set.
+  void Terminate(const Key& key, const UniverseStream& universe, State& state);
   // Announces the universes when that is due; returns the next deadline.
   absl::Time Announce(absl::Time now);
   void SendDatagram(const Ipv4Endpoint& to, uint16_t universe,
                     const absl::StatusOr<size_t>& size);
 
   SacnConfig config_;
-  // The counters of a new stream.
-  StreamCounters CountersFor(const Key& key);
-
   DatagramSender& sender_;
-  Metrics& metrics_;
   Counter& send_errors_;
-  absl::flat_hash_map<Key, Stream> streams_;
+  UniverseStreams<Key, State> streams_;
   absl::Time announce_at_ = absl::InfiniteFuture();  // while there are streams
   // Encode scratch.
   std::array<uint8_t,

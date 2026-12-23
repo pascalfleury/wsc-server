@@ -148,6 +148,8 @@ On DMX-family streams, arbitration and loss behaviour are set per channel range.
 
 Release (stop sending; sACN stream termination) is an action for the whole universe, and only for a universe without exclusive ranges. It is not a safety action: what a DMX device does when the signal stops is set by its maker, and many hold the last value.
 
+A held stream goes on until a source writes to it or an operator ends it (=null= to its entry in =/state/outputs/{output}/held=). A stream with a locked range cannot be ended before the lock is released.
+
 Safety rule: exclusive ranges and exclusive streams have no default loss action. A range table with an exclusive range and no loss action is rejected when it is saved. Exclusive streams of other protocols (machine protocols, =MOTION= / =ENV= addresses) are refused with =STATE_ERROR(CONFIG_ERROR)= until a loss action is configured. Ranges chosen by the user on 2026-12-08.
 
 * D-24 Gateway-side target map for protocol-specific identifiers

@@ -21,12 +21,16 @@
 #include "absl/time/time.h"
 #include "libwsc/error.h"
 #include "libwsc/packet.h"
+#include "libwsc/status_macros.h"
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "src/artnet/artnet.h"
 #include "src/common/config_error.h"
 #include "src/common/host_port.h"
 #include "src/outputs/device_table.h"
+#include "src/platform/ip_address.h"
+#include "src/shaping/universe_buffer.h"
+#include "src/shaping/universe_stream.h"
 
 namespace wsc_server {
 
@@ -36,7 +40,8 @@ namespace {
 
 using config::Json;
 
-constexpr uint8_t kDefaultPriority = 100;  // as sACN's, for the merge
+// Art-Net has nothing that says a stream has ended.
+constexpr auto kNothing = [](const auto&...) {};
 
 // Of a node in the device table.
 std::string DeviceId(const Ipv4Address& ip, uint8_t bind_index) {
@@ -94,39 +99,20 @@ absl::Status ArtNetStreams::Apply(SourceId source, const wsc::Packet& packet) {
 
   const uint8_t priority = wsc::PriorityOf(td).value_or(kDefaultPriority);
 
-  auto it = streams_.find(key);
-  const bool inserted = it == streams_.end();
-  if (inserted && streams_.size() >= config_.max_streams.Get()) {
-    return wsc::Error(wsc::ErrorCode::kConfigError,
-                      absl::StrCat("already ", config_.max_streams.Get(),
-                                   " streams (/limits/streams)"));
-  }
-  if (inserted) {
-    it = streams_
-             .try_emplace(key, config_.stream,
-                          StreamName{.output = std::string(kName),
-                                     .where = key.destination
-                                                  ? ToString(*key.destination)
-                                                  : "all",
-                                     .universe = key.port_address},
-                          CountersFor(key))
-             .first;
-  }
-  if (absl::Status status = it->second.universe.Apply(
-          source, priority, channels->start_channel, channels->values);
-      !status.ok()) {
-    if (inserted) streams_.erase(it);  // no stream for a rejected first slice
-    return status;
-  }
+  RETURN_IF_ERROR(streams_.Apply(key, source, priority, *channels, [&key] {
+    const std::string where =
+        key.destination ? ToString(*key.destination) : "all";
+    return decltype(streams_)::Start{
+        .name = {.output = {}, .where = where, .universe = key.port_address},
+        .instance = where,
+        .state = 0};
+  }));
   UpdateActive();
   return absl::OkStatus();
 }
 
 void ArtNetStreams::Remove(SourceId source) {
-  absl::erase_if(streams_, [&](auto& entry) {
-    return entry.second.universe.Remove(source) ==
-           UniverseStream::Removal::kReleased;
-  });
+  streams_.Remove(source, kNothing);
   UpdateActive();
 }
 
@@ -172,38 +158,45 @@ absl::Time ArtNetStreams::ForgetSilentNodes(absl::Time now) {
 }
 
 absl::Time ArtNetStreams::Tick(absl::Time now) {
-  absl::Time next = ForgetSilentNodes(now);
   bool sent = false;
-  for (auto& [key, stream] : streams_) {
-    if (const UniverseFrame* frame = stream.universe.Poll(now)) {
-      // 1-255; 0 would turn the receiver's reordering off.
-      stream.sequence = static_cast<uint8_t>(stream.sequence % 255 + 1);
-      const absl::StatusOr<size_t> size =
-          artnet::EncodeDmx({.sequence = stream.sequence,
-                             .port_address = key.port_address,
-                             .slots = frame->channels()},
-                            packet_);
-      if (!size.ok()) {
-        send_errors_.Add();
-        LOG_EVERY_N_SEC(WARNING, 5)
-            << "Art-Net universe " << key.port_address << ": " << size.status();
-      } else if (!key.destination) {
-        sent |= SendToAll(std::span(packet_).first(*size), key.port_address);
-      } else {
-        Send(*key.destination, std::span(packet_).first(*size),
-             key.port_address);
-        sent = true;
-      }
-    }
-    next = std::min(next, stream.universe.NextDeadline());
-  }
+  // First: a silent node gets nothing more.
+  const absl::Time forget = ForgetSilentNodes(now);
+  const absl::Time send = streams_.Poll(
+      now,
+      [&](const Key& key, const UniverseStream& /*universe*/,
+          Sequence& sequence, const UniverseFrame& frame) {
+        sent |= SendFrame(key, sequence, frame);
+      },
+      kNothing);
+  UpdateActive();
   if (sent && config_.sync) {
     std::array<uint8_t, artnet::kSyncPacketSize> sync{};
     if (artnet::EncodeSync(sync).ok()) {
       for (const Ipv4Endpoint& to : config_.broadcast) Send(to, sync, 0);
     }
   }
-  return next;
+  return std::min(forget, send);
+}
+
+bool ArtNetStreams::SendFrame(const Key& key, Sequence& sequence,
+                              const UniverseFrame& frame) {
+  // 1-255; 0 would turn the receiver's reordering off.
+  sequence = static_cast<uint8_t>(sequence % 255 + 1);
+  const absl::StatusOr<size_t> size =
+      artnet::EncodeDmx({.sequence = sequence,
+                         .port_address = key.port_address,
+                         .slots = frame.channels()},
+                        packet_);
+  if (!size.ok()) {
+    send_errors_.Add();
+    LOG_EVERY_N_SEC(WARNING, 5)
+        << "Art-Net universe " << key.port_address << ": " << size.status();
+    return false;
+  }
+  const std::span<const uint8_t> packet = std::span(packet_).first(*size);
+  if (!key.destination) return SendToAll(packet, key.port_address);
+  Send(*key.destination, packet, key.port_address);
+  return true;
 }
 
 bool ArtNetStreams::SendToAll(std::span<const uint8_t> datagram,
@@ -233,19 +226,6 @@ void ArtNetStreams::Send(const Ipv4Endpoint& to,
     LOG_EVERY_N_SEC(WARNING, 5)
         << "Art-Net universe " << port_address << ": " << status;
   }
-}
-
-std::vector<UniverseStream*> ArtNetStreams::Universes() {
-  std::vector<UniverseStream*> universes;
-  universes.reserve(streams_.size());
-  for (auto& [key, stream] : streams_) universes.push_back(&stream.universe);
-  return universes;
-}
-
-StreamCounters ArtNetStreams::CountersFor(const Key& key) {
-  return metrics_.Stream({"outputs", std::string(kName), "streams"},
-                         {key.destination ? ToString(*key.destination) : "all",
-                          absl::StrCat(key.port_address)});
 }
 
 }  // namespace wsc_server

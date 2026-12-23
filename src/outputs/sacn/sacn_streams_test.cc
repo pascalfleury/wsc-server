@@ -215,6 +215,21 @@ TEST_F(SacnStreamsTest, MergesSourcesAndDropsALostOne) {
   EXPECT_THAT(View(sender_.sent[1]).slots().first(2), ElementsAre(10, 50));
 }
 
+// Without a source a stream holds its levels for ever, unless a user ends it.
+TEST_F(SacnStreamsTest, AHeldStreamCanBeEnded) {
+  const std::vector<uint8_t> values(4, 1);
+  ASSERT_TRUE(streams_.Apply(kSource, Channels(1, 1, values)).ok());
+  streams_.Tick(kStart);
+  ASSERT_FALSE(streams_.Universes().front()->End());  // it has a source
+  streams_.Remove(kSource);
+  ASSERT_EQ(streams_.stream_count(), 1u);
+  ASSERT_TRUE(streams_.Universes().front()->End());
+  streams_.Tick(kStart);
+  EXPECT_EQ(streams_.stream_count(), 0u);
+  ASSERT_EQ(sender_.sent.size(), 4u);
+  EXPECT_EQ(sender_.sent[3].bytes[112], e131::kOptionStreamTerminated);
+}
+
 TEST_F(SacnStreamsTest, ReleasedStreamSendsThreeTerminationPackets) {
   SacnConfig config{.cid = SacnCid(kServerId, "main")};
   config.stream.loss_action = LossAction::kRelease;

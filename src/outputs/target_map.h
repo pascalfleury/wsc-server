@@ -7,6 +7,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "libwsc/address.h"
 #include "libwsc/types.h"
@@ -42,6 +44,32 @@ struct TemplateFields {
 // did not come from it.
 std::optional<TemplateFields> MatchTemplate(std::string_view text,
                                             std::string_view filled);
+
+// The entry of an output's map that a message takes, with the indices in the
+// message's address.
+template <typename Mapping>
+struct MapMatch {
+  const Mapping* mapping;
+  AddressPattern::Indices indices;
+};
+
+// The first entry for `address`, among those that fits(entry): of a cue with
+// `action`, or of a parameter without one.
+template <typename Mapping>
+std::optional<MapMatch<Mapping>> FindMapping(
+    const std::vector<Mapping>& map, const wsc::Segments& address,
+    std::optional<wsc::CueAction> action, auto fits) {
+  for (const Mapping& mapping : map) {
+    if (mapping.cue != action.has_value()) continue;
+    if (mapping.action && mapping.action != action) continue;
+    if (!fits(mapping)) continue;
+    if (auto indices = mapping.address.Match(address)) {
+      return MapMatch<Mapping>{.mapping = &mapping,
+                               .indices = *std::move(indices)};
+    }
+  }
+  return std::nullopt;
+}
 
 }  // namespace wsc_server
 

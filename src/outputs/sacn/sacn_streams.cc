@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <set>
 #include <span>
 #include <string>
@@ -10,7 +11,6 @@
 #include <variant>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -21,6 +21,8 @@
 #include "libwsc/transport.h"
 #include "libwsc/types.h"
 #include "src/e131/e131.h"
+#include "src/shaping/universe_buffer.h"
+#include "src/shaping/universe_stream.h"
 
 namespace wsc_server {
 
@@ -53,60 +55,34 @@ absl::Status SacnStreams::Apply(SourceId source, const wsc::Packet& packet) {
     return Invalid("sACN needs an IPv4 address or the MC flag");
   }
 
-  const uint8_t priority = wsc::PriorityOf(td).value_or(e131::kDefaultPriority);
+  const uint8_t priority = wsc::PriorityOf(td).value_or(kDefaultPriority);
   if (priority > e131::kMaxPriority) {
     return Invalid(absl::StrCat("sACN priority ", priority, " is not in 0-",
                                 e131::kMaxPriority));
   }
 
-  auto it = streams_.find(key);
-  const bool inserted = it == streams_.end();
-  if (inserted && streams_.size() >= config_.max_streams.Get()) {
-    return wsc::Error(wsc::ErrorCode::kConfigError,
-                      absl::StrCat("already ", config_.max_streams.Get(),
-                                   " streams (/limits/streams)"));
-  }
-  if (inserted) {
-    it = streams_
-             .try_emplace(key, config_.stream,
-                          StreamName{.output = std::string(kName),
-                                     .where = ToString(key.destination),
-                                     .universe = key.universe},
-                          CountersFor(key))
-             .first;
-  }
-  if (absl::Status status = it->second.universe.Apply(
-          source, priority, channels->start_channel, channels->values);
-      !status.ok()) {
-    if (inserted) streams_.erase(it);  // no stream for a rejected first slice
-    return status;
-  }
-  return absl::OkStatus();
-}
-
-void SacnStreams::Remove(SourceId source) {
-  absl::erase_if(streams_, [&](auto& entry) {
-    auto& [key, stream] = entry;
-    if (stream.universe.Remove(source) != UniverseStream::Removal::kReleased) {
-      return false;
-    }
-    // E1.31 section 6.2.6: three packets with Stream_Terminated set.
-    for (int i = 0; i < 3; ++i) {
-      Send(key, stream, stream.last_sent, e131::kOptionStreamTerminated);
-    }
-    return true;
+  return streams_.Apply(key, source, priority, *channels, [&key] {
+    const std::string where = ToString(key.destination);
+    return decltype(streams_)::Start{
+        .name = {.output = {}, .where = where, .universe = key.universe},
+        .instance = where,
+        .state = {}};
   });
 }
 
+void SacnStreams::Remove(SourceId source) {
+  streams_.Remove(source, std::bind_front(&SacnStreams::Terminate, this));
+}
+
 absl::Time SacnStreams::Tick(absl::Time now) {
-  absl::Time next = absl::InfiniteFuture();
-  for (auto& [key, stream] : streams_) {
-    if (const UniverseFrame* frame = stream.universe.Poll(now)) {
-      stream.last_sent = *frame;
-      Send(key, stream, *frame, 0);
-    }
-    next = std::min(next, stream.universe.NextDeadline());
-  }
+  const absl::Time next = streams_.Poll(
+      now,
+      [this](const Key& key, const UniverseStream& universe, State& state,
+             const UniverseFrame& frame) {
+        state.last_sent = frame;
+        Send(key, universe, state, frame, 0);
+      },
+      std::bind_front(&SacnStreams::Terminate, this));
   return std::min(next, Announce(now));
 }
 
@@ -121,11 +97,11 @@ absl::Time SacnStreams::Announce(absl::Time now) {
   // As ETC's library does, without the universes sent only by unicast: a
   // receiver that joins their group hears nothing.
   std::set<uint16_t> multicast;
-  for (const auto& [key, stream] : streams_) {
+  streams_.ForEachKey([&multicast](const Key& key) {
     if (key.destination.address == e131::MulticastAddress(key.universe)) {
       multicast.insert(key.universe);
     }
-  }
+  });
   const std::vector<uint16_t> universes(multicast.begin(), multicast.end());
   const size_t pages = (universes.size() + e131::kMaxUniversesPerPage - 1) /
                        e131::kMaxUniversesPerPage;
@@ -148,14 +124,22 @@ absl::Time SacnStreams::Announce(absl::Time now) {
   return announce_at_;
 }
 
-void SacnStreams::Send(const Key& key, Stream& stream,
-                       const UniverseFrame& frame, uint8_t options) {
+void SacnStreams::Terminate(const Key& key, const UniverseStream& universe,
+                            State& state) {
+  for (int i = 0; i < 3; ++i) {
+    Send(key, universe, state, state.last_sent, e131::kOptionStreamTerminated);
+  }
+}
+
+void SacnStreams::Send(const Key& key, const UniverseStream& universe,
+                       State& state, const UniverseFrame& frame,
+                       uint8_t options) {
   const absl::StatusOr<size_t> size =
       e131::Encode({.cid = config_.cid,
                     .source_name = config_.source_name,
-                    .priority = stream.universe.priority(),
+                    .priority = universe.priority(),
                     .sync_address = 0,
-                    .sequence = stream.sequence++,
+                    .sequence = state.sequence++,
                     .options = options,
                     .universe = key.universe,
                     .slots = frame.channels()},
@@ -174,19 +158,6 @@ void SacnStreams::SendDatagram(const Ipv4Endpoint& to, uint16_t universe,
     LOG_EVERY_N_SEC(WARNING, 5)
         << "sACN universe " << universe << ": " << status;
   }
-}
-
-std::vector<UniverseStream*> SacnStreams::Universes() {
-  std::vector<UniverseStream*> universes;
-  universes.reserve(streams_.size());
-  for (auto& [key, stream] : streams_) universes.push_back(&stream.universe);
-  return universes;
-}
-
-StreamCounters SacnStreams::CountersFor(const Key& key) {
-  return metrics_.Stream(
-      {"outputs", std::string(kName), "streams"},
-      {ToString(key.destination), absl::StrCat(key.universe)});
 }
 
 }  // namespace wsc_server

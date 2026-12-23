@@ -21,6 +21,7 @@
 #include "src/core/version.h"
 #include "src/midi/midi.h"
 #include "src/outputs/device_table.h"
+#include "src/platform/ip_address.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/api/usb_id.h"
 
@@ -447,6 +448,68 @@ absl::Status RegisterGenerationInfo(config::LiveNodes& info,
        }});
 }
 
+namespace {
+
+using Streams = std::span<UniverseStream* const>;
+
+// Runs `use` on the output's strand and waits for its result; nullopt when
+// there is none in time. It may still run then, so it must own what it uses.
+template <typename Result>
+std::optional<Result> OnStrand(const WithStreams& with_streams,
+                               std::function<Result(Streams)> use) {
+  auto promise = std::make_shared<std::promise<Result>>();
+  std::future<Result> result = promise->get_future();
+  with_streams([promise, use = std::move(use)](Streams streams) {
+    promise->set_value(use(streams));
+  });
+  if (result.wait_for(kStrandWait) != std::future_status::ready) {
+    return std::nullopt;
+  }
+  return result.get();
+}
+
+absl::Status NoAnswer(std::string_view path) {
+  return config::Error(config::kInternal, absl::StrCat(path, " did not answer"),
+                       {});
+}
+
+config::ValueError ErrorAt(std::string_view path, const std::string& key,
+                           std::string_view code, std::string_view message) {
+  return {.path = absl::StrCat(
+              path, config::FormatPointer(std::vector<std::string>{key})),
+          .code = std::string(code),
+          .message = std::string(message),
+          .params = Json::object()};
+}
+
+// The check of a node whose keys a patch can only set to null.
+std::function<absl::Status(const Json&)> OnlyNulls(const std::string& path,
+                                                   const std::string& code,
+                                                   const std::string& message) {
+  return [=](const Json& patch) -> absl::Status {
+    std::vector<config::ValueError> errors;
+    if (!patch.is_object()) {
+      errors.push_back({.path = path,
+                        .code = "type",
+                        .message = "the patch must be an object",
+                        .params = {{"expected", Json::array({"object"})}}});
+    } else {
+      for (const auto& [name, value] : patch.items()) {
+        if (!value.is_null()) {
+          errors.push_back(ErrorAt(path, name, code, message));
+        }
+      }
+    }
+    return errors.empty() ? absl::OkStatus() : config::ValidationFailed(errors);
+  };
+}
+
+std::string HeldKey(const StreamName& name) {
+  return absl::StrCat(name.universe, "@", name.where);
+}
+
+}  // namespace
+
 absl::Status RegisterLocks(config::LiveNodes& state, std::string_view output,
                            RangeLocks& locks, const WithStreams& with_streams) {
   const std::string path = absl::StrCat("/outputs/", output, "/locks");
@@ -490,54 +553,82 @@ absl::Status RegisterLocks(config::LiveNodes& state, std::string_view output,
        .patch = [by_key, &locks, with_streams,
                  path](const Json& patch) -> absl::Status {
          // Releasing a lock that is not there changes nothing. On the strand,
-         // or a stream could start with a lock that is being released. The
-         // patch is copied and the promise shared: the post may run after a
-         // timed-out wait.
-         auto promise = std::make_shared<std::promise<void>>();
-         const std::future<void> done = promise->get_future();
-         with_streams([patch, by_key, &locks,
-                       promise](std::span<UniverseStream* const> streams) {
-           for (const auto& [key, lock] : by_key()) {
-             if (!patch.contains(key)) continue;
-             // Its stream may not have started since the restart.
-             locks.Release(lock.stream, lock.range.first, lock.range.last);
-             for (UniverseStream* stream : streams) {
-               if (stream->name() == lock.stream) {
-                 stream->Release(lock.range.first, lock.range.last);
+         // or a stream could start with a lock that is being released.
+         const std::optional<bool> done = OnStrand<bool>(
+             with_streams, [patch, by_key, &locks](Streams streams) {
+               for (const auto& [key, lock] : by_key()) {
+                 if (!patch.contains(key)) continue;
+                 // Its stream may not have started since the restart.
+                 locks.Release(lock.stream, lock.range.first, lock.range.last);
+                 for (UniverseStream* stream : streams) {
+                   if (stream->name() == lock.stream) {
+                     stream->Release(lock.range.first, lock.range.last);
+                   }
+                 }
                }
-             }
-           }
-           promise->set_value();
-         });
-         if (done.wait_for(kStrandWait) != std::future_status::ready) {
-           return config::Error(config::kInternal,
-                                absl::StrCat(path, " did not answer"), {});
-         }
-         return absl::OkStatus();
+               return true;
+             });
+         return done ? absl::OkStatus() : NoAnswer(path);
        },
-       .check = [path](const Json& patch) -> absl::Status {
-         std::vector<config::ValueError> errors;
-         if (!patch.is_object()) {
-           errors.push_back(
-               {.path = path,
-                .code = "type",
-                .message = "a patch of locks is an object",
-                .params = {{"expected", Json::array({"object"})}}});
-         } else {
-           for (const auto& [name, value] : patch.items()) {
-             if (value.is_null()) continue;
-             errors.push_back(
-                 {.path = absl::StrCat(
-                      path,
-                      config::FormatPointer(std::vector<std::string>{name})),
-                  .code = "release_only",
-                  .message = "a lock can only be released: set it to null",
-                  .params = Json::object()});
-           }
-         }
-         return errors.empty() ? absl::OkStatus()
-                               : config::ValidationFailed(errors);
-       }});
+       .check = OnlyNulls(path, "release_only",
+                          "a lock can only be released: set it to null")});
+}
+
+absl::Status RegisterHeld(config::LiveNodes& state, std::string_view output,
+                          const WithStreams& with_streams) {
+  const std::string path = absl::StrCat("/outputs/", output, "/held");
+  return state.Register(
+      {.path = path,
+       .schema = {{"type", {"object", "null"}},
+                  {"description",
+                   "Streams that no source feeds any more and that keep "
+                   "sending their last levels (loss_action \"hold\"), until a "
+                   "source feeds them again or they are ended by setting the "
+                   "key to null (D-23)."},
+                  {"additionalProperties",
+                   Object({{"universe", {{"type", "integer"}}},
+                           {"where", {{"type", "string"}}},
+                           {"locked", {{"type", "boolean"}}}})}},
+       .get =
+           [with_streams] {
+             return OnStrand<Json>(
+                        with_streams,
+                        [](Streams streams) {
+                          Json list = Json::object();
+                          for (const UniverseStream* stream : streams) {
+                            if (!stream->held()) continue;
+                            const StreamName& name = stream->name();
+                            list[HeldKey(name)] = {
+                                {"universe", name.universe},
+                                {"where", name.where},
+                                {"locked", !stream->Locks().empty()}};
+                          }
+                          return list;
+                        })
+                 .value_or(Json());
+           },
+       .patch = [with_streams, path](const Json& patch) -> absl::Status {
+         // Ending a stream that is not held, or gone, changes nothing.
+         const auto errors = OnStrand<std::vector<config::ValueError>>(
+             with_streams, [patch, path](Streams streams) {
+               std::vector<config::ValueError> locked;
+               for (UniverseStream* stream : streams) {
+                 const std::string key = HeldKey(stream->name());
+                 if (!stream->held() || !patch.contains(key)) continue;
+                 if (!stream->End()) {
+                   locked.push_back(ErrorAt(
+                       path, key, "locked",
+                       "the stream has locked channels: release them first"));
+                 }
+               }
+               return locked;
+             });
+         if (!errors) return NoAnswer(path);
+         return errors->empty() ? absl::OkStatus()
+                                : config::ValidationFailed(*errors);
+       },
+       .check = OnlyNulls(path, "end_only",
+                          "a held stream can only be ended: set it to null")});
 }
 
 }  // namespace wsc_server
