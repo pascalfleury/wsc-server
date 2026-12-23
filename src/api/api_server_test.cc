@@ -297,6 +297,31 @@ TEST_F(ApiServerTest, StreamsInfoChanges) {
   EXPECT_TRUE(event["patch"]["n"].is_number()) << event;
 }
 
+TEST_F(ApiServerTest, ReadsSlowNodesLessOftenForTheChangeStream) {
+  std::atomic<int> read = 0;
+  std::atomic<int> read_slow = 0;
+  const auto node = [](const char* path, std::atomic<int>& count, bool slow) {
+    return config::LiveTree::Node{.path = path,
+                                  .schema = {{"type", "integer"}},
+                                  .get = [&count] { return Json(++count); },
+                                  .slow = slow};
+  };
+  ASSERT_TRUE(info_.Register(node("/count", read, false)).ok());
+  ASSERT_TRUE(info_.Register(node("/slow", read_slow, true)).ok());
+  httplib::Client stream_client("127.0.0.1", api_->port());
+  std::string received;
+  const httplib::Result ended =
+      stream_client.Get("/api/v1/events", [&](const char* data, size_t size) {
+        received.append(data, size);
+        return !received.contains("/slow");
+      });
+  info_.Unregister("/count");
+  info_.Unregister("/slow");
+  EXPECT_GE(read, 10);
+  EXPECT_THAT(read_slow, testing::AllOf(testing::Ge(2), testing::Le(3)));
+  EXPECT_FALSE(received.contains("null")) << received;  // it never went away
+}
+
 TEST_F(ApiServerTest, LimitsTheOpenChangeStreams) {
   httplib::Client first("127.0.0.1", api_->port());
   std::atomic<bool> streaming = false;

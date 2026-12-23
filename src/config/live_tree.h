@@ -2,6 +2,7 @@
 #define WSC_SERVER_SRC_CONFIG_LIVE_TREE_H_
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -32,6 +33,9 @@ class LiveTree {
     std::function<absl::Status(const Json& patch)> patch = nullptr;
     // Whether `patch` may be given that patch. Null: always.
     std::function<absl::Status(const Json& patch)> check = nullptr;
+    // Its value is large and changes all the time: who follows the tree
+    // reads it less often.
+    bool slow = false;
   };
 
   // Fails when the path overlaps another node's.
@@ -46,9 +50,10 @@ class LiveTree {
   [[nodiscard]] absl::StatusOr<Json> Get(std::string_view path) const
       ABSL_LOCKS_EXCLUDED(mutex_);
 
-  // Each node's path and current value.
-  [[nodiscard]] std::vector<std::pair<std::string, Json>> Values() const
-      ABSL_LOCKS_EXCLUDED(mutex_);
+  // Each node's path and current value; without `slow`, no value for the
+  // slow nodes.
+  [[nodiscard]] std::vector<std::pair<std::string, std::optional<Json>>> Values(
+      bool slow) const ABSL_LOCKS_EXCLUDED(mutex_);
 
   // Hands `patch`, a merge patch of the value at `path`, to the nodes it
   // reaches, each its own part rooted at the node's path. Fails with

@@ -1,6 +1,7 @@
 #include "src/config/live_tree.h"
 
 #include <algorithm>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -45,12 +46,15 @@ absl::StatusOr<Json> LiveTree::Get(std::string_view path) const {
   return NotFound(path);
 }
 
-std::vector<std::pair<std::string, Json>> LiveTree::Values() const {
+std::vector<std::pair<std::string, std::optional<Json>>> LiveTree::Values(
+    bool slow) const {
   const absl::ReaderMutexLock lock(mutex_);
-  std::vector<std::pair<std::string, Json>> values;
+  std::vector<std::pair<std::string, std::optional<Json>>> values;
   values.reserve(entries_.size());
   for (const Entry& entry : entries_) {
-    values.emplace_back(entry.node.path, entry.node.get());
+    std::optional<Json> value;
+    if (slow || !entry.node.slow) value = entry.node.get();
+    values.emplace_back(entry.node.path, std::move(value));
   }
   return values;
 }

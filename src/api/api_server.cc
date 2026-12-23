@@ -197,14 +197,17 @@ std::optional<uint64_t> IfMatch(const httplib::Request& req) {
 
 // Every kCoalesce while a client follows the stream, sends a merge patch for
 // each state and info node whose value changed (CONFIG.org, "Change
-// stream"). A node that appears sends its value, one that goes sends null.
+// stream"); a slow node's every kSlowRounds times that. A node that appears
+// sends its value, one that goes sends null.
 void WatchTrees(const std::stop_token& stop, const LiveTree& state,
                 const LiveTree& info, EventLog& events) {
   constexpr auto kCoalesce = std::chrono::milliseconds(100);
+  constexpr uint64_t kSlowRounds = 10;
   const std::array<std::pair<std::string_view, const LiveTree*>, 2> trees = {
       {{"state", &state}, {"info", &info}}};
   std::array<std::map<std::string, Json>, 2> last;
   bool watching = false;  // last holds the values the readers know
+  uint64_t round = 0;     // since a reader came
   std::mutex mutex;
   std::condition_variable_any never;
   std::unique_lock lock(mutex);
@@ -212,32 +215,33 @@ void WatchTrees(const std::stop_token& stop, const LiveTree& state,
          !stop.stop_requested()) {
     if (events.readers() == 0) {
       watching = false;
+      round = 0;
       continue;
     }
+    const bool slow = round++ % kSlowRounds == 0;
     for (size_t i = 0; i < trees.size(); ++i) {
       const auto& [name, tree] = trees[i];
+      const auto send = [&events, &watching, name](const std::string& path,
+                                                   const Json& patch) {
+        if (!watching) return;
+        events.Append(
+            DumpJson(Json({{"tree", name}, {"path", path}, {"patch", patch}})));
+      };
       std::map<std::string, Json> now;
-      for (auto& [path, value] : tree->Values()) {
-        now.emplace(std::move(path), std::move(value));
-      }
-      if (watching) {
-        const auto send = [&events, name](const std::string& path,
-                                          const Json& patch) {
-          events.Append(DumpJson(
-              Json({{"tree", name}, {"path", path}, {"patch", patch}})));
-        };
-        for (const auto& [path, value] : last[i]) {
-          if (!now.contains(path)) send(path, nullptr);
+      for (auto& [path, value] : tree->Values(slow)) {
+        auto old = last[i].extract(path);
+        if (!value) {  // not read this time
+          if (!old.empty()) now.insert(std::move(old));
+          continue;
         }
-        for (const auto& [path, value] : now) {
-          const auto old = last[i].find(path);
-          if (old == last[i].end()) {
-            send(path, value);
-          } else if (old->second != value) {
-            send(path, MergeDiff(old->second, value));
-          }
+        if (old.empty()) {
+          send(path, *value);
+        } else if (old.mapped() != *value) {
+          send(path, MergeDiff(old.mapped(), *value));
         }
+        now.emplace(path, *std::move(value));
       }
+      for (const auto& [path, value] : last[i]) send(path, nullptr);  // gone
       last[i] = std::move(now);
     }
     watching = true;

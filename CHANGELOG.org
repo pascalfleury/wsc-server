@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The change stream sends =/info/metrics= once a second instead of ten times, which saves work and network traffic with many universes.
 - The JSON API refuses requests that a foreign web page makes a browser send. If you reach the server by an Internet name such as =stage.example.org=, add it to =/server/api_hosts=; IP addresses and local names work as before.
 - When stored settings no longer fit and are left out, the server keeps them in =config.json.bak= before it writes =config.json= again.
 

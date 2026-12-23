@@ -300,7 +300,8 @@ absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
   RETURN_IF_ERROR(info.Register(
       {.path = "/metrics",
        .schema = Object({{"since_start", kObject}, {"since_restart", kObject}}),
-       .get = [&metrics] { return MetricsJson(metrics.Read()); }}));
+       .get = [&metrics] { return MetricsJson(metrics.Read()); },
+       .slow = true}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/server",
        .schema = Object({{"id", kString},
