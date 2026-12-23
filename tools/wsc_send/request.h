@@ -55,6 +55,10 @@ absl::StatusOr<std::vector<uint8_t>> EncodeChannels(
 // STATE_QUERY(KEEPALIVE).
 std::vector<uint8_t> EncodeKeepalive(uint32_t id);
 
+// Whether the message is feedback, which the server sends to every client
+// unasked, and so no reply.
+bool IsFeedback(std::span<const uint8_t> message);
+
 // The server's reply to packet `id`: OK for STATE_ANSWER(SUCCESS); otherwise
 // a status naming the answer status or the STATE_ERROR code and message.
 absl::Status CheckReply(std::span<const uint8_t> reply, uint32_t id);

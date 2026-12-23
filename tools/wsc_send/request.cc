@@ -138,6 +138,13 @@ std::vector<uint8_t> EncodeKeepalive(uint32_t id) {
            .type = wsc::QueryType::kKeepalive, .target_id = {}, .extra = {}}});
 }
 
+bool IsFeedback(std::span<const uint8_t> message) {
+  const absl::StatusOr<wsc::Packet> packet = wsc::Decode(message);
+  if (!packet.ok()) return false;
+  const auto* answer = std::get_if<wsc::StateAnswer>(&packet->body);
+  return answer != nullptr && answer->query_id == 0;
+}
+
 absl::Status CheckReply(std::span<const uint8_t> reply, uint32_t id) {
   const absl::StatusOr<wsc::Packet> packet = wsc::Decode(reply);
   if (!packet.ok()) {

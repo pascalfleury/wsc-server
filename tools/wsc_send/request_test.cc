@@ -171,6 +171,21 @@ TEST(CheckReplyTest, AcceptsOnlyASuccessAnswerToOurId) {
   EXPECT_FALSE(CheckReply(answer(7, wsc::AnswerStatus::kBusy), 7).ok());
 }
 
+TEST(IsFeedbackTest, TellsFeedbackFromReplies) {
+  const auto answer = [](uint32_t query_id) {
+    return EncodeOrDie(
+        {.header = {.flags = 0, .id = 100},
+         .transport = std::nullopt,
+         .body = wsc::StateAnswer{.query_id = query_id,
+                                  .status = wsc::AnswerStatus::kSuccess,
+                                  .format = {},
+                                  .data = {}}});
+  };
+  EXPECT_TRUE(IsFeedback(answer(0)));
+  EXPECT_FALSE(IsFeedback(answer(7)));
+  EXPECT_FALSE(IsFeedback(std::vector<uint8_t>(30, 0xAB)));
+}
+
 TEST(CheckReplyTest, ReportsStateErrorCodeAndMessage) {
   const std::vector<uint8_t> error =
       EncodeOrDie({.header = {.flags = 0, .id = 7},

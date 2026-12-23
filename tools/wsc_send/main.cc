@@ -59,6 +59,7 @@ class Client {
         url, {.on_open = [this] { Set([](Client& c) { c.open_ = true; }); },
               .on_message =
                   [this](std::vector<uint8_t> bytes) {
+                    if (IsFeedback(bytes)) return;
                     Set([&bytes](Client& c) {
                       if (!c.reply_) c.reply_ = std::move(bytes);
                     });
