@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <system_error>
@@ -222,6 +223,25 @@ TEST_F(ConfigStoreTest, DropsAStoredSubtreeThatNoLongerFits) {
   const auto store = OpenStore();
   EXPECT_EQ(store->Get("/outputs/artnet/merge").value(), "htp");
   EXPECT_EQ(store->Get("/server/name").value(), "kept");
+}
+
+TEST_F(ConfigStoreTest, KeepsACopyOfTheFileBeforeDroppedValuesLeaveIt) {
+  const std::string before = R"({"outputs": {"artnet": {"merge": "xtp"}}})";
+  std::filesystem::create_directories(dir_);
+  std::ofstream(file()) << before;
+  const std::filesystem::path copy = dir_ / "config.json.bak";
+  const auto store = OpenStore();
+  EXPECT_FALSE(std::filesystem::exists(copy));  // the file still has them
+  ASSERT_TRUE(store->Patch("/server/name", "Desk").ok());
+  EXPECT_FALSE(Saved().contains("outputs"));
+  const auto text = [&copy] {
+    std::ifstream in(copy);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  EXPECT_EQ(text(), before);
+  // Later changes leave the copy alone.
+  ASSERT_TRUE(store->Patch("/server/name", "Desk 2").ok());
+  EXPECT_EQ(text(), before);
 }
 
 // A null in the file means "not set", as in a patch: the default stays.

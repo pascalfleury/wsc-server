@@ -145,6 +145,8 @@ Each =cfg= value comes from the first of these layers that sets it:
 2. flags: what the command line changed from the flag's default (e.g. =--artnet_strict=);
 3. defaults: the component's built-in value.
 
+When the server starts, it checks the stored values of each node as it checks a patch. If they do not fit, for example after a change of =config.json= by hand or with the file of another version, the server logs why, leaves out all stored values of that node and runs with the other layers. The file keeps them until the next =cfg= patch. Before that patch writes the file, the server copies it to =<state_dir>/config.json.bak=, in place of an earlier copy.
+
 The effective tree is what components run with. Each layer is readable on its own, so a client can show where a value comes from, and where a flag differs from the stored value.
 
 * Partial reads and writes

@@ -66,7 +66,8 @@ class ConfigStore {
   // subtree (an object with only those keys). Fails when the path overlaps
   // another node's, the schema has faults (SchemaFaults), or the defaults
   // and flags break the schema. A stored
-  // subtree that breaks the schema is dropped, with a warning.
+  // subtree that breaks the schema is dropped, with a warning; the file is
+  // copied to "<file>.bak" before a change writes it without them.
   absl::Status Register(ConfigNode node, Json flags = Json::object())
       ABSL_LOCKS_EXCLUDED(commit_, mutex_);
 
@@ -164,6 +165,8 @@ class ConfigStore {
   std::map<int, std::function<void(const Change&)>> listeners_
       ABSL_GUARDED_BY(commit_);
   int next_listener_ ABSL_GUARDED_BY(commit_) = 0;
+  // The file holds values that Register() dropped.
+  bool dropped_ ABSL_GUARDED_BY(commit_) = false;
   uint64_t revision_ ABSL_GUARDED_BY(mutex_) = 1;
 };
 

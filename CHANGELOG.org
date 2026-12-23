@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- When stored settings no longer fit and are left out, the server keeps them in =config.json.bak= before it writes =config.json= again.
 
 * 0.4.2 (2026-12-23)
 - Builds with the Clang presets compile only what changed; the server is unchanged.

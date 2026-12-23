@@ -63,6 +63,28 @@ void MergeAt(Json& tree, const Pointer& path, const Json& patch) {
   }
 }
 
+absl::StatusOr<std::string> ReadFile(const std::filesystem::path& file) {
+  std::ifstream in(file, std::ios::binary);
+  std::stringstream text;
+  text << in.rdbuf();
+  if (!in) {
+    return absl::DataLossError(
+        absl::StrCat("cannot read \"", file.string(), "\""));
+  }
+  return std::move(text).str();
+}
+
+// Copies `file` to "<file>.bak", in place of an earlier copy.
+absl::Status BackUp(const std::filesystem::path& file) {
+  const absl::StatusOr<std::string> text = ReadFile(file);
+  if (!text.ok()) return text.status();
+  std::filesystem::path copy = file;
+  copy += ".bak";
+  LOG(WARNING) << "the config with the dropped values is kept in \""
+               << copy.string() << "\"";
+  return WriteFileAtomically(copy, *text);
+}
+
 // x-restart-api implies x-restart.
 bool RestartOnly(const Json& schema) {
   return schema.is_object() && (schema.value("x-restart", false) ||
@@ -76,11 +98,10 @@ absl::StatusOr<std::unique_ptr<ConfigStore>> ConfigStore::Open(
   Json stored = Json::object();
   std::error_code ec;
   if (std::filesystem::exists(file, ec)) {
-    std::ifstream in(file, std::ios::binary);
-    std::stringstream text;
-    text << in.rdbuf();
-    stored = Json::parse(text.str(), nullptr, false);
-    if (!in || !stored.is_object()) {
+    const absl::StatusOr<std::string> text = ReadFile(file);
+    if (!text.ok()) return text.status();
+    stored = Json::parse(*text, nullptr, false);
+    if (!stored.is_object()) {
       return absl::DataLossError(absl::StrCat(
           "\"", file.string(), "\" is not a JSON object; fix or remove it"));
     }
@@ -157,6 +178,7 @@ absl::Status ConfigStore::Register(ConfigNode config, Json flags) {
       LOG(WARNING) << "stored config " << e.path << ": " << e.message;
     }
     LOG(WARNING) << "dropping the stored values of " << node.config.path;
+    dropped_ = true;
     MergeAt(stored_, node.path, nullptr);
     Prune(stored_);
     effective = std::move(base);
@@ -310,12 +332,13 @@ absl::StatusOr<uint64_t> ConfigStore::Patch(std::string_view path,
   std::optional<Json> stored = *std::move(plan);
   if (!stored) return revision();
 
-  if (const absl::Status saved =
-          WriteFileAtomically(file_, stored->dump(2) + "\n");
-      !saved.ok()) {
+  absl::Status saved = dropped_ ? BackUp(file_) : absl::OkStatus();
+  if (saved.ok()) saved = WriteFileAtomically(file_, stored->dump(2) + "\n");
+  if (!saved.ok()) {
     LOG(ERROR) << "config not saved: " << saved;
     return Error(kInternal, "the configuration could not be saved");
   }
+  dropped_ = false;
   uint64_t revision = 0;
   {
     const absl::MutexLock lock(mutex_);
