@@ -1,6 +1,7 @@
 #ifndef WSC_SERVER_SRC_TRANSLATORS_SACN_SACN_RECEIVER_H_
 #define WSC_SERVER_SRC_TRANSLATORS_SACN_SACN_RECEIVER_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -58,6 +59,7 @@ class SacnReceiver {
     SourceId id;
     uint8_t sequence;
     absl::Time last_seen;
+    size_t slots = 0;  // the most it has sent in a packet
   };
   struct Universe {
     explicit Universe(Live<size_t> max_sources)

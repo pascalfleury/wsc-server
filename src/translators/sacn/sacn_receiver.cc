@@ -1,6 +1,7 @@
 #include "src/translators/sacn/sacn_receiver.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <span>
 #include <utility>
@@ -11,6 +12,7 @@
 #include "absl/time/time.h"
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
+#include "src/shaping/universe_buffer.h"
 #include "src/shaping/universe_merge.h"
 
 namespace wsc_server {
@@ -68,7 +70,16 @@ void SacnReceiver::OnData(const e131::DataPacket& packet, absl::Time now) {
     Changed(packet.universe, universe);
     return;
   }
-  if (!universe.merge.Apply(source.id, packet.priority, 1, packet.slots).ok()) {
+  // Channels that the source no longer sends go to 0: this merge, and those of
+  // the outputs, would keep their last levels.
+  std::array<uint8_t, UniverseBuffer::kChannels> padded{};
+  std::span<const uint8_t> slots = packet.slots;
+  if (slots.size() < source.slots) {
+    std::ranges::copy(slots, padded.begin());
+    slots = std::span(padded).first(source.slots);
+  }
+  source.slots = slots.size();
+  if (!universe.merge.Apply(source.id, packet.priority, 1, slots).ok()) {
     if (inserted) universe.sources.erase(it);  // too many sources
     return;
   }

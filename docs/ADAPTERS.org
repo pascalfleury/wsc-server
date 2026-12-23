@@ -117,6 +117,7 @@ A transition bridge: lets existing sACN consoles drive the gateway until they sp
   - highest priority source wins per universe; equal priorities merge HTP;
   - out-of-order packets (up to 19 behind, E1.31 6.7.2) and preview packets are dropped;
   - source loss after 2.5 s;
+  - channels that a source no longer sends, because its packets are shorter than before, go to 0;
   - universe synchronisation: data with a sync address waits for its sync packet once one has been seen; when sync packets stop for 2.5 s it is processed at once, unless the source sets Force_Synchronization;
   - stream termination flag: the source leaves at once and its data is ignored;
   - packets carrying the server's own output CIDs are ignored, so an output on an input universe cannot loop back.

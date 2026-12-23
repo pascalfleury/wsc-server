@@ -131,6 +131,16 @@ TEST_F(SacnReceiverTest, DropsOutOfOrderPackets) {
               ElementsAre("u1 p100 [1]", "u1 p100 [5]", "u1 p100 [6]"));
 }
 
+TEST_F(SacnReceiverTest, ChannelsThatASourceNoLongerSendsGoToZero) {
+  Receive({.sequence = 0, .slots = {1, 2, 255, 255}});
+  Receive({.sequence = 1, .slots = {3, 4}});
+  Receive({.sequence = 2, .slots = {5}});
+  Receive({.sequence = 3, .slots = {6, 7, 8}});
+  EXPECT_THAT(sink_.events,
+              ElementsAre("u1 p100 [1 2 255 255]", "u1 p100 [3 4 0 0]",
+                          "u1 p100 [5 0 0 0]", "u1 p100 [6 7 8 0]"));
+}
+
 TEST_F(SacnReceiverTest, LosesASourceAfterTwoAndAHalfSeconds) {
   Receive({.cid = kConsole, .slots = {200}});
   Receive({.cid = kBackup, .slots = {10}}, kStart + absl::Seconds(1));
