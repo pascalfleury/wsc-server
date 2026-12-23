@@ -3,12 +3,13 @@
 add_library(wsc_outputs
   datagram_sender.h device_table.cc device_table.h local_networks.cc local_networks.h
   multicast_receiver.cc multicast_receiver.h
-  network_interfaces.cc network_interfaces.h streams_adapter.h
+  network_interfaces.cc network_interfaces.h packet_ports.cc packet_ports.h
+  streams_adapter.h
   target_map.cc target_map.h udp_sender.cc udp_sender.h)
 wsc_target_defaults(wsc_outputs)
 target_link_libraries(wsc_outputs PUBLIC
   wsc_asio wsc_codec wsc_common wsc_metrics wsc_platform wsc_routing
-  wsc_session_api wsc_shaping wsc_value
+  wsc_session_api wsc_shaping wsc_usb_dmx_api wsc_value
   absl::any_invocable absl::btree absl::flat_hash_map absl::inlined_vector
   absl::random_random absl::strings absl::status absl::statusor
   absl::synchronization absl::time
