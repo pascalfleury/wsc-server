@@ -32,7 +32,7 @@ TEST(InfoTest, SessionsCarryTransportPeerAndStart) {
 }
 
 TEST(InfoTest, UsbDmxTableUsesStableNames) {
-  usb_dmx::DeviceTable table;
+  usb_dmx::DeviceList table;
   table.devices.push_back({.key = "0403:6001:EN1:0",
                            .by_serial = true,
                            .id = {.vendor = 0x0403, .product = 0x6001},
@@ -77,7 +77,7 @@ Json Entries(const std::vector<DeviceTable::Device>& devices) {
 }
 
 TEST(InfoTest, UsbDmxDevicesCountTheirOutputsAcrossDevices) {
-  usb_dmx::DeviceTable table;
+  usb_dmx::DeviceList table;
   for (const char* serial : {"EN1", "EN2"}) {
     usb_dmx::DeviceEntry device;
     device.key = serial;

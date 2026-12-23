@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "absl/status/status.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 #include "src/usb_dmx/api/usb_id.h"
 
@@ -56,13 +56,13 @@ class FakeDmxPortDirectory final : public DmxPortDirectory {
     }
     return found;
   }
-  [[nodiscard]] DeviceTable Table() const override { return table; }
+  [[nodiscard]] DeviceList Table() const override { return table; }
   void SendRdm(uint32_t port_id, std::vector<uint8_t> message) override {
     rdm.emplace_back(port_id, std::move(message));
   }
 
   std::vector<Entry> entries;
-  DeviceTable table;
+  DeviceList table;
   std::vector<std::pair<uint32_t, std::vector<uint8_t>>> rdm;
 };
 

@@ -96,7 +96,7 @@ void UsbDmxService::Stop() {
   replaced_probes_.clear();
 }
 
-void UsbDmxService::Start(std::function<void(const DeviceTable&)> on_table,
+void UsbDmxService::Start(std::function<void(const DeviceList&)> on_table,
                           std::optional<RdmListener> rdm) {
   on_table_ = std::move(on_table);
   rdm_ = std::move(rdm);
@@ -221,7 +221,7 @@ std::shared_ptr<UsbDmxService::Port> UsbDmxService::PortFor(uint32_t port_id) {
 }
 
 void UsbDmxService::Publish() {
-  const DeviceTable& table = monitor_.table();
+  const DeviceList& table = monitor_.table();
   if (table.version == published_version_) return;
   published_version_ = table.version;
   std::vector<Route> routes;
@@ -256,7 +256,7 @@ std::vector<std::shared_ptr<DmxPort>> UsbDmxService::Find(
   return found;
 }
 
-DeviceTable UsbDmxService::Table() const {
+DeviceList UsbDmxService::Table() const {
   const absl::MutexLock lock(mu_);
   return table_;
 }

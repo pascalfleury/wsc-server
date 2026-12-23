@@ -32,7 +32,7 @@
 #include "src/rdmnet/controller.h"
 #include "src/shaping/range_locks.h"
 #include "src/shaping/universe_stream.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 
 namespace wsc_server {
@@ -130,7 +130,7 @@ config::Json MetricsJson(const std::vector<Metrics::Sample>& samples);
 
 // The JSON of each node, for tests; times are wall clock times.
 config::Json SessionsJson(const std::vector<WsServer::SessionInfo>& sessions);
-config::Json UsbDmxJson(const usb_dmx::DeviceTable& table);
+config::Json UsbDmxJson(const usb_dmx::DeviceList& table);
 config::Json RdmJson(const rdm::Uid& server,
                      const std::vector<RdmDevice>& devices,
                      const std::optional<rdmnet::BrokerAddress>& broker);
@@ -138,7 +138,7 @@ config::Json RdmJson(const rdm::Uid& server,
 // The entries of the device tables of USB DMX and MIDI. A SERIAL address
 // reaches what has its number in "port_index".
 std::vector<DeviceTable::Device> UsbDmxDevices(
-    const usb_dmx::DeviceTable& table);
+    const usb_dmx::DeviceList& table);
 std::vector<DeviceTable::Device> MidiDevices(const MidiPorts::Table& outputs,
                                              const MidiPorts::Table& inputs);
 

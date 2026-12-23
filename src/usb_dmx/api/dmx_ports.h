@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "absl/status/status.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/api/usb_id.h"
 
 namespace wsc_server::usb_dmx {
@@ -43,7 +43,7 @@ class DmxPortDirectory {
   // address, whatever their state; empty when none.
   [[nodiscard]] virtual std::vector<std::shared_ptr<DmxPort>> Find(
       const PortSelector& selector) const = 0;
-  [[nodiscard]] virtual DeviceTable Table() const = 0;
+  [[nodiscard]] virtual DeviceList Table() const = 0;
   // Sends an RDM GET or SET, without its start code, to a device on the port.
   // No answer comes when the port is offline or does no RDM.
   virtual void SendRdm(uint32_t port_id, std::vector<uint8_t> message) = 0;

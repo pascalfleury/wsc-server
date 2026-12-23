@@ -1,5 +1,5 @@
-#ifndef WSC_SERVER_SRC_USB_DMX_API_DEVICE_TABLE_H_
-#define WSC_SERVER_SRC_USB_DMX_API_DEVICE_TABLE_H_
+#ifndef WSC_SERVER_SRC_USB_DMX_API_DEVICE_LIST_H_
+#define WSC_SERVER_SRC_USB_DMX_API_DEVICE_LIST_H_
 
 #include <cstdint>
 #include <optional>
@@ -72,7 +72,7 @@ struct IdentityWarning {
                          const IdentityWarning&) = default;
 };
 
-struct DeviceTable {
+struct DeviceList {
   uint64_t version = 0;  // bumped on every change
   std::vector<DeviceEntry> devices;
   std::vector<IdentityWarning> warnings;
@@ -80,4 +80,4 @@ struct DeviceTable {
 
 }  // namespace wsc_server::usb_dmx
 
-#endif  // WSC_SERVER_SRC_USB_DMX_API_DEVICE_TABLE_H_
+#endif  // WSC_SERVER_SRC_USB_DMX_API_DEVICE_LIST_H_

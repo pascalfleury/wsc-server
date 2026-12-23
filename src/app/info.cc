@@ -103,7 +103,7 @@ Json SessionsJson(const std::vector<WsServer::SessionInfo>& sessions) {
   return list;
 }
 
-Json UsbDmxJson(const usb_dmx::DeviceTable& table) {
+Json UsbDmxJson(const usb_dmx::DeviceList& table) {
   Json devices = Json::array();
   for (const usb_dmx::DeviceEntry& d : table.devices) {
     Json ports = Json::array();
@@ -154,7 +154,7 @@ Json MidiJson(const MidiPorts::Table& table) {
 }
 
 std::vector<DeviceTable::Device> UsbDmxDevices(
-    const usb_dmx::DeviceTable& table) {
+    const usb_dmx::DeviceList& table) {
   std::vector<DeviceTable::Device> devices;
   for (const usb_dmx::DeviceEntry& d : table.devices) {
     Json ports = Json::array();

@@ -43,7 +43,7 @@ The hardware abstraction layer (HAL) is the only code that talks to the OS: devi
 | Directory                 | Target                 | Holds                                                                    | Links                               |
 |---------------------------+------------------------+--------------------------------------------------------------------------+-------------------------------------|
 |                           |                        | <50>                                                                     |                                     |
-| =src/usb_dmx/api/=        | =wsc_usb_dmx_api=      | =usb_id.h=, =device_table.h=, =dmx_ports.h=: the public seam, value types and interfaces | Abseil                  |
+| =src/usb_dmx/api/=        | =wsc_usb_dmx_api=      | =usb_id.h=, =device_list.h=, =dmx_ports.h=: the public seam, value types and interfaces | Abseil                  |
 | =src/usb_dmx/hal/=        | =wsc_usb_dmx_hal=      | =usb_device_info.h=, =device_scanner.h=, =serial_port.h=: the HAL interfaces, no OS types | =wsc_usb_dmx_api=, Abseil |
 | =src/usb_dmx/backend/=    | =wsc_usb_dmx_backend=  | =backend.h= (=MakeDeviceScanner()=, =MakeSerialPortOpener()=) and the OS directory CMake picks: =linux/=, =macos/= or =windows/= | =wsc_usb_dmx_hal=, Abseil; OS libraries PRIVATE |
 | =src/usb_dmx/codec/=      | =wsc_usb_dmx_codec=    | Enttec Pro framing, DMXKing probe replies, Open DMX frame; pure          | Abseil                              |
@@ -57,7 +57,7 @@ The hardware abstraction layer (HAL) is the only code that talks to the OS: devi
 src/usb_dmx/
 ├── api/                    wsc_usb_dmx_api: hardware-neutral
 │   ├── usb_id.h            UsbId {vendor, product}
-│   ├── device_table.h      DeviceTable snapshot (the public listing)
+│   ├── device_list.h      DeviceList snapshot (the public listing)
 │   └── dmx_ports.h         «interface» DmxPort, DmxPortDirectory (the public seam)
 ├── hal/                    wsc_usb_dmx_hal: interfaces only
 │   ├── usb_device_info.h   UsbDeviceInfo: what a scan reports
@@ -79,7 +79,7 @@ src/usb_dmx/
 ├── scan_diff.{h,cc}        Diff(previous, current) -> added / removed      pure
 ├── probe.{h,cc}            runs the DMXKing / Enttec probes over a SerialPort
 ├── usb_dmx_config.{h,cc}   DeviceAssignment, ParseDeviceAssignment() (--usb_dmx)
-├── device_monitor.{h,cc}   scan diff, classify, assignments, DeviceTable; returns probe/open/close actions   pure
+├── device_monitor.{h,cc}   scan diff, classify, assignments, DeviceList; returns probe/open/close actions   pure
 ├── port_driver.{h,cc}      one open device: its thread, frame mailbox, writer   I/O endpoint
 └── usb_dmx_service.{h,cc}  runs the monitor on a thread, probes, owns drivers; implements DmxPortDirectory
 src/outputs/dmx512/
@@ -149,7 +149,7 @@ The server cannot tell two such devices apart, but the operator can: blink a fix
 | a second device shows up with a serial that a mapping uses                                     | both fall back to socket keys and stay unassigned; warning =kSerialShared= ("two devices report serial A50285BI; say which is which") |
 The monitor recomputes these warnings on every table change and keeps them in the table, so =/info/usb_dmx= only has to list them:
 #+begin_src cpp
-// api/device_table.h
+// api/device_list.h
 enum class IdentityWarningKind : uint8_t { kSocketKeyed, kMaybeMoved, kSerialShared };
 struct IdentityWarning {
   IdentityWarningKind kind;
@@ -226,7 +226,7 @@ Probe only what rules 3 and 4 select: their names already say "DMX interface", s
 
 ** The device table (the public listing)
 #+begin_src cpp
-// api/device_table.h  (hardware-neutral: strings and enums only)
+// api/device_list.h  (hardware-neutral: strings and enums only)
 enum class PortState : uint8_t { kUnassigned, kReady, kOffline, kError };
 enum class DeviceState : uint8_t { kPresent, kProbing, kGone, kNoAccess };
 
@@ -248,7 +248,7 @@ struct DeviceEntry {
   DeviceState state;
   std::vector<DmxPortEntry> ports;
 };
-struct DeviceTable {
+struct DeviceList {
   uint64_t version = 0;   // bumped on every change; feedback and API diff against it
   std::vector<DeviceEntry> devices;
   std::vector<IdentityWarning> warnings;  // see Operator assignment
@@ -286,7 +286,7 @@ class DmxPortDirectory {
   virtual ~DmxPortDirectory() = default;
   // Every ready port matching the selector; empty when none.
   virtual std::vector<std::shared_ptr<DmxPort>> Find(const PortSelector& selector) const = 0;
-  virtual DeviceTable Table() const = 0;
+  virtual DeviceList Table() const = 0;
 };
 #+end_src
 

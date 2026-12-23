@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/hal/usb_device_info.h"
 
 namespace wsc_server::usb_dmx {

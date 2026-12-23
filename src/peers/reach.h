@@ -12,7 +12,7 @@
 #include "libwsc/packet.h"
 #include "nlohmann/json.hpp"
 #include "src/outputs/local_networks.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/api/usb_id.h"
 
 namespace wsc_server {
@@ -39,7 +39,7 @@ nlohmann::json ToJson(const Reach& reach);
 absl::StatusOr<Reach> ReachFromJson(const nlohmann::json& json);
 
 // The devices of `table` that are plugged in and have a universe.
-std::vector<Dongle> DonglesOf(const usb_dmx::DeviceTable& table);
+std::vector<Dongle> DonglesOf(const usb_dmx::DeviceList& table);
 
 using PeerIndices = absl::InlinedVector<size_t, 2>;
 

@@ -10,7 +10,7 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/catalog.h"
 #include "src/usb_dmx/device_key.h"
 #include "src/usb_dmx/hal/usb_device_info.h"
@@ -51,7 +51,7 @@ class DeviceMonitor {
   // A driver's write error; the driver has stopped.
   void OnFailed(const DeviceKey& key, const absl::Status& status);
 
-  [[nodiscard]] const DeviceTable& table() const { return table_; }
+  [[nodiscard]] const DeviceList& table() const { return table_; }
 
  private:
   struct Tracked {
@@ -77,7 +77,7 @@ class DeviceMonitor {
   std::map<DeviceKey, Tracked> devices_;  // ordered: the table order
   absl::flat_hash_map<std::pair<DeviceKey, uint8_t>, uint32_t> port_ids_;
   uint32_t next_port_id_ = 1;
-  DeviceTable table_;
+  DeviceList table_;
 };
 
 }  // namespace wsc_server::usb_dmx

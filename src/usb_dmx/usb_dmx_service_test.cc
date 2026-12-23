@@ -13,7 +13,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "libwsc_server/asio.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 #include "src/usb_dmx/usb_dmx_config.h"
 #include "testing/fake_device_scanner.h"
@@ -65,7 +65,7 @@ class UsbDmxServiceTest : public testing::Test {
     service_->Start();
   }
   // Waits up to 5 s for the table to satisfy `ok`.
-  bool AwaitTable(const std::function<bool(const DeviceTable&)>& ok) {
+  bool AwaitTable(const std::function<bool(const DeviceList&)>& ok) {
     const absl::Time deadline = absl::Now() + absl::Seconds(5);
     while (absl::Now() < deadline) {
       if (ok(service_->Table())) return true;
@@ -73,7 +73,7 @@ class UsbDmxServiceTest : public testing::Test {
     }
     return false;
   }
-  static bool PortReady(const DeviceTable& table) {
+  static bool PortReady(const DeviceList& table) {
     return table.devices.size() == 1 && !table.devices[0].ports.empty() &&
            table.devices[0].ports[0].state == PortState::kReady;
   }
@@ -119,7 +119,7 @@ TEST_F(UsbDmxServiceTest, UnplugTakesThePortOfflineAndReplugResendsTheFrame) {
 
   scanner_.Set({});
   opener_.Unplug("/dev/ttyUSB0");
-  ASSERT_TRUE(AwaitTable([](const DeviceTable& table) {
+  ASSERT_TRUE(AwaitTable([](const DeviceList& table) {
     return table.devices.size() == 1 &&
            table.devices[0].ports[0].state == PortState::kOffline;
   }));
@@ -159,7 +159,7 @@ TEST_F(UsbDmxServiceTest, AWriteErrorShowsOnThePort) {
       {.usb = std::nullopt, .serial = std::nullopt, .universe = 7});
   ASSERT_THAT(ports, SizeIs(1));
   ASSERT_TRUE(ports[0]->Send(kSlots).ok());
-  ASSERT_TRUE(AwaitTable([](const DeviceTable& table) {
+  ASSERT_TRUE(AwaitTable([](const DeviceList& table) {
     return table.devices[0].ports[0].state == PortState::kError;
   }));
   EXPECT_EQ(service_->Table().devices[0].ports[0].error, "fake write failure");

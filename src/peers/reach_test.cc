@@ -14,7 +14,7 @@
 #include "libwsc/types.h"
 #include "nlohmann/json.hpp"
 #include "src/outputs/local_networks.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 
 namespace wsc_server {
 namespace {
@@ -91,7 +91,7 @@ TEST(ReachTest, ListsThePluggedInDevicesWithAUniverse) {
         }
         return entry;
       };
-  usb_dmx::DeviceTable table;
+  usb_dmx::DeviceList table;
   table.devices = {
       device(kEnttec, usb_dmx::DeviceState::kPresent, {2, std::nullopt}),
       device(kDmxKing, usb_dmx::DeviceState::kPresent, {std::nullopt}),

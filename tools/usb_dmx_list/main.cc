@@ -15,7 +15,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/api/usb_id.h"
 #include "src/usb_dmx/backend/backend.h"
 #include "src/usb_dmx/device_monitor.h"
@@ -59,7 +59,7 @@ const char* Name(PortState state) {
   return "?";
 }
 
-void Print(const DeviceTable& table) {
+void Print(const DeviceList& table) {
   if (table.devices.empty()) std::cout << "No USB serial ports found.\n";
   for (const DeviceEntry& d : table.devices) {
     std::cout << d.port_path << "  " << ToString(d.id) << "  \"" << d.product

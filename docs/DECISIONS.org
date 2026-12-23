@@ -213,7 +213,7 @@ The project's packages (the CMake library targets: one per directory under =src/
 :DATE: 2026-12-08
 :STATUS: confirmed
 :END:
-USB DMX code lives only in =src/usb_dmx/=, in one target per directory. The OS code (device discovery and serial ports) sits behind the HAL interfaces of =hal/=, in =backend/<os>/=; the logic above it, discovery logic included, never links the backend and meets it only in the composition roots. Everything else sees =api/= (=dmx_ports.h=, =device_table.h=). The package links only Abseil, =wsc_asio= and =wsc_core=, so it can become a stand-alone library later. Design: USB_DMX.org.
+USB DMX code lives only in =src/usb_dmx/=, in one target per directory. The OS code (device discovery and serial ports) sits behind the HAL interfaces of =hal/=, in =backend/<os>/=; the logic above it, discovery logic included, never links the backend and meets it only in the composition roots. Everything else sees =api/= (=dmx_ports.h=, =device_list.h=). The package links only Abseil, =wsc_asio= and =wsc_core=, so it can become a stand-alone library later. Design: USB_DMX.org.
 
 * D-34 Serial-class USB DMX widgets through the OS serial driver
 :PROPERTIES:

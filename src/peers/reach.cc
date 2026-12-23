@@ -23,7 +23,7 @@
 #include "src/outputs/dmx512/dmx512_adapter.h"
 #include "src/outputs/local_networks.h"
 #include "src/platform/ip_address.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 #include "src/usb_dmx/api/usb_id.h"
 
@@ -154,7 +154,7 @@ absl::StatusOr<Reach> ReachFromJson(const Json& json) {
   return reach;
 }
 
-std::vector<Dongle> DonglesOf(const usb_dmx::DeviceTable& table) {
+std::vector<Dongle> DonglesOf(const usb_dmx::DeviceList& table) {
   std::vector<Dongle> dongles;
   for (const usb_dmx::DeviceEntry& device : table.devices) {
     if (device.state != usb_dmx::DeviceState::kPresent) continue;

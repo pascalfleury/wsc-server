@@ -7,7 +7,7 @@
 #include "absl/status/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/hal/usb_device_info.h"
 #include "src/usb_dmx/probe.h"
 #include "src/usb_dmx/usb_dmx_config.h"

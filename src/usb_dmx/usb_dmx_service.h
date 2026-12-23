@@ -14,7 +14,7 @@
 #include "absl/time/time.h"
 #include "libwsc_server/asio.h"
 #include "src/rdm/rdm.h"
-#include "src/usb_dmx/api/device_table.h"
+#include "src/usb_dmx/api/device_list.h"
 #include "src/usb_dmx/api/dmx_ports.h"
 #include "src/usb_dmx/api/usb_id.h"
 #include "src/usb_dmx/device_monitor.h"
@@ -55,7 +55,7 @@ class UsbDmxService final : public DmxPortDirectory {
 
   // Scans now, then every scan_interval; call once. Calls `on_table` with the
   // table after each change of it, on the service's thread.
-  void Start(std::function<void(const DeviceTable&)> on_table = nullptr,
+  void Start(std::function<void(const DeviceList&)> on_table = nullptr,
              std::optional<RdmListener> rdm = std::nullopt);
   // Closes the devices and ends the service's thread: no callback runs after
   // it. What the callbacks use must live until then. The destructor does it
@@ -65,7 +65,7 @@ class UsbDmxService final : public DmxPortDirectory {
   // Thread-safe.
   [[nodiscard]] std::vector<std::shared_ptr<DmxPort>> Find(
       const PortSelector& selector) const override;
-  [[nodiscard]] DeviceTable Table() const override;
+  [[nodiscard]] DeviceList Table() const override;
   void SendRdm(uint32_t port_id, std::vector<uint8_t> message) override;
 
  private:
@@ -95,7 +95,7 @@ class UsbDmxService final : public DmxPortDirectory {
   std::optional<RdmListener> rdm_;  // set by Start(), then fixed
 
   // On the service's thread.
-  std::function<void(const DeviceTable&)> on_table_;
+  std::function<void(const DeviceList&)> on_table_;
   DeviceMonitor monitor_;
   uint64_t published_version_ = 0;
   std::map<uint32_t, std::shared_ptr<Port>> ports_;  // kept across replugs
@@ -122,7 +122,7 @@ class UsbDmxService final : public DmxPortDirectory {
 
   // What other threads see.
   mutable absl::Mutex mu_;
-  DeviceTable table_ ABSL_GUARDED_BY(mu_);
+  DeviceList table_ ABSL_GUARDED_BY(mu_);
   std::vector<Route> routes_ ABSL_GUARDED_BY(mu_);
 
   std::jthread thread_;

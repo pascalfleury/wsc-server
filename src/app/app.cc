@@ -561,7 +561,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   }
 
   usb_dmx.Start(
-      [&dmx512_devices](const usb_dmx::DeviceTable& table) {
+      [&dmx512_devices](const usb_dmx::DeviceList& table) {
         dmx512_devices.Replace(UsbDmxDevices(table));
       },
       std::move(usb_events));
