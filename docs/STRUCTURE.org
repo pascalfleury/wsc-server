@@ -320,7 +320,7 @@ Running --> [*] : stop token
 
 * Integration
 - =src/main.cc= reads the command line, turns the flags into the cfg flags layer and runs the =App= in the foreground or as a service.
-- =src/service/service.h= and its =service_posix.cc= and =service_windows.cc= run the server as a systemd unit, a launchd daemon or a Windows service; =foreground.h= stops it on SIGINT and SIGTERM.
+- =src/service/service.h= and its =service_posix.cc= and =service_windows.cc= run the server as a systemd unit, a launchd daemon or a Windows service; =foreground.h= stops it on SIGINT and SIGTERM. =log_file.h= writes the log to a file for the services whose stderr nobody keeps.
 - =packaging/= holds what each package installs besides the program: the systemd unit and udev rules, the launchd plist, the WiX fragments.
 - A web app to configure the server would sit here. It would use the JSON API only, as any other client.
 

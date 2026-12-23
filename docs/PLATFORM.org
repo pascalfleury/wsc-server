@@ -68,7 +68,7 @@ Third-party libraries that use exceptions internally are built as separate targe
   | macOS   | =/Library/LaunchDaemons/org.dramacontrol.wsc-server.plist= | root (a LaunchDaemon)                                | =/Library/Application Support/wsc-server= |
   | Windows | SCM service =wsc-server= (=packaging/windows/=)        | LocalSystem: writes =%ProgramData%= and opens COM ports | =%ProgramData%\wsc-server=              |
 - The Linux account =stage= is a permanent one, created with its groups on installation by =systemd-sysusers= (=packaging/linux/sysusers.conf=); it stays when the package goes, and an account of that name that exists already is used as it is, plus the groups. =DynamicUser= does not work here: D-Bus can refuse a connection from such an account, and Avahi is reached over D-Bus.
-- Logs: the server logs to stderr. systemd keeps it in the journal (=journalctl -u wsc-server=); the LaunchDaemon writes it to =/Library/Logs/wsc-server.log=; a Windows service has no stderr, so its log is lost there.
+- Logs: the server logs to stderr, and with =--log_file= to a file too (=src/service/log_file.h=). At 10 MB the file becomes =<file>.1=, in place of the one before. systemd keeps stderr in the journal (=journalctl -u wsc-server=). The other two services use the file: =/Library/Logs/wsc-server/wsc-server.log= on macOS, =%ProgramData%\wsc-server\wsc-server.log= on Windows.
 - The MSI creates =%ProgramData%\wsc-server= with an access list of its own (=packaging/windows/state.wxs=): SYSTEM and Administrators may change it, Users may only read. ProgramData lets every user create files, and the service runs as LocalSystem. The server writes its files through a new temporary file each time, never one it finds there.
 
 * Discovery (=src/discovery/=)

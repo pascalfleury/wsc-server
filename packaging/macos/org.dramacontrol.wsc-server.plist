@@ -8,10 +8,8 @@
   <array>
     <string>/usr/local/bin/wsc-server</string>
     <string>--state_dir=/Library/Application Support/wsc-server</string>
+    <string>--log_file=/Library/Logs/wsc-server/wsc-server.log</string>
   </array>
-  <!-- launchd drops a daemon's output: the log goes to Console.app. -->
-  <key>StandardErrorPath</key>
-  <string>/Library/Logs/wsc-server.log</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

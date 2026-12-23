@@ -25,6 +25,7 @@
 #include "src/config/json_pointer.h"
 #include "src/core/version.h"
 #include "src/platform/paths.h"
+#include "src/service/log_file.h"
 #include "src/service/service.h"
 #include "src/usb_dmx/usb_dmx_config.h"
 #include "src/usb_dmx/widget.h"
@@ -32,6 +33,10 @@
 ABSL_FLAG(std::string, state_dir, "",
           "Directory for persistent state (server ID, configuration). "
           "Default: the per-user configuration directory.");
+
+ABSL_FLAG(std::string, log_file, "",
+          "File that gets the log too, for a service whose stderr nobody "
+          "keeps. At 10 MB it becomes <file>.1 and a new one starts.");
 
 ABSL_FLAG(uint16_t, port, 4515,
           "Port of the WebSocket endpoint ws://host:port/ws.");
@@ -172,6 +177,10 @@ int main(int argc, char** argv) {
   absl::ParseCommandLine(argc, argv);
   absl::InitializeLog();
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kInfo);
+  std::optional<wsc_server::LogFile> log_file;
+  if (const std::string file = absl::GetFlag(FLAGS_log_file); !file.empty()) {
+    log_file.emplace(file);
+  }
 
   wsc_server::IgnoreBrokenPipes();
   const absl::Status status = wsc_server::Main();

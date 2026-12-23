@@ -7,7 +7,7 @@
     <ServiceInstall Id="WscServerService" Name="wsc-server"
         DisplayName="Web Show Control (WSC) gateway server"
         Type="ownProcess" Start="demand" ErrorControl="normal" Vital="yes"
-        Arguments="&quot;--state_dir=[CommonAppDataFolder]wsc-server&quot;">
+        Arguments="&quot;--state_dir=[CommonAppDataFolder]wsc-server&quot; &quot;--log_file=[CommonAppDataFolder]wsc-server\wsc-server.log&quot;">
       <!-- Started again after a crash, as systemd and launchd do. -->
       <util:ServiceConfig FirstFailureActionType="restart"
           SecondFailureActionType="restart" ThirdFailureActionType="restart"
