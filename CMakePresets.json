@@ -23,7 +23,7 @@
       "displayName": "Clang with ASan + UBSan, clang-tidy and the fuzzers",
       "inherits": "dev",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
         "WSC_SANITIZE": "address,undefined",
         "WSC_CLANG_TIDY": "ON",
         "WSC_FUZZ": "ON",
@@ -36,7 +36,7 @@
       "displayName": "Clang with source-based coverage",
       "inherits": "dev",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
         "WSC_COVERAGE": "ON"
       }
     },
@@ -45,7 +45,7 @@
       "displayName": "Clang with ThreadSanitizer",
       "inherits": "dev",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
         "WSC_SANITIZE": "thread",
         "VCPKG_TARGET_TRIPLET": "x64-linux-tsan",
         "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/cmake/triplets"
