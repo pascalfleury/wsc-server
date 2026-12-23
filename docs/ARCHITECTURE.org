@@ -19,14 +19,14 @@ See [[file:FUNCTIONAL.org][FUNCTIONAL.org]] for what it does, this file for how 
 #+begin_example
  FORWARD (console -> devices)
  WSC Session ───────────────┐
-                            ├─► Codec decode ─► Router ─► Arbiter ─► RateShaper ─► OutputAdapters
+                            ├─► Codec decode ─► Router ─► Arbiter ─► StreamSlot ─► OutputAdapters
  E1.31 in ─► SacnToWsc ─────┘   (single path)  (stateless, (merge /                 (Art-Net, sACN,
              (encodes WSC)                      descriptor  ownership,               MIDI, OSC, RDM req)
                                                 only)       source loss)
 
  RETURN (devices -> console)
  MIDI in ─┐
- OSC in  ─┼─► XxxToWsc ─► FeedbackRouter ─► RateShaper ─► WSC Session(s) ─► console
+ OSC in  ─┼─► XxxToWsc ─► FeedbackRouter ─► StreamSlot ─► WSC Session(s) ─► console
  RDM resp ┘   (encode)    (feedback routes +
                           RDM final answers)
 #+end_example
@@ -39,7 +39,7 @@ See [[file:FUNCTIONAL.org][FUNCTIONAL.org]] for what it does, this file for how 
 | Frame memory      | =src/memory/=      | FramePool, the server's FrameSource                                                                                             | [[file:DATAPATH.org][DATAPATH.org]]   |
 | Metrics           | =src/metrics/=     | Counters the components count into, kept by the =App= for the whole process                                                     | [[file:CONFIG.org][CONFIG.org]]       |
 | Router            | =src/routing/=     | Forward routing from Transport Descriptor to output stream                                                                      | [[file:DATAPATH.org][DATAPATH.org]]   |
-| RateShaper        | =src/shaping/=     | Arbitration and source loss per stream; min/max rate, double-buffered slots, FIFO, transactions by delivery model               | [[file:DATAPATH.org][DATAPATH.org]]   |
+| Shaping           | =src/shaping/=     | Arbitration and source loss per stream; min/max rate, double-buffered slots, FIFO, transactions by delivery model               | [[file:DATAPATH.org][DATAPATH.org]]   |
 | Feedback          | =src/feedback/=    | Feedback routes, return routing to sessions                                                                                     | [[file:DATAPATH.org][DATAPATH.org]]   |
 | Sessions          | =libwsc_server/=   | WSC transports (WebSocket, WebRTC), session lifecycle                                                                           | [[file:CODEC.org][CODEC.org]]         |
 | Output adapters   | =src/outputs/=     | Forward sinks: Art-Net, sACN, MIDI, OSC; RDM module (both ways)                                                                 | [[file:ADAPTERS.org][ADAPTERS.org]]   |

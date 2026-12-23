@@ -115,7 +115,7 @@ libdatachannel's C++ API throws; we use its C API (=rtc.h=). =WsServer= keeps on
 
 ** Lifecycle
 - On close: the session's source leaves every adapter, and the RDM module drops its pending requests (F-45); release all frames.
-- A session owns a return-path =RateShaper= toward its peer.
+- Feedback reaches a session through the =FeedbackRouter=, which keeps the latest values that wait for it.
 
 ** Virtual session
 =SacnToWsc= acts as a virtual session: no return channel; any =STATE_ERROR= addressed to it goes to logs/metrics.

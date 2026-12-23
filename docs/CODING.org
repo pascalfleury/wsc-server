@@ -13,8 +13,8 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
 |                        | <100>                                                                                                                                                                                      |
 | Files                  | =snake_case.h= / =snake_case.cc=, tests =snake_case_test.cc=; one class per header (small helper types may share it)                                                                             |
 | Header guards          | =#define= guards from the path: =WSC_SERVER_SRC_SHAPING_RATE_SHAPER_H_=                                                                                                                        |
-| Includes               | path from the repository root (=#include "src/shaping/rate_shaper.h"=); order: own header, C, C++, other libraries, project; include what you use                                            |
-| Types                  | =PascalCase= (=RateShaper=, =StreamKey=)                                                                                                                                                         |
+| Includes               | path from the repository root (=#include "src/shaping/stream_slot.h"=); order: own header, C, C++, other libraries, project; include what you use                                            |
+| Types                  | =PascalCase= (=StreamSlot=, =StreamName=)                                                                                                                                                         |
 | Functions              | =PascalCase= (=Emit()=); accessors may be =snake_case= (=protocol()=)                                                                                                                              |
 | Variables              | =snake_case=; class members =trailing_underscore_=; struct members without                                                                                                                     |
 | Constants, enumerators | =kPascalCase= (=kLatestValue=)                                                                                                                                                                 |
@@ -124,7 +124,7 @@ Applies to all project code (=libwsc/=, =src/=, =tests/=, =fuzz/=, =tools/=). Th
   - golden-packet round trips for the codec;
   - an allocation-counting test proving N-01 on the forward path;
   - ASan + UBSan on Linux for every test run, TSan for the concurrency tests.
-- Test names say what is expected: =TEST(RateShaperTest, RepeatsLastFrameAfterKeepaliveInterval)=.
+- Test names say what is expected: =TEST(StreamSlotTest, RepeatsLastFrameAfterKeepaliveInterval)=.
 
 * Tooling
 | Tool              | Purpose                                                            | When                     |
