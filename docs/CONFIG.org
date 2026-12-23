@@ -216,7 +216,7 @@ Detail codes are the JSON Schema keyword the value broke, so a client can check 
 
 =revision= is the =cfg= revision; =state= and =info= events have none.
 
-At most =/server/max_event_streams= clients (default 4) follow the stream at once, since each holds one API thread; one more gets =too_many_streams=. A client that disconnects frees its place when the server next writes to it: at the next event, or at the keep-alive comment sent every 15 s.
+At most =/server/max_event_streams= clients (default 4) follow the stream at once, since each holds one API thread; other requests have threads of their own. One more client gets =too_many_streams=. A client that disconnects frees its place when the server next writes to it: at the next event, or at the keep-alive comment sent every 15 s.
 
 =patch= is a merge patch at =path= that turns the previous tree into the new one, so a client that loaded a tree keeps it current by applying each event. =cfg= events are sent as they happen. =state= and =info= events are coalesced per node to at most one every 100 ms: while a client follows the stream, the server reads every =state= and =info= node every 100 ms and sends a patch for each node whose value changed (a node that appears sends its value, one that goes sends null). A null value inside a node shows as a removed key, the only way a merge patch can say it. After a reconnect (or a revision gap) a client reloads the trees it shows.
 

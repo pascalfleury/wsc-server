@@ -5,14 +5,17 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "httplib.h"
+#include "libwsc_server/asio.h"
 #include "src/config/config_store.h"
 #include "src/config/live_tree.h"
 
@@ -333,6 +336,48 @@ TEST_F(ApiServerTest, LimitsTheOpenChangeStreams) {
         [](const char* /*data*/, size_t /*size*/) { return false; });
   }
   EXPECT_EQ(status, 200);
+}
+
+// Each stream holds a thread; the other requests have threads of their own.
+TEST_F(ApiServerTest, AnswersWhileAllChangeStreamsAreOpen) {
+  constexpr int kStreams = 40;
+  api_ = *ApiServer::Start({.port = 0,
+                            .bind_address = "127.0.0.1",
+                            .max_event_streams = kStreams,
+                            .server_id = "",
+                            .restart = nullptr},
+                           {.cfg = *store_, .state = state_, .info = info_});
+  asio::io_context io;
+  std::vector<asio::ip::tcp::socket> streams;
+  for (int i = 0; i < kStreams; ++i) {
+    asio::ip::tcp::socket& socket = streams.emplace_back(io);
+    asio::error_code ec;
+    ASSERT_FALSE(socket.connect(
+        {asio::ip::make_address_v4("127.0.0.1"), api_->port()}, ec));
+    asio::write(socket,
+                asio::buffer(std::string_view(
+                    "GET /api/v1/events HTTP/1.1\r\nHost: test\r\n\r\n")),
+                ec);
+    ASSERT_FALSE(ec) << ec.message();
+  }
+  httplib::Client client("127.0.0.1", api_->port());
+  client.set_read_timeout(std::chrono::seconds(2));
+  int refused = 0;  // once all are open, one more is too many
+  for (int i = 0; i < 100 && refused != 503; ++i) {
+    const httplib::Result result = client.Get(
+        "/api/v1/events",
+        [&refused](const httplib::Response& response) {
+          refused = response.status;
+          return false;
+        },
+        [](const char* /*data*/, size_t /*size*/) { return false; });
+    if (refused == 0) break;  // no answer at all
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  EXPECT_EQ(refused, 503);
+  const httplib::Result result = client.Get("/api/v1/info/server");
+  ASSERT_TRUE(result) << httplib::to_string(result.error());
+  EXPECT_EQ(result->status, 200);
 }
 
 TEST_F(ApiServerTest, RestartAnswersBeforeRestarting) {

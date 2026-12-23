@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The JSON API answers also while every place of the change stream is taken.
 
 * 0.4.0 (2026-12-23)
 - The fuzz test of the JSON API builds again; the server is unchanged.

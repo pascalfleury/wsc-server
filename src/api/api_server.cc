@@ -112,6 +112,10 @@ class EventLog {
 namespace {
 
 constexpr size_t kMaxBody = size_t{1} << 20;
+// Threads of the HTTP server that stay, and how many it may add for requests:
+// a connection that is kept alive holds one, so there are more than cores.
+constexpr size_t kThreads = 8;
+constexpr size_t kRequestThreads = 32;
 constexpr absl::Duration kKeepAlive = absl::Seconds(15);
 constexpr std::string_view kJson = "application/json";
 
@@ -384,6 +388,12 @@ absl::StatusOr<std::unique_ptr<ApiServer>> ApiServer::Start(
 
   auto server = std::make_unique<httplib::Server>();
   server->set_payload_max_length(kMaxBody);
+  // Each change stream holds a thread for as long as it is open. The others
+  // are for the requests alone, so these are answered whatever is streaming.
+  server->new_task_queue = [streams = options.max_event_streams] {
+    return new httplib::ThreadPool(
+        kThreads, kRequestThreads + static_cast<size_t>(streams));
+  };
   // Its default shares the port with other programs.
   server->set_socket_options(
       [](socket_t socket) { ListenAlone(static_cast<std::intptr_t>(socket)); });
