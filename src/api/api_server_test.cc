@@ -389,5 +389,46 @@ TEST_F(ApiServerTest, RestartAnswersBeforeRestarting) {
   EXPECT_EQ(client_->Get("/api/v1/restart")->status, 404);  // POST only
 }
 
+// A page in a browser on the same network must not reach the API: not from
+// its own site, and not through a name of its own that points here.
+TEST_F(ApiServerTest, RefusesRequestsFromOtherWebPages) {
+  const std::string here = "127.0.0.1:" + std::to_string(api_->port());
+  for (const char* origin :
+       {"http://evil.example", "null", "http://127.0.0.1:1", ""}) {
+    const httplib::Result result =
+        client_->Post("/api/v1/restart", httplib::Headers{{"Origin", origin}});
+    ASSERT_TRUE(result) << origin;
+    EXPECT_EQ(result->status, 403) << origin;
+    EXPECT_EQ(Body(result)["error"]["code"], "forbidden") << origin;
+    EXPECT_EQ(Body(result)["error"]["params"]["value"], origin);
+  }
+  EXPECT_EQ(restarts_, 0);
+  for (const std::string scheme : {"http://", "https://"}) {
+    EXPECT_EQ(client_
+                  ->Post("/api/v1/restart",
+                         httplib::Headers{{"Origin", scheme + here}})
+                  ->status,
+              202);
+  }
+}
+
+TEST_F(ApiServerTest, AnswersOnlyToNamesOfTheLocalNetwork) {
+  const auto status = [this](const std::string& host) {
+    const httplib::Result result =
+        client_->Get("/api/v1/info/server", httplib::Headers{{"Host", host}});
+    return result ? result->status : 0;
+  };
+  for (const char* host :
+       {"127.0.0.1", "10.0.0.5:4516", "[fe80::1]:4516", "[::1]", "localhost",
+        "stage:4516", "Desk.LOCAL:4516", "desk.local.:4516", "desk.lan",
+        "desk.home.arpa", "desk.internal"}) {
+    EXPECT_EQ(status(host), 200) << host;
+  }
+  for (const char* host : {"evil.example:4516", "local.evil.example",
+                           "evillocal.example", "10.0.0.5.evil.example"}) {
+    EXPECT_EQ(status(host), 403) << host;
+  }
+}
+
 }  // namespace
 }  // namespace wsc_server

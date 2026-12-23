@@ -479,6 +479,19 @@ std::vector<Node> Nodes() {
                    "How many clients may follow the change stream "
                    "/api/v1/events at once; each holds one API thread."}}),
              Into(&Settings::max_event_streams)},
+            {"api_hosts", empty,
+             RestartsApi(
+                 {{"type", "array"},
+                  {"maxItems", 16},
+                  {"items",
+                   {{"type", "string"},
+                    {"pattern", R"(^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$)"},
+                    {"maxLength", 253}}},
+                  {"description",
+                   "Names by which clients reach the JSON API, besides IP "
+                   "addresses, names without a dot, and names under local, "
+                   "lan, internal and home.arpa."}}),
+             Into(&Settings::api_hosts)},
             {"port", defaults.port,
              Port("Port of the WebSocket endpoint ws://host:port/ws; "
                   "0: any free port."),

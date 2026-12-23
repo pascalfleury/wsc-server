@@ -19,7 +19,7 @@ The paths each component owns:
 
 | Tree    | Path                      | Keys                                                                                                                                                                              | Owner             |
 |---------+---------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-------------------|
-| =cfg=   | =/server=                 | =name=, =port=, =api_port=, =bind_address=, =interfaces=, =max_event_streams=                                                                                                     | =App=             |
+| =cfg=   | =/server=                 | =name=, =port=, =api_port=, =bind_address=, =api_hosts=, =interfaces=, =max_event_streams=                                                                                                     | =App=             |
 | =cfg=   | =/outputs/sacn=           | =merge=, =loss_action=, =ranges=                                                                                                                                                  | sACN output       |
 | =cfg=   | =/outputs/artnet=         | =enabled=, =merge=, =loss_action=, =ranges=, =sync=, =strict=, =poll_ms=                                                                                                          | Art-Net output    |
 | =cfg=   | =/outputs/dmx512=         | =ranges=                                                                                                                                                                          | DMX512 output     |
@@ -99,7 +99,7 @@ Most =cfg= values apply at the next restart: their schema marks them =x-restart:
 
 A change of the network interfaces (an address, a netmask, an interface that comes or goes) needs no restart: the server reads them every 5 s, and the outputs and inputs go on with the new ones (D-47). =/server/interfaces= names those to use, for example =["eth0"]=; empty, the default, means all that can broadcast, also those that come later. It applies within 5 s. =/info/interfaces= lists the names. Only a server that runs older values, because those asked for could not start, restarts after such a change and tries those asked for again.
 
-The JSON API itself restarts only when a value it runs with changed: =/server/api_port=, =/server/bind_address= or =/server/max_event_streams=, marked =x-restart-api: true=. Then its clients reconnect too. Each =pending_restart= entry says =api: true= for those values, =/info/config/api_restart= is true while any is pending, and the =POST= answer repeats it, so a UI can warn before the API goes away:
+The JSON API itself restarts only when a value it runs with changed: =/server/api_port=, =/server/bind_address=, =/server/api_hosts= or =/server/max_event_streams=, marked =x-restart-api: true=. Then its clients reconnect too. Each =pending_restart= entry says =api: true= for those values, =/info/config/api_restart= is true while any is pending, and the =POST= answer repeats it, so a UI can warn before the API goes away:
 
 ={"generation": 4, "api_restart": false}=
 
@@ -178,6 +178,12 @@ Served by cpp-httplib (D-11) under =/api/v1=.
 
 The API listens on its own port, =api_port= (default 4516), next to the WSC port (4515): libdatachannel's WebSocket server owns that one.
 
+** Web pages
+A browser on the network must not carry requests of a foreign web page to the API. The server refuses two kinds of requests with =forbidden=:
+- a request whose =Origin= header names another site than its =Host= header does. Programs other than browsers send no =Origin=.
+- a request whose =Host= header is a name that somebody else can register on the Internet, since such a name may point to this server (DNS rebinding). IP addresses, names without a dot, and names under =local=, =lan=, =internal= and =home.arpa= are accepted. =/server/api_hosts= lists further names, for example =["stage.example.org"]=. A server that others reach by such a name in their =/outputs/wsc/peers= needs it too.
+This is no access control: any program on the network can use the API.
+
 ** Errors
 An error is machine-readable: a stable =code=, the values that fill in the message as named =params=, and an English =message= for logs and plain clients. A client that translates looks up its own text by =code= and inserts the =params=; it never parses =message=.
 
@@ -202,6 +208,7 @@ Top-level codes, with their HTTP status:
 | =bad_json=          | 400    | =limit= when too deep    |
 | =bad_query=         | 400    | =name=, =value=          |
 | =validation_failed= | 400    | =count=; one detail each |
+| =forbidden=         | 403    | =header=, =value=        |
 | =not_found=         | 404    | =path=                   |
 | =read_only=         | 405    | =tree= or =path=         |
 | =stale_revision=    | 412    | =expected=, =actual=     |

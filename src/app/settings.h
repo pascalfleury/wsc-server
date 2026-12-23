@@ -219,6 +219,8 @@ struct Settings {
   uint16_t api_port = 4516;   // the JSON API; 0 = any free port
   std::string bind_address;   // empty = all interfaces
   int max_event_streams = 4;  // clients on /api/v1/events at once
+  // Names of the JSON API's host besides those that it takes by itself.
+  std::vector<std::string> api_hosts;
   // The sACN output's merge of several sources and its loss action
   // (D-22, D-23).
   Arbitration sacn_arbitration = Arbitration::kPriorityHtp;

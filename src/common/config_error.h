@@ -18,6 +18,7 @@ using Json = nlohmann::json;
 inline constexpr std::string_view kBadJson = "bad_json";
 inline constexpr std::string_view kBadQuery = "bad_query";
 inline constexpr std::string_view kValidationFailed = "validation_failed";
+inline constexpr std::string_view kForbidden = "forbidden";
 inline constexpr std::string_view kNotFound = "not_found";
 inline constexpr std::string_view kReadOnly = "read_only";
 inline constexpr std::string_view kStaleRevision = "stale_revision";
@@ -33,8 +34,8 @@ struct ValueError {
 };
 
 // A failed status carrying a config error; its status code follows the
-// error code (InvalidArgument, NotFound, PermissionDenied,
-// FailedPrecondition, ResourceExhausted, Internal).
+// error code (InvalidArgument, Unauthenticated, NotFound,
+// PermissionDenied, FailedPrecondition, ResourceExhausted, Internal).
 absl::Status Error(std::string_view code, std::string_view message,
                    Json params = Json::object(),
                    const std::vector<ValueError>& details = {});

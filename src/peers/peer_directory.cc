@@ -49,6 +49,12 @@ std::optional<Reach> Fetch(const HostPort& api) {
   client.set_max_timeout(std::chrono::seconds(2));
   client.set_payload_max_length(kMaxAnswerBytes);
   const httplib::Result result = client.Get(std::string(kPlacementPath));
+  if (result && result->status == 403) {
+    LOG_EVERY_N_SEC(WARNING, 60)
+        << "peer " << UrlHost(api.host) << ":" << api.port
+        << " does not know this name as its own: add it to its "
+           "/server/api_hosts";
+  }
   if (!result || result->status != 200) return std::nullopt;
   const absl::StatusOr<config::Json> json = config::ParseJson(result->body);
   const absl::StatusOr<Reach> reach =

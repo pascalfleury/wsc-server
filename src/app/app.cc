@@ -246,7 +246,8 @@ App::Outcome App::WaitForStopOrRestart() {
 absl::Status App::EnsureApi(const ApiServer::Options& options) {
   if (api_ != nullptr && options.port == api_options_.port &&
       options.bind_address == api_options_.bind_address &&
-      options.max_event_streams == api_options_.max_event_streams) {
+      options.max_event_streams == api_options_.max_event_streams &&
+      options.host_names == api_options_.host_names) {
     return absl::OkStatus();
   }
   {
@@ -758,6 +759,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   RETURN_IF_ERROR(EnsureApi({.port = settings_.api_port,
                              .bind_address = settings_.bind_address,
                              .max_event_streams = settings_.max_event_streams,
+                             .host_names = settings_.api_hosts,
                              .server_id = server_id_.ToString(),
                              .restart = [this] { return RequestRestart(); }}));
   Announce((*ws)->port());

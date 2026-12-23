@@ -1,5 +1,6 @@
 #include "src/api/api_server.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <condition_variable>
@@ -21,6 +22,8 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/escaping.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
@@ -30,6 +33,7 @@
 #include "src/common/config_error.h"
 #include "src/common/json_text.h"
 #include "src/config/merge_patch.h"
+#include "src/platform/ip_address.h"
 #include "src/platform/listen_socket.h"
 
 namespace wsc_server {
@@ -123,6 +127,8 @@ int HttpStatus(const absl::Status& status) {
   switch (status.code()) {
     case absl::StatusCode::kInvalidArgument:
       return 400;
+    case absl::StatusCode::kUnauthenticated:
+      return 403;
     case absl::StatusCode::kNotFound:
       return 404;
     case absl::StatusCode::kPermissionDenied:
@@ -245,6 +251,57 @@ std::string Event(std::string_view tree, const ConfigStore::Change& change) {
                         {"revision", change.revision}}));
 }
 
+// `host`, a Host header, without its port and the root's dot.
+std::string_view HostName(std::string_view host) {
+  if (host.starts_with('[')) return host.substr(1, host.find(']') - 1);
+  host = host.substr(0, host.find(':'));
+  absl::ConsumeSuffix(&host, ".");
+  return host;
+}
+
+// Whether `name` is an address or a name that nobody can register on the
+// Internet, or one of `names`.
+bool IsOurs(std::string_view name, const std::vector<std::string>& names) {
+  const auto is_name = [name](std::string_view other) {
+    return absl::EqualsIgnoreCase(name, other);
+  };
+  constexpr std::array<std::string_view, 4> kLocal = {
+      ".local", ".lan", ".internal", ".home.arpa"};
+  return ParseIpv4(name) || ParseIpv6(name) || !absl::StrContains(name, '.') ||
+         std::ranges::any_of(kLocal,
+                             [name](std::string_view domain) {
+                               return absl::EndsWithIgnoreCase(name, domain);
+                             }) ||
+         std::ranges::any_of(names, is_name);
+}
+
+// Refuses what a web page of somebody else's makes a browser on this network
+// send: a request from another site names it in Origin, and a page whose own
+// name points to this server (DNS rebinding) sends that name as Host.
+absl::Status CheckSender(const httplib::Request& req,
+                         const std::vector<std::string>& names) {
+  const std::string host = req.get_header_value("Host");
+  if (!IsOurs(HostName(host), names)) {
+    return config::Error(config::kForbidden,
+                         absl::StrCat("\"", host,
+                                      "\" is not a name of this server; add it "
+                                      "to /server/api_hosts"),
+                         {{"header", "Host"}, {"value", host}});
+  }
+  if (!req.has_header("Origin")) return absl::OkStatus();  // not a browser
+  const std::string origin = req.get_header_value("Origin");
+  std::string_view site = origin;
+  if ((absl::ConsumePrefix(&site, "http://") ||
+       absl::ConsumePrefix(&site, "https://")) &&
+      absl::EqualsIgnoreCase(site, host)) {
+    return absl::OkStatus();
+  }
+  return config::Error(
+      config::kForbidden,
+      absl::StrCat("a web page of \"", origin, "\" may not use this API"),
+      {{"header", "Origin"}, {"value", origin}});
+}
+
 void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
                ApiServer::Trees trees,
                const std::shared_ptr<EventLog>& events) {
@@ -252,6 +309,17 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
   const auto live = [trees](std::string_view tree) -> const config::LiveTree& {
     return tree == "state" ? trees.state : trees.info;
   };
+
+  server.set_pre_routing_handler(
+      [names = options.host_names](const httplib::Request& req,
+                                   httplib::Response& res) {
+        const absl::Status status = CheckSender(req, names);
+        if (status.ok()) return httplib::Server::HandlerResponse::Unhandled;
+        LOG_EVERY_N_SEC(WARNING, 10)
+            << "API request refused: " << absl::CHexEscape(status.message());
+        ReplyError(res, status);
+        return httplib::Server::HandlerResponse::Handled;
+      });
 
   server.Get(
       R"(/api/v1/(cfg|state|info)(/.*)?)",

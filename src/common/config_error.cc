@@ -16,6 +16,7 @@ namespace {
 constexpr std::string_view kPayloadUrl = "wsc_server.config_error";
 
 absl::StatusCode StatusCodeFor(std::string_view code) {
+  if (code == kForbidden) return absl::StatusCode::kUnauthenticated;
   if (code == kNotFound) return absl::StatusCode::kNotFound;
   if (code == kReadOnly) return absl::StatusCode::kPermissionDenied;
   if (code == kStaleRevision) return absl::StatusCode::kFailedPrecondition;
