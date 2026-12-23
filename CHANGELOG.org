@@ -4,6 +4,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+
+* 0.4.2 (2026-12-23)
 - Builds with the Clang presets compile only what changed; the server is unchanged.
 
 * 0.4.1 (2026-12-23)
