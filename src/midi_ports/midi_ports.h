@@ -16,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/time.h"
 #include "src/midi/midi.h"
 #include "src/midi/midi_sender.h"
 #include "src/midi_ports/midi_system.h"
@@ -44,9 +45,11 @@ class MidiPorts final : public MidiSender {
                      OnMessage on_message = nullptr, bool identify = false);
 
   // Calls Scan(), and then `after_scan`, once a second on a thread of its own,
-  // with the system that `make_system` makes there.
+  // with the system that `make_system` makes there; while it fails, it is
+  // asked again every `retry`.
   void Start(MakeSystem make_system,
-             absl::AnyInvocable<void()> after_scan = nullptr);
+             absl::AnyInvocable<void()> after_scan = nullptr,
+             absl::Duration retry = absl::Seconds(10));
 
   // Looks for the ports that came and went.
   void Scan(MidiSystem& system) ABSL_LOCKS_EXCLUDED(mutex_);

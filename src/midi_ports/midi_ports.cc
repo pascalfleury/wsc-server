@@ -58,27 +58,35 @@ MidiPorts::MidiPorts(Names outputs, Names inputs, OnMessage on_message,
 }
 
 void MidiPorts::Start(MakeSystem make_system,
-                      absl::AnyInvocable<void()> after_scan) {
+                      absl::AnyInvocable<void()> after_scan,
+                      absl::Duration retry) {
   thread_ = std::jthread([this, make_system = std::move(make_system),
-                          after_scan = std::move(after_scan)](
-                             const std::stop_token& stop) mutable {
-    const absl::StatusOr<std::unique_ptr<MidiSystem>> system = make_system();
-    if (!system.ok()) {
-      LOG(WARNING) << "no MIDI: " << system.status();
-      return;
-    }
+                          after_scan = std::move(after_scan),
+                          retry](const std::stop_token& stop) mutable {
     absl::Mutex mutex;
     const std::stop_callback wake(stop, [&mutex] {
       // Makes the wait below look at `stop` again.
       const absl::MutexLock lock(mutex);
     });
-    while (!stop.stop_requested()) {
-      Scan(**system);
-      if (after_scan) after_scan();
+    // Waits up to `time`; false once `stop` is requested.
+    const auto wait = [&stop, &mutex](absl::Duration time) {
       const auto stopped = [&stop] { return stop.stop_requested(); };
       const absl::MutexLock lock(mutex);
-      mutex.AwaitWithTimeout(absl::Condition(&stopped), kScanInterval);
+      return !mutex.AwaitWithTimeout(absl::Condition(&stopped), time);
+    };
+    absl::StatusOr<std::unique_ptr<MidiSystem>> system = make_system();
+    if (!system.ok()) {
+      LOG(WARNING) << "no MIDI, trying again every " << retry << ": "
+                   << system.status();
     }
+    while (!system.ok()) {
+      if (!wait(retry)) return;
+      system = make_system();
+    }
+    do {
+      Scan(**system);
+      if (after_scan) after_scan();
+    } while (wait(kScanInterval));
     // The ports close before their system goes, on its thread; not under the
     // lock, since an input waits for its callback, which may want it.
     std::vector<std::shared_ptr<MidiOutput>> outputs;

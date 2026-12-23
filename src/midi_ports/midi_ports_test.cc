@@ -220,5 +220,19 @@ TEST(MidiPortsTest, StaysEmptyWithoutMidi) {
   EXPECT_THAT(ports.Outputs().devices, IsEmpty());
 }
 
+TEST(MidiPortsTest, TriesAgainUntilThereIsMidi) {
+  absl::Notification made;
+  int asked = 0;
+  MidiPorts ports({{0, "Desk"}});
+  ports.Start(
+      [&]() -> absl::StatusOr<std::unique_ptr<MidiSystem>> {
+        if (++asked < 3) return absl::UnavailableError("no ALSA");
+        made.Notify();
+        return std::make_unique<FakeSystem>();
+      },
+      nullptr, absl::Milliseconds(1));
+  EXPECT_TRUE(made.WaitForNotificationWithTimeout(absl::Seconds(10)));
+}
+
 }  // namespace
 }  // namespace wsc_server
