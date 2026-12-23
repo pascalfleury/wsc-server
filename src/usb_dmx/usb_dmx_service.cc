@@ -75,32 +75,33 @@ class UsbDmxService::Port final : public DmxPort {
   size_t last_size_ = 0;
 };
 
-UsbDmxService::UsbDmxService(const asio::any_io_executor& executor,
-                             DeviceScanner& scanner, SerialPortOpener& opener,
-                             UsbDmxConfig config, absl::Duration scan_interval,
-                             std::optional<UsbRdm> rdm)
-    : strand_(asio::make_strand(executor)),
-      timer_(strand_),
-      scanner_(scanner),
+UsbDmxService::UsbDmxService(DeviceScanner& scanner, SerialPortOpener& opener,
+                             UsbDmxConfig config, absl::Duration scan_interval)
+    : scanner_(scanner),
       opener_(opener),
       scan_interval_(scan_interval),
-      rdm_(std::move(rdm)),
       monitor_(std::move(config)) {}
 
-UsbDmxService::~UsbDmxService() {
-  for (auto& [key, port_ids] : device_ports_) {
-    for (const uint32_t id : port_ids) PortFor(id)->Attach(nullptr, 0);
+UsbDmxService::~UsbDmxService() { Stop(); }
+
+void UsbDmxService::Stop() {
+  io_.stop();
+  if (thread_.joinable()) thread_.join();
+  for (const auto& [key, open] : device_ports_) {
+    for (const uint32_t id : open.port_ids) PortFor(id)->Attach(nullptr, 0);
   }
+  device_ports_.clear();
   drivers_.clear();  // stops the driver threads
   probes_.clear();   // joins the probes; their results are never handled
   replaced_probes_.clear();
 }
 
-void UsbDmxService::Start(std::function<void(const DeviceTable&)> on_table) {
-  asio::post(strand_, [this, on_table = std::move(on_table)]() mutable {
-    on_table_ = std::move(on_table);
-    Scan();
-  });
+void UsbDmxService::Start(std::function<void(const DeviceTable&)> on_table,
+                          std::optional<RdmListener> rdm) {
+  on_table_ = std::move(on_table);
+  rdm_ = std::move(rdm);
+  asio::post(io_, [this] { Scan(); });
+  thread_ = std::jthread([this] { io_.run(); });
 }
 
 void UsbDmxService::Scan() {
@@ -125,7 +126,7 @@ void UsbDmxService::Apply(const DeviceMonitor::Actions& actions) {
 
 void UsbDmxService::Probe(const KeyedDevice& device) {
   // A probe of an earlier plug-in may still hang in its open: keep its
-  // thread until its result comes, never wait for it here, on the strand.
+  // thread until its result comes, never wait for it here.
   if (auto it = probes_.find(device.key); it != probes_.end()) {
     replaced_probes_.emplace(it->second.generation,
                              std::move(it->second.thread));
@@ -141,16 +142,16 @@ void UsbDmxService::Probe(const KeyedDevice& device) {
             port.ok()) {
           info = ProbeDmxKing(**port);
         }
-        asio::post(strand_, [this, key = device.key, info = std::move(info),
-                             generation] {
-          const auto it = probes_.find(key);
-          if (it == probes_.end() || it->second.generation != generation) {
-            replaced_probes_.erase(generation);  // its thread is ending
-            return;                              // replaced by a replug's probe
-          }
-          probes_.erase(it);
-          Apply(monitor_.OnProbed(key, info));
-        });
+        asio::post(
+            io_, [this, key = device.key, info = std::move(info), generation] {
+              const auto it = probes_.find(key);
+              if (it == probes_.end() || it->second.generation != generation) {
+                replaced_probes_.erase(generation);  // its thread is ending
+                return;  // replaced by a replug's probe
+              }
+              probes_.erase(it);
+              Apply(monitor_.OnProbed(key, info));
+            });
       })};
 }
 
@@ -170,9 +171,9 @@ void UsbDmxService::OpenDevice(const DeviceMonitor::Open& open) {
                    rdm_->on_message(ids[output], std::move(message));
                  },
              .on_devices =
-                 [this, ids = open.port_ids](size_t output,
-                                             std::vector<rdm::Uid> devices) {
-                   rdm_->on_devices(ids[output], std::move(devices));
+                 [this, id = open.id, ids = open.port_ids](
+                     size_t output, std::vector<rdm::Uid> devices) {
+                   rdm_->on_devices(ids[output], id, std::move(devices));
                  },
              .answer_timeout = open.rdm_timeout};
   }
@@ -180,38 +181,37 @@ void UsbDmxService::OpenDevice(const DeviceMonitor::Open& open) {
   auto driver = std::make_unique<PortDriver>(
       open.shape, *std::move(port),
       [this, key = open.key, generation](absl::Status status) {
-        asio::post(
-            strand_, [this, key, generation, status = std::move(status)] {
-              const auto it = drivers_.find(key);
-              if (it == drivers_.end() || it->second.generation != generation) {
-                return;  // closed already, maybe replaced by a replug's driver
-              }
-              CloseDevice(key);
-              monitor_.OnFailed(key, status);
-              Publish();
-            });
+        asio::post(io_, [this, key, generation, status = std::move(status)] {
+          const auto it = drivers_.find(key);
+          if (it == drivers_.end() || it->second.generation != generation) {
+            return;  // closed already, maybe replaced by a replug's driver
+          }
+          CloseDevice(key);
+          monitor_.OnFailed(key, status);
+          Publish();
+        });
       },
       std::move(hooks));
   for (size_t i = 0; i < open.port_ids.size(); ++i) {
     PortFor(open.port_ids[i])->Attach(driver.get(), i);
   }
-  device_ports_[open.key] = open.port_ids;
+  device_ports_[open.key] = {.id = open.id, .port_ids = open.port_ids};
   drivers_[open.key] = {.generation = generation, .driver = std::move(driver)};
   monitor_.OnOpened(open.key, absl::OkStatus());
 }
 
 void UsbDmxService::CloseDevice(const DeviceKey& key) {
-  std::vector<uint32_t> port_ids;
-  if (const auto ports = device_ports_.find(key);
-      ports != device_ports_.end()) {
-    port_ids = std::move(ports->second);
-    device_ports_.erase(ports);
+  auto closed = device_ports_.extract(key);
+  if (closed.empty()) {
+    drivers_.erase(key);
+    return;
   }
-  for (const uint32_t id : port_ids) PortFor(id)->Attach(nullptr, 0);
+  const OpenPorts& ports = closed.mapped();
+  for (const uint32_t id : ports.port_ids) PortFor(id)->Attach(nullptr, 0);
   drivers_.erase(key);
   // Now the driver reports no more devices.
   if (!rdm_) return;
-  for (const uint32_t id : port_ids) rdm_->on_devices(id, {});
+  for (const uint32_t id : ports.port_ids) rdm_->on_devices(id, ports.id, {});
 }
 
 std::shared_ptr<UsbDmxService::Port> UsbDmxService::PortFor(uint32_t port_id) {
@@ -225,16 +225,14 @@ void UsbDmxService::Publish() {
   if (table.version == published_version_) return;
   published_version_ = table.version;
   std::vector<Route> routes;
-  size_t serial_index = 0;
   for (const DeviceEntry& device : table.devices) {
     for (const DmxPortEntry& port : device.ports) {
       if (port.universe) {
         routes.push_back({.id = device.id,
                           .universe = *port.universe,
-                          .serial_index = serial_index,
+                          .number = port.number,
                           .port = PortFor(port.port_id)});
       }
-      ++serial_index;
     }
   }
   {
@@ -252,7 +250,7 @@ std::vector<std::shared_ptr<DmxPort>> UsbDmxService::Find(
   for (const Route& route : routes_) {
     if (route.universe != selector.universe) continue;
     if (selector.usb && route.id != *selector.usb) continue;
-    if (selector.serial && route.serial_index != *selector.serial) continue;
+    if (selector.serial && route.number != *selector.serial) continue;
     found.push_back(route.port);
   }
   return found;
@@ -264,7 +262,7 @@ DeviceTable UsbDmxService::Table() const {
 }
 
 void UsbDmxService::SendRdm(uint32_t port_id, std::vector<uint8_t> message) {
-  asio::post(strand_, [this, port_id, message = std::move(message)]() mutable {
+  asio::post(io_, [this, port_id, message = std::move(message)]() mutable {
     if (const auto port = ports_.find(port_id); port != ports_.end()) {
       port->second->SendRdm(std::move(message));
     }

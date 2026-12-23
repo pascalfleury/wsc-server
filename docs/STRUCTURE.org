@@ -143,7 +143,7 @@ class FanIn
 class Message {
   frame : shared_ptr<const Frame>
   packet : wsc::Packet
-  reply : weak_ptr<ReplySink>
+  reply : Reply
   source : SourceId
   via : servers passed through
   from_peer : bool
@@ -196,9 +196,10 @@ FeedbackRouter --> "many" FeedbackSink : feedback
 @enduml
 #+end_src
 
-- =OutputAdapter= is the one interface between the router and every output. An adapter posts each message to its own strand and reports the result once, through the message's =ReplySink=.
+- =OutputAdapter= is the one interface between the router and every output. An adapter posts each message to its own strand and reports the result once, through the message's =Reply=.
 - =Place()= says whether the packet is best output here (=kHere=), whether the output is off (=kOff=), or whether another server is better placed (=kBetterElsewhere=). The router uses it to choose between this server, its peers and its next hop (D-46).
 - =StreamsAdapter<Streams>= gives the sACN, Art-Net, OSC, MIDI and DMX512 outputs their strand and timer; =SacnAdapter=, =ArtNetAdapter=, =OscAdapter=, =MidiAdapter= and =Dmx512Adapter= are its instances. =SacnStreams=, =ArtNetStreams= and =Dmx512Streams= hold the protocol logic of the universe outputs, and each stream is a =UniverseStream=: the merge of its sources, then a latest-value slot that sends at most 44 times a second.
+- =RdmAdapter= reaches RDM devices through its =RdmTransport= objects: =ArtNetRdm=, =UsbRdm= and =RdmnetRdm=.
 - =WscLink= is the output that sends WSC to another server. It serves the next hop, and one =WscLink= serves each peer.
 
 ** A packet, from a client to a device or a peer

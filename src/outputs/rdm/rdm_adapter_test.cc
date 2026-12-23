@@ -21,11 +21,13 @@
 #include "libwsc_server/frame.h"
 #include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/metrics/metrics.h"
+#include "src/outputs/rdm/rdm_port.h"
+#include "src/outputs/rdm/rdmnet_rdm.h"
+#include "src/outputs/rdm/usb_rdm.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/controller.h"
 #include "src/rdmnet/link.h"
 #include "src/routing/message.h"
-#include "testing/fake_datagram_sender.h"
 #include "testing/fake_dmx_ports.h"
 
 namespace wsc_server {
@@ -47,7 +49,9 @@ usb_dmx::DeviceEntry Entry(const usb_dmx::UsbId& id,
   usb_dmx::DeviceEntry entry;
   entry.id = id;
   for (const uint32_t port_id : port_ids) {
-    entry.ports.emplace_back().port_id = port_id;
+    usb_dmx::DmxPortEntry& port = entry.ports.emplace_back();
+    port.port_id = port_id;
+    port.number = port_id - 1;
   }
   return entry;
 }
@@ -66,7 +70,7 @@ class RdmAdapterTest : public ::testing::Test {
   RdmAdapterTest() {
     ports_.table.devices = {Entry(kPro, {1}), Entry(kOther, {2, 3})};
     for (const uint32_t id : {1u, 2u, 3u}) {
-      adapter_.OnUsbDevices(id, {Device(id)});
+      usb_.OnDevices(id, id == 1 ? kPro : kOther, {Device(id)});
     }
     Run();
   }
@@ -111,23 +115,26 @@ class RdmAdapterTest : public ::testing::Test {
   asio::io_context io_;
   SystemClock clock_;
   Metrics metrics_;
-  FakeDatagramSender sender_;
   usb_dmx::FakeDmxPortDirectory ports_;
   FakeCommandSender rdmnet_;
   std::vector<rdmnet::Answer> parameters_;
-  RdmAdapter adapter_{io_.get_executor(),
-                      clock_,
-                      RdmConfig{.enabled = true,
-                                .server = {.manufacturer = 0x7FF0, .device = 1},
-                                .artnet = false,
-                                .on_parameter =
-                                    [this](const rdmnet::Answer& answer) {
-                                      parameters_.push_back(answer);
-                                    }},
-                      sender_,
-                      ports_,
-                      &rdmnet_,
-                      metrics_};
+  std::vector<std::pair<rdm::Uid, bool>> changes_;
+  RdmAdapter adapter_{
+      io_.get_executor(), clock_,
+      RdmConfig{.enabled = true,
+                .server = {.manufacturer = 0x7FF0, .device = 1},
+                .on_change =
+                    [this](const RdmDevice& device, bool present) {
+                      changes_.emplace_back(device.uid, present);
+                    },
+                .on_parameter =
+                    [this](const rdmnet::Answer& answer) {
+                      parameters_.push_back(answer);
+                    }},
+      metrics_};
+  UsbRdm usb_{adapter_, ports_, metrics_};
+  RdmnetRdm broker_{adapter_, rdmnet_, 4096};
+  rdmnet::LinkEvents link_ = broker_.Events();
 };
 
 TEST_F(RdmAdapterTest, DiscoverListsTheOutputsTheAddressNames) {
@@ -154,6 +161,42 @@ TEST_F(RdmAdapterTest, SendsAGetToThePortOfTheDevice) {
   EXPECT_THAT(sink->answers, SizeIs(0));  // the device has not answered yet
 }
 
+// The sink that joins the replies of several servers lives only in the reply.
+TEST_F(RdmAdapterTest, KeepsAReplyThatNobodyElseKeeps) {
+  auto sink = std::make_shared<FakeReplySink>();
+  const std::weak_ptr<FakeReplySink> alive = sink;
+  adapter_.Submit(
+      {.frame = std::make_shared<Frame>(1),
+       .packet = {.header = {.flags =
+                                 wsc::flags::kTransport | wsc::flags::kGateway,
+                             .id = 1},
+                  .transport =
+                      wsc::TransportDescriptor{
+                          .protocol = wsc::Protocol::kRdm,
+                          .iface = wsc::Iface::kUsb,
+                          .addr_type = wsc::AddrType::kNone,
+                          .addr_data = {},
+                          .params = {}},
+                  .body = wsc::StateQuery{.type = wsc::QueryType::kRdmGet,
+                                          .target_id = "6574:00000003/0060",
+                                          .extra = {}}},
+       .reply = Reply::Keeping(std::move(sink))});
+  Run();
+  EXPECT_FALSE(alive.expired());  // the device has not answered yet
+}
+
+TEST_F(RdmAdapterTest, ReportsEachDeviceOnceWhenItComesAndGoes) {
+  using ::testing::ElementsAre;
+  EXPECT_THAT(changes_, ElementsAre(std::pair(Device(1), true),
+                                    std::pair(Device(2), true),
+                                    std::pair(Device(3), true)));
+  changes_.clear();
+  usb_.OnDevices(1, kPro, {Device(1)});  // checked again
+  usb_.OnDevices(3, kOther, {});
+  Run();
+  EXPECT_THAT(changes_, ElementsAre(std::pair(Device(3), false)));
+}
+
 TEST_F(RdmAdapterTest, WithoutTheArtNetPortUdpIsRefused) {
   const auto sink = Submit(wsc::QueryType::kDiscover, "", wsc::Iface::kUdp,
                            wsc::AddrType::kNone, {});
@@ -173,20 +216,19 @@ TEST_F(RdmAdapterTest, CarriesAGetThroughTheRdmnetBroker) {
   EXPECT_THAT(wsc::GetErrorCode(no_broker->results[0].status),
               Optional(wsc::ErrorCode::kNoRoute));
 
-  adapter_.OnRdmnetBroker(
-      rdmnet::BrokerAddress{.ip = {10, 0, 0, 9}, .port = 8888});
-  adapter_.OnRdmnetDevices({Device(9)});
+  link_.on_broker(rdmnet::BrokerAddress{.ip = {10, 0, 0, 9}, .port = 8888});
+  link_.on_devices({Device(9)});
   Run();
   rdmnet_.sent.clear();  // the question for its endpoints
   const auto sink = get();
   ASSERT_THAT(rdmnet_.sent, SizeIs(1));
   EXPECT_EQ(rdmnet_.sent[0].second.uid, Device(9));
   EXPECT_EQ(rdmnet_.sent[0].second.pid, 0x0060);
-  adapter_.OnRdmnetAnswer({.sequence = rdmnet_.sent[0].first,
-                           .gateway = Device(9),
-                           .uid = Device(9),
-                           .pid = 0x0060,
-                           .data = {1, 2}});
+  link_.on_answer({.sequence = rdmnet_.sent[0].first,
+                   .gateway = Device(9),
+                   .uid = Device(9),
+                   .pid = 0x0060,
+                   .data = {1, 2}});
   Run();
   ASSERT_THAT(sink->answers, SizeIs(1));
   EXPECT_THAT(sink->answers[0].answer.data, testing::ElementsAre(1, 2));
@@ -194,7 +236,7 @@ TEST_F(RdmAdapterTest, CarriesAGetThroughTheRdmnetBroker) {
 
   // The Broker goes while a GET waits.
   const auto late = get();
-  adapter_.OnRdmnetBroker(std::nullopt);
+  link_.on_broker(std::nullopt);
   Run();
   ASSERT_THAT(late->answers, SizeIs(1));
   EXPECT_EQ(late->answers[0].answer.status, wsc::AnswerStatus::kNotFound);
@@ -202,17 +244,17 @@ TEST_F(RdmAdapterTest, CarriesAGetThroughTheRdmnetBroker) {
 }
 
 TEST_F(RdmAdapterTest, PassesOnWhatRdmnetDevicesReport) {
-  adapter_.OnRdmnetAnswer({.sequence = std::nullopt,
-                           .gateway = Device(9),
-                           .uid = Device(9),
-                           .pid = 0x00F0,
-                           .data = {0, 7}});
+  link_.on_answer({.sequence = std::nullopt,
+                   .gateway = Device(9),
+                   .uid = Device(9),
+                   .pid = 0x00F0,
+                   .data = {0, 7}});
   // About the tables, which the adapter keeps itself.
-  adapter_.OnRdmnetAnswer({.sequence = std::nullopt,
-                           .gateway = Device(9),
-                           .uid = Device(9),
-                           .pid = 0x0901,
-                           .data = {0, 0, 0, 1}});
+  link_.on_answer({.sequence = std::nullopt,
+                   .gateway = Device(9),
+                   .uid = Device(9),
+                   .pid = 0x0901,
+                   .data = {0, 0, 0, 1}});
   Run();
   ASSERT_THAT(parameters_, SizeIs(1));
   EXPECT_EQ(parameters_[0].pid, 0x00F0);

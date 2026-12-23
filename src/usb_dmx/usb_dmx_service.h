@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <vector>
 
 #include "absl/base/thread_annotations.h"
@@ -26,35 +27,40 @@ namespace wsc_server::usb_dmx {
 
 // Who wants RDM on the ports. The callbacks run on any thread, also several
 // at a time.
-struct UsbRdm {
+struct RdmListener {
   rdm::Uid controller;  // what the server sends as
   // The answer of a device to a GET or SET, without the start code.
   std::function<void(uint32_t port_id, std::vector<uint8_t> message)>
       on_message;
   // All the devices of the port, whenever they were checked; none once the
   // port is closed.
-  std::function<void(uint32_t port_id, std::vector<rdm::Uid> devices)>
+  std::function<void(uint32_t port_id, const UsbId& id,
+                     std::vector<rdm::Uid> devices)>
       on_devices;
 };
 
-// Runs the DeviceMonitor on its strand: scans every second, probes on
+// Runs the DeviceMonitor on a thread of its own, since the system may take
+// long to list, open or close a device: scans every second, probes on
 // short-lived threads, opens a PortDriver per configured device, and serves
 // the ports and the table to the output adapter (DmxPortDirectory). Sees the
-// hardware only through the HAL interfaces it is given (D-33). Destroy it
-// only after the io_context has stopped.
+// hardware only through the HAL interfaces it is given (D-33).
 class UsbDmxService final : public DmxPortDirectory {
  public:
-  UsbDmxService(const asio::any_io_executor& executor, DeviceScanner& scanner,
-                SerialPortOpener& opener, UsbDmxConfig config,
-                absl::Duration scan_interval = absl::Seconds(1),
-                std::optional<UsbRdm> rdm = std::nullopt);
+  UsbDmxService(DeviceScanner& scanner, SerialPortOpener& opener,
+                UsbDmxConfig config,
+                absl::Duration scan_interval = absl::Seconds(1));
   ~UsbDmxService() override;
   UsbDmxService(const UsbDmxService&) = delete;
   UsbDmxService& operator=(const UsbDmxService&) = delete;
 
-  // Scans now, then every scan_interval. Calls `on_table` with the table
-  // after each change of it, on any thread, one call at a time.
-  void Start(std::function<void(const DeviceTable&)> on_table = nullptr);
+  // Scans now, then every scan_interval; call once. Calls `on_table` with the
+  // table after each change of it, on the service's thread.
+  void Start(std::function<void(const DeviceTable&)> on_table = nullptr,
+             std::optional<RdmListener> rdm = std::nullopt);
+  // Closes the devices and ends the service's thread: no callback runs after
+  // it. What the callbacks use must live until then. The destructor does it
+  // too.
+  void Stop();
 
   // Thread-safe.
   [[nodiscard]] std::vector<std::shared_ptr<DmxPort>> Find(
@@ -67,7 +73,7 @@ class UsbDmxService final : public DmxPortDirectory {
   struct Route {
     UsbId id;
     uint16_t universe;
-    size_t serial_index;  // the n-th port in table order (TD SERIAL address)
+    uint32_t number;  // DmxPortEntry::number
     std::shared_ptr<Port> port;
   };
 
@@ -79,14 +85,16 @@ class UsbDmxService final : public DmxPortDirectory {
   void Publish();
   std::shared_ptr<Port> PortFor(uint32_t port_id);
 
-  asio::strand<asio::any_io_executor> strand_;
-  asio::steady_timer timer_;
+  asio::io_context io_;  // of the service's thread
+  asio::executor_work_guard<asio::io_context::executor_type> work_ =
+      asio::make_work_guard(io_);
+  asio::steady_timer timer_{io_};
   DeviceScanner& scanner_;
   SerialPortOpener& opener_;
   const absl::Duration scan_interval_;
-  const std::optional<UsbRdm> rdm_;
+  std::optional<RdmListener> rdm_;  // set by Start(), then fixed
 
-  // On the strand.
+  // On the service's thread.
   std::function<void(const DeviceTable&)> on_table_;
   DeviceMonitor monitor_;
   uint64_t published_version_ = 0;
@@ -99,7 +107,11 @@ class UsbDmxService final : public DmxPortDirectory {
     std::unique_ptr<PortDriver> driver;
   };
   std::map<DeviceKey, Driver> drivers_;
-  std::map<DeviceKey, std::vector<uint32_t>> device_ports_;
+  struct OpenPorts {
+    UsbId id;
+    std::vector<uint32_t> port_ids;
+  };
+  std::map<DeviceKey, OpenPorts> device_ports_;
   struct ProbeThread {
     uint64_t generation;
     std::jthread thread;
@@ -112,6 +124,8 @@ class UsbDmxService final : public DmxPortDirectory {
   mutable absl::Mutex mu_;
   DeviceTable table_ ABSL_GUARDED_BY(mu_);
   std::vector<Route> routes_ ABSL_GUARDED_BY(mu_);
+
+  std::jthread thread_;
 };
 
 }  // namespace wsc_server::usb_dmx

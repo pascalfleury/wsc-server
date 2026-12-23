@@ -27,7 +27,9 @@
 #include "src/artnet/artnet.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/artnet/artnet_listener.h"
+#include "src/outputs/rdm/artnet_rdm.h"
 #include "src/outputs/rdm/rdm_adapter.h"
+#include "src/outputs/rdm/usb_rdm.h"
 #include "src/rdm/rdm.h"
 #include "src/routing/message.h"
 #include "src/usb_dmx/usb_dmx_service.h"
@@ -194,57 +196,49 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAnArtNetGateway) {
   auto work = asio::make_work_guard(io);
   const SystemClock clock;
   Metrics metrics;
-  std::optional<RdmAdapter> rdm;
   absl::StatusOr<std::unique_ptr<ArtNetListener>> listener =
       ArtNetListener::Create(
           io.get_executor(),
           {.port = 0,
            .poll_to = {{.address = {127, 0, 0, 1}, .port = gateway.port()}},
-           .always_poll = true,
-           .on_node = [&rdm](const artnet::Node& node) { rdm->OnNode(node); },
-           .on_tod =
-               [&rdm](const std::array<uint8_t, 4>& from,
-                      const artnet::TodData& tod) {
-                 rdm->OnTodData(from, tod);
-               },
-           .on_rdm =
-               [&rdm](const std::array<uint8_t, 4>& from,
-                      const artnet::RdmPacket& packet) {
-                 rdm->OnRdm(from, packet);
-               }});
+           .always_poll = true});
   ASSERT_TRUE(listener.ok()) << listener.status();
   ToGateway sender(**listener, gateway.port());
-  usb_dmx::FakeDmxPortDirectory usb_ports;
   std::promise<RdmDevice> found;
   std::promise<rdmnet::Answer> changed;
   bool reported = false;  // the device reports it at every poll
-  rdm.emplace(io.get_executor(), clock,
-              RdmConfig{.enabled = true,
-                        .server = {.manufacturer = 0x7FF0, .device = 1},
-                        .excluded = {},
-                        .on_change =
-                            [&found](const RdmDevice& device, bool present) {
-                              EXPECT_TRUE(present);
-                              found.set_value(device);
-                            },
-                        .on_parameter =
-                            [&](const rdmnet::Answer& answer) {
-                              if (!std::exchange(reported, true)) {
-                                changed.set_value(answer);
-                              }
-                            }},
-              sender, usb_ports, nullptr, metrics);
-  (*listener)->Start();
+  RdmAdapter rdm(io.get_executor(), clock,
+                 RdmConfig{.enabled = true,
+                           .server = {.manufacturer = 0x7FF0, .device = 1},
+                           .on_change =
+                               [&found](const RdmDevice& device, bool present) {
+                                 EXPECT_TRUE(present);
+                                 found.set_value(device);
+                               },
+                           .on_parameter =
+                               [&](const rdmnet::Answer& answer) {
+                                 if (!std::exchange(reported, true)) {
+                                   changed.set_value(answer);
+                                 }
+                               }},
+                 metrics);
+  ArtNetRdm artnet(rdm, sender, {}, 4096, metrics);
+  (*listener)->Start(
+      {.on_node = [&](const artnet::Node& node) { artnet.OnNode(node); },
+       .on_tod = [&](const auto& from,
+                     const auto& tod) { artnet.OnTodData(from, tod); },
+       .on_rdm = [&](const auto& from,
+                     const auto& packet) { artnet.OnRdm(from, packet); }});
   std::jthread runner([&io] { io.run(); });
 
   std::future<RdmDevice> device = found.get_future();
   const bool seen = device.wait_for(kWait) == std::future_status::ready;
   const std::optional<QueryAnswer> list =
-      Ask(*rdm, wsc::QueryType::kDiscover, "");
+      Ask(rdm, wsc::QueryType::kDiscover, "");
   const std::optional<QueryAnswer> value =
-      Ask(*rdm, wsc::QueryType::kRdmGet, "6574:00000001/0060");
+      Ask(rdm, wsc::QueryType::kRdmGet, "6574:00000001/0060");
   const std::optional<QueryAnswer> unknown =
-      Ask(*rdm, wsc::QueryType::kRdmGet, "6574:00000002/0060");
+      Ask(rdm, wsc::QueryType::kRdmGet, "6574:00000002/0060");
   // A change made at the device, found by polling its queue.
   std::future<rdmnet::Answer> change = changed.get_future();
   const bool polled = change.wait_for(kWait) == std::future_status::ready;
@@ -291,49 +285,52 @@ TEST(RdmOutputTest, FindsADeviceAndReadsAParameterThroughAUsbWidget) {
   auto work = asio::make_work_guard(io);
   const SystemClock clock;
   Metrics metrics;
-  std::optional<RdmAdapter> rdm;
   usb_dmx::UsbDmxConfig config;
   config.devices.push_back(
       {.device = "EN1", .kind = std::nullopt, .universes = {1}});
-  usb_dmx::UsbDmxService service(
-      io.get_executor(), scanner, opener, config, absl::Milliseconds(5),
-      usb_dmx::UsbRdm{
-          .controller = {.manufacturer = 0x7FF0, .device = 1},
-          .on_message =
-              [&rdm](uint32_t port_id, std::vector<uint8_t> message) {
-                rdm->OnUsbRdm(port_id, std::move(message));
-              },
-          .on_devices =
-              [&rdm](uint32_t port_id, std::vector<rdm::Uid> devices) {
-                rdm->OnUsbDevices(port_id, std::move(devices));
-              }});
-  FakeDatagramSender no_artnet;
+  usb_dmx::UsbDmxService service(scanner, opener, config,
+                                 absl::Milliseconds(5));
   std::promise<RdmDevice> found;
   std::promise<void> lost;
-  rdm.emplace(io.get_executor(), clock,
-              RdmConfig{.enabled = true,
-                        .server = {.manufacturer = 0x7FF0, .device = 1},
-                        .on_change =
-                            [&](const RdmDevice& device, bool present) {
-                              if (present) {
-                                found.set_value(device);
-                              } else {
-                                lost.set_value();
-                              }
-                            }},
-              no_artnet, service, nullptr, metrics);
-  service.Start();
+  RdmAdapter rdm(io.get_executor(), clock,
+                 RdmConfig{.enabled = true,
+                           .server = {.manufacturer = 0x7FF0, .device = 1},
+                           .on_change =
+                               [&](const RdmDevice& device, bool present) {
+                                 if (present) {
+                                   found.set_value(device);
+                                 } else {
+                                   lost.set_value();
+                                 }
+                               }},
+                 metrics);
+  FakeDatagramSender no_artnet;
+  const ArtNetRdm artnet(rdm, no_artnet, {}, 4096, metrics);
+  UsbRdm usb(rdm, service, metrics);
+  service.Start(nullptr,
+                usb_dmx::RdmListener{
+                    .controller = rdm.uid(),
+                    .on_message =
+                        [&usb](uint32_t port_id, std::vector<uint8_t> message) {
+                          usb.OnRdm(port_id, std::move(message));
+                        },
+                    .on_devices =
+                        [&usb](uint32_t port_id, const usb_dmx::UsbId& id,
+                               std::vector<rdm::Uid> devices) {
+                          usb.OnDevices(port_id, id, std::move(devices));
+                        }});
   std::jthread runner([&io] { io.run(); });
 
   std::future<RdmDevice> device = found.get_future();
   const bool seen = device.wait_for(kWait) == std::future_status::ready;
-  const std::optional<QueryAnswer> value = Ask(
-      *rdm, wsc::QueryType::kRdmGet, "6574:00000001/0060", wsc::Iface::kUsb);
+  const std::optional<QueryAnswer> value =
+      Ask(rdm, wsc::QueryType::kRdmGet, "6574:00000001/0060", wsc::Iface::kUsb);
   const std::optional<QueryAnswer> elsewhere =
-      Ask(*rdm, wsc::QueryType::kRdmGet, "6574:00000001/0060");
+      Ask(rdm, wsc::QueryType::kRdmGet, "6574:00000001/0060");
   scanner.Set({});  // unplugged
   const bool gone =
       lost.get_future().wait_for(kWait) == std::future_status::ready;
+  service.Stop();
   work.reset();
   io.stop();
   runner.join();

@@ -10,6 +10,7 @@
 #include "absl/synchronization/mutex.h"
 #include "libwsc/packet.h"
 #include "libwsc_server/packet_handler.h"
+#include "src/routing/message.h"
 
 namespace wsc_server {
 
@@ -17,8 +18,7 @@ namespace wsc_server {
 // error or answer as it comes, otherwise OK once all of them reported.
 class FanIn final : public ReplySink {
  public:
-  FanIn(std::weak_ptr<ReplySink> reply, size_t count)
-      : reply_(std::move(reply)), left_(count) {}
+  FanIn(Reply reply, size_t count) : reply_(std::move(reply)), left_(count) {}
 
   void OnResult(const wsc::Header& header,
                 const absl::Status& status) override {
@@ -46,7 +46,7 @@ class FanIn final : public ReplySink {
   }
 
  private:
-  const std::weak_ptr<ReplySink> reply_;
+  const Reply reply_;
   absl::Mutex mutex_;
   size_t left_ ABSL_GUARDED_BY(mutex_);
   bool done_ ABSL_GUARDED_BY(mutex_) = false;

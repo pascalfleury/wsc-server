@@ -67,7 +67,6 @@ void WscLink::Send(const Message& message) {
   const absl::Time now = clock_.Now();
   const wsc::Packet& packet = message.packet;
   Pending pending{.reply = message.reply,
-                  .keep_reply = message.keep_reply,
                   .header = packet.header,
                   .query = std::holds_alternative<wsc::StateQuery>(packet.body),
                   .wants_reply = false,

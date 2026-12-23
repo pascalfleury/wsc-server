@@ -79,6 +79,7 @@ void RdmDevices::OnTodData(const std::array<uint8_t, 4>& from,
     table.next_block = -1;
     return;
   }
+  if (table.uids != table.partial) ++changes_;
   table.uids = std::exchange(table.partial, {});
   table.next_block = -1;
   table.last_seen = now;
@@ -88,9 +89,10 @@ absl::Time RdmDevices::Tick(absl::Time now) {
   absl::Time next = absl::InfiniteFuture();
   std::erase_if(ports_, [&](auto& entry) {
     auto& [id, port] = entry;
-    std::erase_if(port.tables, [now](auto& entry) {
+    std::erase_if(port.tables, [this, now](auto& entry) {
       Table& table = entry.second;
       if (table.last_seen + kTimeout > now) return false;
+      if (!table.uids.empty()) ++changes_;
       table.uids.clear();
       return table.partial.empty();  // else the first blocks of the next
     });

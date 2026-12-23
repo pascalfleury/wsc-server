@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 
 #include "absl/functional/any_invocable.h"
 #include "absl/status/statusor.h"
@@ -49,16 +50,18 @@ class Link final : public CommandSender {
         4096;  // waiting for an answer; the oldest is forgotten
   };
 
-  // Connects to `broker`, or to the one it finds when there is none.
   static absl::StatusOr<std::unique_ptr<Link>> Create(
       const asio::any_io_executor& executor, Controller::Config config,
-      std::optional<BrokerHost> broker, Limits limits, LinkEvents events);
+      std::optional<BrokerHost> broker, Limits limits);
+
+  // Connects to `broker`, or looks for one when there is none; call once.
+  void Start(LinkEvents events);
 
   void Send(uint32_t id, Command command) override;
 
  private:
-  Link(const asio::any_io_executor& executor, Live<size_t> max_commands,
-       LinkEvents events);
+  Link(const asio::any_io_executor& executor, std::string scope,
+       std::optional<BrokerHost> broker, Limits limits);
 
   // On the strand.
   void OnBroker(const BrokerAddress& broker);
@@ -66,7 +69,9 @@ class Link final : public CommandSender {
   std::optional<uint32_t> TakeId(uint32_t sequence);
 
   asio::strand<asio::any_io_executor> strand_;
-  const Live<size_t> max_commands_;
+  const std::string scope_;
+  const std::optional<BrokerHost> broker_;
+  const Limits limits_;
   LinkEvents events_;
   bool connected_ = false;
   std::map<uint32_t, uint32_t> sent_;  // ids by sequence number

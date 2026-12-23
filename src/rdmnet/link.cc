@@ -14,19 +14,19 @@
 
 namespace wsc_server::rdmnet {
 
-Link::Link(const asio::any_io_executor& executor, Live<size_t> max_commands,
-           LinkEvents events)
+Link::Link(const asio::any_io_executor& executor, std::string scope,
+           std::optional<BrokerHost> broker, Limits limits)
     : strand_(asio::make_strand(executor)),
-      max_commands_(max_commands),
-      events_(std::move(events)) {}
+      scope_(std::move(scope)),
+      broker_(std::move(broker)),
+      limits_(limits) {}
 
 absl::StatusOr<std::unique_ptr<Link>> Link::Create(
     const asio::any_io_executor& executor, Controller::Config config,
-    std::optional<BrokerHost> broker, Limits limits, LinkEvents events) {
-  std::unique_ptr<Link> link =
-      absl::WrapUnique(new Link(executor, limits.commands, std::move(events)));
+    std::optional<BrokerHost> broker, Limits limits) {
+  std::unique_ptr<Link> link = absl::WrapUnique(
+      new Link(executor, config.scope, std::move(broker), limits));
   Link* self = link.get();
-  std::string scope = config.scope;
   absl::StatusOr<std::unique_ptr<Controller>> controller = Controller::Create(
       std::move(config),
       {.connected =
@@ -73,10 +73,16 @@ absl::StatusOr<std::unique_ptr<Link>> Link::Create(
            }});
   if (!controller.ok()) return controller.status();
   link->controller_ = *std::move(controller);
-  link->finder_ = std::make_unique<BrokerFinder>(
-      link->strand_, std::move(scope), std::move(broker), limits.services,
-      [self](const BrokerAddress& address) { self->OnBroker(address); });
   return link;
+}
+
+void Link::Start(LinkEvents events) {
+  asio::post(strand_, [this, events = std::move(events)]() mutable {
+    events_ = std::move(events);
+    finder_ = std::make_unique<BrokerFinder>(
+        strand_, scope_, broker_, limits_.services,
+        [this](const BrokerAddress& address) { OnBroker(address); });
+  });
 }
 
 void Link::Send(uint32_t id, Command command) {
@@ -89,7 +95,7 @@ void Link::Send(uint32_t id, Command command) {
     }
     sent_[*sequence] = id;
     // What the library never answers is forgotten in the end.
-    if (sent_.size() > max_commands_.Get()) sent_.erase(sent_.begin());
+    if (sent_.size() > limits_.commands.Get()) sent_.erase(sent_.begin());
   });
 }
 

@@ -25,6 +25,7 @@
 #include "src/outputs/network_interfaces.h"
 #include "src/outputs/rdm/rdm_adapter.h"
 #include "src/outputs/rdm/rdm_port.h"
+#include "src/outputs/rdm/rdmnet_rdm.h"
 #include "src/peers/peer_directory.h"
 #include "src/peers/reach.h"
 #include "src/rdm/rdm.h"
@@ -102,6 +103,7 @@ struct GenerationInfo {
   const usb_dmx::DmxPortDirectory& usb_dmx;
   const MidiPorts& midi;
   RdmAdapter& rdm;
+  const RdmnetRdm* rdmnet;  // null: none
   // The devices behind each protocol (F-54), at /{protocol}/devices.
   const DeviceTable& artnet_devices;
   const DeviceTable& dmx512_devices;

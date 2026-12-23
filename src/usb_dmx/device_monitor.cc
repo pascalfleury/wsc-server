@@ -147,6 +147,7 @@ void DeviceMonitor::MaybeOpen(Tracked& tracked, Actions& actions) {
             .port_path = tracked.device.info.port_path,
             .shape = *tracked.shape,
             .port_ids = {},
+            .id = tracked.device.info.id,
             .rdm = tracked.assignment->rdm,
             .rdm_timeout = tracked.assignment->rdm_timeout};
   for (size_t i = 0; i < tracked.shape->outputs.size(); ++i) {
@@ -300,6 +301,10 @@ void DeviceMonitor::Publish() {
   devices.reserve(devices_.size());
   for (const auto& [key, tracked] : devices_) devices.push_back(Entry(tracked));
   std::vector<IdentityWarning> warnings = Warnings();
+  uint32_t number = 0;
+  for (DeviceEntry& device : devices) {
+    for (DmxPortEntry& port : device.ports) port.number = number++;
+  }
   if (devices == table_.devices && warnings == table_.warnings) return;
   table_.devices = std::move(devices);
   table_.warnings = std::move(warnings);

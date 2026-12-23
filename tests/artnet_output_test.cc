@@ -114,8 +114,7 @@ TEST(ArtNetOutputTest, AnswersArtPollWithArtPollReply) {
                           .poll_to = {},
                           .strict = false,
                           .short_name = "test-server",
-                          .long_name = "wsc-server test",
-                          .on_node = nullptr});
+                          .long_name = "wsc-server test"});
   ASSERT_TRUE(responder.ok()) << responder.status();
   (*responder)->Start();
   std::jthread runner([&io] { io.run(); });
@@ -160,12 +159,16 @@ TEST(ArtNetOutputTest, PollsWhileActiveAndReportsTheNodesThatAnswer) {
                           .poll_interval = absl::Milliseconds(400),
                           .strict = false,
                           .short_name = "s",
-                          .long_name = "l",
-                          .on_node = [&reported](const artnet::Node& n) {
-                            reported.set_value(n);
-                          }});
+                          .long_name = "l"});
   ASSERT_TRUE(listener.ok()) << listener.status();
-  (*listener)->Start();
+  // Too long for a datagram: whoever sends hears that it did not go.
+  EXPECT_FALSE((*listener)
+                   ->Send({.address = {127, 0, 0, 1}, .port = 9},
+                          std::vector<uint8_t>(70000))
+                   .ok());
+  (*listener)->Start({.on_node = [&reported](const artnet::Node& n) {
+    reported.set_value(n);
+  }});
   std::jthread runner([&io] { io.run(); });
 
   const bool polled_idle =
@@ -236,8 +239,7 @@ TEST(ArtNetOutputTest, StrictIgnoresTargetedArtPoll) {
                           .poll_to = {},
                           .strict = true,
                           .short_name = "s",
-                          .long_name = "l",
-                          .on_node = nullptr});
+                          .long_name = "l"});
   ASSERT_TRUE(listener.ok()) << listener.status();
   (*listener)->Start();
   std::jthread runner([&io] { io.run(); });

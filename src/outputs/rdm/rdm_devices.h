@@ -56,6 +56,8 @@ class RdmDevices {
   // `gateway` when given.
   [[nodiscard]] std::vector<RdmDevice> List(
       const std::optional<std::array<uint8_t, 4>>& gateway) const;
+  // Grows whenever List() may give other devices or ports.
+  [[nodiscard]] uint64_t changes() const { return changes_; }
 
  private:
   // One table of devices. Two physical ports may have the same Port-Address,
@@ -79,6 +81,7 @@ class RdmDevices {
   DatagramSender& sender_;
   const Live<size_t> max_devices_;
   std::map<GatewayPort, Port> ports_;
+  uint64_t changes_ = 0;
 };
 
 }  // namespace wsc_server

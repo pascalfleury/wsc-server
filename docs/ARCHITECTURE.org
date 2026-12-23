@@ -114,7 +114,7 @@ The classes that exist in the code, along the forward path.
  │ src/routing/          │   WsServer's factory; adds the session's SourceId;
  └──────────┬────────────┘   its destructor removes the source (F-28)
             │ Message = { shared_ptr<const Frame>, wsc::Packet,
-            │             weak_ptr<ReplySink>, SourceId }
+            │             Reply, SourceId }
             ▼
  ┌───────────────────────┐   1. wsc::Validate (libwsc/validate.h):
  │ Router                │      flag invariants, (protocol, iface),

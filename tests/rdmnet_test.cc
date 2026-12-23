@@ -31,12 +31,11 @@
 #include "rdmnet/device.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/rdm/rdm_adapter.h"
+#include "src/outputs/rdm/rdmnet_rdm.h"
 #include "src/rdm/rdm.h"
 #include "src/rdmnet/link.h"
 #include "src/routing/message.h"
 #include "src/service/service.h"
-#include "testing/fake_datagram_sender.h"
-#include "testing/fake_dmx_ports.h"
 
 namespace wsc_server {
 namespace {
@@ -113,20 +112,7 @@ class RdmnetTest : public ::testing::Test {
          .scope = "default",
          .label = "test",
          .version = "1"},
-        rdmnet::BrokerHost{.host = "127.0.0.1", .port = port}, {},
-        {.on_broker =
-             [this](const std::optional<rdmnet::BrokerAddress>& broker) {
-               rdm_->OnRdmnetBroker(broker);
-             },
-         .on_devices =
-             [this](std::set<rdm::Uid> devices) {
-               rdm_->OnRdmnetDevices(std::move(devices));
-             },
-         .on_answer =
-             [this](rdmnet::Answer answer) {
-               rdm_->OnRdmnetAnswer(std::move(answer));
-             },
-         .on_no_answer = [this](uint32_t id) { rdm_->OnRdmnetNoAnswer(id); }});
+        rdmnet::BrokerHost{.host = "127.0.0.1", .port = port}, {});
     ASSERT_TRUE(link.ok()) << link.status();
     link_ = *std::move(link);
     rdm_ = std::make_unique<RdmAdapter>(
@@ -147,7 +133,9 @@ class RdmnetTest : public ::testing::Test {
                         const absl::MutexLock lock(mu_);
                         reported_.push_back(answer);
                       }},
-        no_artnet_, no_usb_, link_.get(), metrics_);
+        metrics_);
+    rdmnet_ = std::make_unique<RdmnetRdm>(*rdm_, *link_, 4096);
+    link_->Start(rdmnet_->Events());
 
     ::rdmnet::Broker::Settings settings(Cid(1), ::rdm::Uid(0x1111, 100));
     settings.listen_port = port;
@@ -221,13 +209,12 @@ class RdmnetTest : public ::testing::Test {
       io_.get_executor()};
   SystemClock clock_;
   Metrics metrics_;
-  FakeDatagramSender no_artnet_;
-  usb_dmx::FakeDmxPortDirectory no_usb_;
   absl::Mutex mu_;
   std::set<rdm::Uid> present_ ABSL_GUARDED_BY(mu_);
   std::vector<rdmnet::Answer> reported_ ABSL_GUARDED_BY(mu_);
   std::vector<uint8_t> buffer_ = std::vector<uint8_t>(1000);
   std::unique_ptr<RdmAdapter> rdm_;
+  std::unique_ptr<RdmnetRdm> rdmnet_;
   std::unique_ptr<rdmnet::Link> link_;
   std::unique_ptr<::rdmnet::Broker> broker_;
   rdmnet_device_t device_ = RDMNET_DEVICE_INVALID;

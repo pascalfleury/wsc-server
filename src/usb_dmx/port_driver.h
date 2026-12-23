@@ -27,7 +27,7 @@ namespace wsc_server::usb_dmx {
 // message per new frame and repeat it themselves; Open DMX gets break,
 // mark-after-break and the frame, over and over (USB_DMX.org, Runtime).
 // Send() is thread-safe; the constructor and destructor run on the owner's
-// strand.
+// thread.
 class PortDriver {
  public:
   // `on_error` runs on the driver's thread, once, when a write fails; the

@@ -60,17 +60,9 @@ class UsbDmxServiceTest : public testing::Test {
     for (const std::string& text : assignments) {
       config.devices.push_back(ParseDeviceAssignment(text).value());
     }
-    service_ = std::make_unique<UsbDmxService>(io_.get_executor(), scanner_,
-                                               opener_, std::move(config),
-                                               absl::Milliseconds(5));
+    service_ = std::make_unique<UsbDmxService>(
+        scanner_, opener_, std::move(config), absl::Milliseconds(5));
     service_->Start();
-    runner_ = std::jthread([this] { io_.run(); });
-  }
-  void TearDown() override {
-    work_.reset();
-    io_.stop();
-    runner_ = {};
-    service_.reset();
   }
   // Waits up to 5 s for the table to satisfy `ok`.
   bool AwaitTable(const std::function<bool(const DeviceTable&)>& ok) {
@@ -86,13 +78,9 @@ class UsbDmxServiceTest : public testing::Test {
            table.devices[0].ports[0].state == PortState::kReady;
   }
 
-  asio::io_context io_;
-  asio::executor_work_guard<asio::io_context::executor_type> work_ =
-      asio::make_work_guard(io_);
   FakeDeviceScanner scanner_;
   FakeSerialPortOpener opener_;
   std::unique_ptr<UsbDmxService> service_;
-  std::jthread runner_;
 };
 
 TEST_F(UsbDmxServiceTest, AConfiguredDeviceIsOpenedAndPlaysItsUniverse) {

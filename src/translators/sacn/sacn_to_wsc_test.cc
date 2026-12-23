@@ -90,7 +90,7 @@ TEST_F(SacnToWscTest, RoutesAStreamChannelsPacketPerUniverse) {
   ASSERT_EQ(sacn_.submitted.size(), 1u);
   const Message& message = sacn_.submitted[0];
   EXPECT_NE(message.source, SourceId::kNone);
-  EXPECT_TRUE(message.reply.expired());  // no return path
+  EXPECT_TRUE(message.reply.lock() == nullptr);  // no return path
   const wsc::Packet& packet = message.packet;
   EXPECT_EQ(packet.header.flags & wsc::flags::kMulticast, 0);
   if (!packet.transport) FAIL() << "no transport descriptor";

@@ -43,11 +43,14 @@ wsc_output(osc osc/osc_adapter.h osc/osc_devices.cc osc/osc_devices.h
   LINKS wsc_discovery wsc_osc)
 target_compile_definitions(wsc_output_osc PRIVATE CPPHTTPLIB_NO_EXCEPTIONS)
 target_link_libraries(wsc_output_osc PRIVATE httplib::httplib)
-wsc_output(rdm rdm/rdm_adapter.cc rdm/rdm_adapter.h rdm/rdm_devices.cc
+wsc_output(rdm rdm/artnet_rdm.cc rdm/artnet_rdm.h
+  rdm/rdm_adapter.cc rdm/rdm_adapter.h rdm/rdm_devices.cc
   rdm/rdm_devices.h rdm/rdm_port.h rdm/rdm_query.cc rdm/rdm_query.h
-  rdm/rdm_transactions.cc rdm/rdm_transactions.h
+  rdm/rdm_transactions.cc rdm/rdm_transactions.h rdm/rdm_transport.h
   rdm/rdmnet_devices.cc rdm/rdmnet_devices.h
+  rdm/rdmnet_rdm.cc rdm/rdmnet_rdm.h
   rdm/rdmnet_requests.cc rdm/rdmnet_requests.h
+  rdm/usb_rdm.cc rdm/usb_rdm.h
   LINKS wsc_artnet wsc_core wsc_rdm wsc_rdmnet wsc_usb_dmx_api)
 wsc_output(wsc wsc/wsc_link.cc wsc/wsc_link.h LINKS wsc_sessions)
 

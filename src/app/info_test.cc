@@ -88,6 +88,8 @@ TEST(InfoTest, UsbDmxDevicesCountTheirOutputsAcrossDevices) {
     device.port_path = "/dev/ttyUSB0";
     device.kind = "enttec_pro";
     device.ports.resize(2);
+    device.ports[0].number = static_cast<uint32_t>(2 * table.devices.size());
+    device.ports[1].number = device.ports[0].number + 1;
     device.ports[1].port_id = 4;
     device.ports[1].universe = 7;
     device.ports[1].state = usb_dmx::PortState::kReady;

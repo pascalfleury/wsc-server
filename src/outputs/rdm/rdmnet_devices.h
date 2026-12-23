@@ -48,6 +48,8 @@ class RdmnetDevices {
 
   // The devices by UID.
   [[nodiscard]] std::vector<RdmDevice> List() const;
+  // Grows whenever List() may give other devices or ports.
+  [[nodiscard]] uint64_t changes() const { return changes_; }
 
  private:
   struct Table {
@@ -64,6 +66,7 @@ class RdmnetDevices {
   Sender send_;
   const Live<size_t> max_devices_;
   std::map<rdm::Uid, Gateway> gateways_;
+  uint64_t changes_ = 0;
 };
 
 }  // namespace wsc_server

@@ -156,7 +156,6 @@ Json MidiJson(const MidiPorts::Table& table) {
 std::vector<DeviceTable::Device> UsbDmxDevices(
     const usb_dmx::DeviceTable& table) {
   std::vector<DeviceTable::Device> devices;
-  int index = 0;  // over all outputs (USB_DMX.org, Addressing)
   for (const usb_dmx::DeviceEntry& d : table.devices) {
     Json ports = Json::array();
     Json indices = Json::array();
@@ -164,7 +163,7 @@ std::vector<DeviceTable::Device> UsbDmxDevices(
       Json port = {{"port_id", p.port_id}, {"state", Name(p.state)}};
       if (p.universe) port["universe"] = *p.universe;
       ports.push_back(std::move(port));
-      indices.push_back(index++);
+      indices.push_back(p.number);
     }
     devices.push_back({.id = d.key,
                        .name = d.product,
@@ -380,20 +379,20 @@ absl::Status RegisterGenerationInfo(config::LiveNodes& info,
        .schema = Object({{"uid", kString},
                          {"rdmnet_broker", {{"type", {"string", "null"}}}},
                          {"devices", kArray}}),
-       .get = [&rdm = sources.rdm, wall] {
+       .get = [&rdm = sources.rdm, rdmnet = sources.rdmnet, wall] {
          // The devices live on the output's strand. Shared: the post may run
          // after a timed-out wait.
          auto promise = std::make_shared<std::promise<Json>>();
          std::future<Json> result = promise->get_future();
-         rdm.WithDevices(
-             [promise, wall, uid = rdm.uid()](
-                 std::vector<RdmDevice> devices,
-                 const std::optional<rdmnet::BrokerAddress>& broker) {
-               for (RdmDevice& device : devices) {
-                 device.last_seen = wall->Of(device.last_seen);
-               }
-               promise->set_value(RdmJson(uid, devices, broker));
-             });
+         rdm.WithDevices([promise, wall, rdmnet,
+                          uid = rdm.uid()](std::vector<RdmDevice> devices) {
+           for (RdmDevice& device : devices) {
+             device.last_seen = wall->Of(device.last_seen);
+           }
+           promise->set_value(
+               RdmJson(uid, devices,
+                       rdmnet != nullptr ? rdmnet->broker() : std::nullopt));
+         });
          if (result.wait_for(kStrandWait) != std::future_status::ready) {
            return Json();
          }

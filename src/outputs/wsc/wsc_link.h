@@ -67,9 +67,8 @@ class WscLink final : public OutputAdapter {
  private:
   // A packet passed on, until its reply comes or kReplyWait has passed.
   struct Pending {
-    std::weak_ptr<ReplySink> reply;
-    std::shared_ptr<ReplySink> keep_reply;  // Message::keep_reply
-    wsc::Header header;                     // as the client sent it
+    Reply reply;
+    wsc::Header header;  // as the client sent it
     bool query = false;
     bool wants_reply = false;  // a query or ACK = 1
     absl::Time deadline;

@@ -49,7 +49,6 @@
 #include "src/outputs/artnet/artnet_adapter.h"
 #include "src/outputs/artnet/artnet_listener.h"
 #include "src/outputs/artnet/artnet_streams.h"
-#include "src/outputs/datagram_sender.h"
 #include "src/outputs/device_table.h"
 #include "src/outputs/dmx512/dmx512_adapter.h"
 #include "src/outputs/local_networks.h"
@@ -57,9 +56,12 @@
 #include "src/outputs/network_interfaces.h"
 #include "src/outputs/osc/osc_adapter.h"
 #include "src/outputs/osc/osc_devices.h"
+#include "src/outputs/rdm/artnet_rdm.h"
 #include "src/outputs/rdm/rdm_adapter.h"
 #include "src/outputs/rdm/rdm_port.h"
 #include "src/outputs/rdm/rdm_query.h"
+#include "src/outputs/rdm/rdmnet_rdm.h"
+#include "src/outputs/rdm/usb_rdm.h"
 #include "src/outputs/sacn/sacn_adapter.h"
 #include "src/outputs/sacn/sacn_discovery.h"
 #include "src/outputs/sacn/sacn_streams.h"
@@ -424,16 +426,32 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
 
   const std::vector<Ipv4Endpoint> artnet_broadcasts =
       ArtNetBroadcasts(network->interfaces);
-  // Set before the io threads start, which orders it before any read.
-  ArtNetListener* artnet_poller = nullptr;
-  ArtNetConfig artnet_config{.sync = settings_.artnet_sync,
-                             .strict = settings_.artnet_strict,
-                             .broadcast = artnet_broadcasts,
-                             .on_active = [&artnet_poller](bool active) {
-                               if (artnet_poller != nullptr) {
-                                 artnet_poller->SetActive(active);
-                               }
-                             }};
+  // Art-Net output works without it, though strict mode then finds no
+  // nodes; another program may hold the port.
+  absl::StatusOr<std::unique_ptr<ArtNetListener>> artnet_listener =
+      ArtNetListener::Create(io.get_executor(),
+                             {.poll_to = artnet_broadcasts,
+                              .poll_interval = live_->artnet_poll,
+                              .strict = settings_.artnet_strict,
+                              .always_poll = settings_.rdm_enabled ||
+                                             (settings_.artnet_enabled &&
+                                              settings_.discovery_enabled)});
+  const bool listening = artnet_listener.ok();
+  const NetworkInterfaces::Follower listener_follows = network_.Follow(
+      [&artnet_listener, listening](const NetworkInterfaces::Current& now) {
+        if (listening) {
+          (*artnet_listener)->SetPollTo(ArtNetBroadcasts(now.interfaces));
+        }
+      });
+  ArtNetConfig artnet_config{
+      .sync = settings_.artnet_sync,
+      .strict = settings_.artnet_strict,
+      .broadcast = artnet_broadcasts,
+      .on_active = [&artnet_listener, listening](bool active) {
+        if (listening) {
+          (*artnet_listener)->SetActive(active);
+        }
+      }};
   artnet_config.stream.merge.arbitration = settings_.artnet_arbitration;
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   artnet_config.stream.ranges = settings_.artnet_ranges;
@@ -455,131 +473,100 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
         });
       });
   RETURN_IF_ERROR(router.Register(artnet));
-  // Made below, before the listener starts: it sends through the listener.
-  std::optional<RdmAdapter> rdm;
-  // Art-Net output works without it, though strict mode then finds no
-  // nodes; another program may hold the port.
-  absl::StatusOr<std::unique_ptr<ArtNetListener>> artnet_listener =
-      ArtNetListener::Create(
-          io.get_executor(),
-          {.poll_to = artnet_broadcasts,
-           .poll_interval = live_->artnet_poll,
-           .strict = settings_.artnet_strict,
-           .always_poll =
-               settings_.rdm_enabled ||
-               (settings_.artnet_enabled && settings_.discovery_enabled),
-           .on_node =
-               [&artnet, &rdm](const artnet::Node& node) {
-                 artnet.Post([node](ArtNetStreams& streams, absl::Time now) {
-                   streams.OnPollReply(node, now);
-                 });
-                 if (rdm) rdm->OnNode(node);
-               },
-           .on_tod =
-               [&rdm](const std::array<uint8_t, 4>& from,
-                      const artnet::TodData& tod) {
-                 if (rdm) rdm->OnTodData(from, tod);
-               },
-           .on_rdm =
-               [&rdm](const std::array<uint8_t, 4>& from,
-                      const artnet::RdmPacket& packet) {
-                 if (rdm) rdm->OnRdm(from, packet);
-               }});
-  const NetworkInterfaces::Follower listener_follows = network_.Follow(
-      [&artnet_listener](const NetworkInterfaces::Current& now) {
-        if (artnet_listener.ok()) {
-          (*artnet_listener)->SetPollTo(ArtNetBroadcasts(now.interfaces));
-        }
-      });
-  std::optional<usb_dmx::UsbRdm> usb_rdm;
-  if (settings_.rdm_enabled) {
-    usb_rdm = {.controller = ServerRdmUid(server_id_),
-               .on_message =
-                   [&rdm](uint32_t port_id, std::vector<uint8_t> message) {
-                     if (rdm) rdm->OnUsbRdm(port_id, std::move(message));
-                   },
-               .on_devices =
-                   [&rdm](uint32_t port_id, std::vector<rdm::Uid> devices) {
-                     if (rdm) rdm->OnUsbDevices(port_id, std::move(devices));
-                   }};
-  }
   // The composition root of USB DMX: the OS backend meets the logic here
   // (D-33).
   const std::unique_ptr<usb_dmx::DeviceScanner> scanner =
       usb_dmx::MakeDeviceScanner();
   const std::unique_ptr<usb_dmx::SerialPortOpener> opener =
       usb_dmx::MakeSerialPortOpener();
-  usb_dmx::UsbDmxService usb_dmx(io.get_executor(), *scanner, *opener,
-                                 settings_.usb_dmx, absl::Seconds(1),
-                                 std::move(usb_rdm));
+  usb_dmx::UsbDmxService usb_dmx(*scanner, *opener, settings_.usb_dmx);
+
+  RdmAdapter rdm(io.get_executor(), clock,
+                 {.enabled = settings_.rdm_enabled,
+                  .server = ServerRdmUid(server_id_),
+                  .on_change =
+                      [&feedback](const RdmDevice& device, bool present) {
+                        const config::Json entry = RdmDeviceJson(device);
+                        feedback.Publish(DeviceFeedback(
+                            "rdm", entry["id"].get_ref<const std::string&>(),
+                            present ? entry : config::Json()));
+                      },
+                  .on_parameter =
+                      [&feedback](const rdmnet::Answer& answer) {
+                        feedback.Publish(RdmParameterFeedback(answer));
+                      }},
+                 metrics_);
+  RETURN_IF_ERROR(router.Register(rdm));
+  std::optional<ArtNetRdm> artnet_rdm;
+  std::optional<UsbRdm> usb_rdm;
   absl::StatusOr<std::unique_ptr<rdmnet::Link>> rdmnet =
       absl::UnavailableError("RDM is off");
+  std::optional<RdmnetRdm> rdmnet_rdm;
+  ArtNetListenerEvents artnet_events;
+  std::optional<usb_dmx::RdmListener> usb_events;
   if (settings_.rdm_enabled) {
+    if (listening) {
+      artnet_rdm.emplace(rdm, **artnet_listener, settings_.rdm_excluded,
+                         live_->rdm_devices, metrics_);
+      artnet_events.on_tod = [&artnet_rdm](const auto& from, const auto& tod) {
+        artnet_rdm->OnTodData(from, tod);
+      };
+      artnet_events.on_rdm = [&artnet_rdm](const auto& from,
+                                           const auto& packet) {
+        artnet_rdm->OnRdm(from, packet);
+      };
+    } else {
+      LOG(WARNING) << "no RDM through Art-Net: it needs the Art-Net port";
+    }
+    usb_rdm.emplace(rdm, usb_dmx, metrics_);
+    usb_events = {
+        .controller = rdm.uid(),
+        .on_message =
+            [&usb_rdm](uint32_t port_id, std::vector<uint8_t> message) {
+              usb_rdm->OnRdm(port_id, std::move(message));
+            },
+        .on_devices =
+            [&usb_rdm](uint32_t port_id, const usb_dmx::UsbId& id,
+                       std::vector<rdm::Uid> devices) {
+              usb_rdm->OnDevices(port_id, id, std::move(devices));
+            }};
     rdmnet = rdmnet::Link::Create(
         io.get_executor(),
         {.cid = server_id_,
-         .uid = ServerRdmUid(server_id_),
+         .uid = rdm.uid(),
          .scope = settings_.rdmnet_scope,
          .label = store_->Get("/server/name").value().get<std::string>(),
          .version = std::string(Version())},
         settings_.rdmnet_broker,
-        {.services = live_->mdns_services, .commands = live_->rdmnet_commands},
-        {.on_broker =
-             [&rdm](const std::optional<rdmnet::BrokerAddress>& broker) {
-               if (rdm) rdm->OnRdmnetBroker(broker);
-             },
-         .on_devices =
-             [&rdm](std::set<rdm::Uid> devices) {
-               if (rdm) rdm->OnRdmnetDevices(std::move(devices));
-             },
-         .on_answer =
-             [&rdm](rdmnet::Answer answer) {
-               if (rdm) rdm->OnRdmnetAnswer(std::move(answer));
-             },
-         .on_no_answer =
-             [&rdm](uint32_t id) {
-               if (rdm) rdm->OnRdmnetNoAnswer(id);
-             }});
-    if (!rdmnet.ok()) LOG(WARNING) << "no RDMnet: " << rdmnet.status();
+        {.services = live_->mdns_services, .commands = live_->rdmnet_commands});
+    if (rdmnet.ok()) {
+      rdmnet_rdm.emplace(rdm, **rdmnet, live_->rdm_devices);
+      (*rdmnet)->Start(rdmnet_rdm->Events());
+    } else {
+      LOG(WARNING) << "no RDMnet: " << rdmnet.status();
+    }
   }
-  const bool listening = artnet_listener.ok();
-  DatagramSender& rdm_sender =
-      listening ? static_cast<DatagramSender&>(**artnet_listener) : **udp;
-  RdmAdapter& rdm_output = rdm.emplace(
-      io.get_executor(), clock,
-      RdmConfig{.enabled = settings_.rdm_enabled,
-                .server = ServerRdmUid(server_id_),
-                .artnet = listening,
-                .excluded = settings_.rdm_excluded,
-                .max_devices = live_->rdm_devices,
-                .on_change =
-                    [&feedback](const RdmDevice& device, bool present) {
-                      const config::Json entry = RdmDeviceJson(device);
-                      feedback.Publish(DeviceFeedback(
-                          "rdm", entry["id"].get_ref<const std::string&>(),
-                          present ? entry : config::Json()));
-                    },
-                .on_parameter =
-                    [&feedback](const rdmnet::Answer& answer) {
-                      feedback.Publish(RdmParameterFeedback(answer));
-                    }},
-      rdm_sender, usb_dmx, rdmnet.ok() ? rdmnet->get() : nullptr, metrics_);
-  RETURN_IF_ERROR(router.Register(rdm_output));
-  if (settings_.rdm_enabled && !listening) {
-    LOG(WARNING) << "no RDM through Art-Net: it needs the Art-Net port";
-  }
-  if (artnet_listener.ok()) {
-    (*artnet_listener)->Start();
-    artnet_poller = artnet_listener->get();
+  if (listening) {
+    artnet_events.on_node = [&artnet, &artnet_rdm](const artnet::Node& node) {
+      artnet.Post([node](ArtNetStreams& streams, absl::Time now) {
+        streams.OnPollReply(node, now);
+      });
+      if (artnet_rdm) artnet_rdm->OnNode(node);
+    };
+    (*artnet_listener)->Start(std::move(artnet_events));
     LOG(INFO) << "Art-Net on UDP port " << (*artnet_listener)->port()
               << (settings_.artnet_strict ? ", strict" : "");
   } else {
     LOG(WARNING) << "not listening for Art-Net: " << artnet_listener.status();
   }
 
-  usb_dmx.Start([&dmx512_devices](const usb_dmx::DeviceTable& table) {
-    dmx512_devices.Replace(UsbDmxDevices(table));
-  });
+  usb_dmx.Start(
+      [&dmx512_devices](const usb_dmx::DeviceTable& table) {
+        dmx512_devices.Replace(UsbDmxDevices(table));
+      },
+      std::move(usb_events));
+  // Before what its callbacks use goes.
+  const absl::Cleanup stop_usb_dmx = [&usb_dmx] { usb_dmx.Stop(); };
   UniverseStreamConfig dmx512_config;
   dmx512_config.ranges = settings_.dmx512_ranges;
   dmx512_config.locks = &locks_->locks();
@@ -749,22 +736,23 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
       RegisterLocks(state, "artnet", locks_->locks(), with(artnet)));
   RETURN_IF_ERROR(
       RegisterLocks(state, "dmx512", locks_->locks(), with(dmx512)));
-  RETURN_IF_ERROR(
-      RegisterGenerationInfo(info, {.ws = **ws,
-                                    .usb_dmx = usb_dmx,
-                                    .midi = midi_ports,
-                                    .rdm = rdm_output,
-                                    .artnet_devices = artnet_devices,
-                                    .dmx512_devices = dmx512_devices,
-                                    .midi_devices = midi_devices,
-                                    .osc_devices = osc_devices,
-                                    .sacn_devices = sacn_devices,
-                                    .clock = clock,
-                                    .network = network_,
-                                    .id = server_id_.ToString(),
-                                    .port = (*ws)->port(),
-                                    .outputs = OutputsOf(settings_),
-                                    .peers = peers ? &*peers : nullptr}));
+  RETURN_IF_ERROR(RegisterGenerationInfo(
+      info, {.ws = **ws,
+             .usb_dmx = usb_dmx,
+             .midi = midi_ports,
+             .rdm = rdm,
+             .rdmnet = rdmnet_rdm ? &*rdmnet_rdm : nullptr,
+             .artnet_devices = artnet_devices,
+             .dmx512_devices = dmx512_devices,
+             .midi_devices = midi_devices,
+             .osc_devices = osc_devices,
+             .sacn_devices = sacn_devices,
+             .clock = clock,
+             .network = network_,
+             .id = server_id_.ToString(),
+             .port = (*ws)->port(),
+             .outputs = OutputsOf(settings_),
+             .peers = peers ? &*peers : nullptr}));
   RETURN_IF_ERROR(EnsureApi({.port = settings_.api_port,
                              .bind_address = settings_.bind_address,
                              .max_event_streams = settings_.max_event_streams,

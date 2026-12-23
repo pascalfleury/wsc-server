@@ -30,6 +30,7 @@ uint16_t ReadU16(std::span<const uint8_t> bytes) {
 
 void RdmnetDevices::OnGateways(const std::set<rdm::Uid>& gateways,
                                absl::Time now) {
+  ++changes_;
   std::erase_if(gateways_, [&](const auto& entry) {
     return !gateways.contains(entry.first);
   });
@@ -47,6 +48,7 @@ bool RdmnetDevices::OnAnswer(const rdmnet::Answer& answer, absl::Time now) {
   }
   const auto found = gateways_.find(answer.gateway);
   if (found == gateways_.end()) return true;
+  ++changes_;
   Gateway& gateway = found->second;
   const std::span<const uint8_t> data = answer.data;
 

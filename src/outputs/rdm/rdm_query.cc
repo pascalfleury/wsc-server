@@ -20,6 +20,7 @@
 #include "absl/strings/str_split.h"
 #include "libwsc/error.h"
 #include "libwsc/types.h"
+#include "src/common/host_port.h"
 #include "src/outputs/device_table.h"
 
 namespace wsc_server {
@@ -163,9 +164,7 @@ Json RdmAddressJson(const RdmPort& port) {
             {"endpoint", rdmnet->endpoint}};
   }
   const auto& gateway = std::get<GatewayPort>(port);
-  const std::array<uint8_t, 4>& ip = gateway.ip;
-  return {{"ip", absl::StrCat(ip[0], ".", ip[1], ".", ip[2], ".", ip[3])},
-          {"port_address", gateway.port_address}};
+  return {{"ip", Dotted(gateway.ip)}, {"port_address", gateway.port_address}};
 }
 
 Json RdmDeviceJson(const RdmDevice& device) {

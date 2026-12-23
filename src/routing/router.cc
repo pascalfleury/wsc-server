@@ -95,9 +95,8 @@ absl::Status Router::Route(Message message) const {
     to.push_back(adapter);
   }
   if (to.size() > 1) {
-    auto fan_in = std::make_shared<FanIn>(message.reply, to.size());
-    message.reply = fan_in;
-    message.keep_reply = std::move(fan_in);
+    message.reply =
+        Reply::Keeping(std::make_shared<FanIn>(message.reply, to.size()));
   }
   for (size_t i = 0; i + 1 < to.size(); ++i) to[i]->Submit(message);
   to.back()->Submit(std::move(message));

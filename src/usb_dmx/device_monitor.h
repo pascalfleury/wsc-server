@@ -21,14 +21,15 @@ namespace wsc_server::usb_dmx {
 
 // The discovery logic: turns scans and probe results into the device table,
 // and says which devices to probe, open and close. No threads, no timers, no
-// OS calls: UsbDmxService runs it on a strand and does the I/O.
+// OS calls: UsbDmxService runs it on its thread and does the I/O.
 class DeviceMonitor {
  public:
   struct Open {
     DeviceKey key;
     std::string port_path;
     DeviceShape shape;
-    std::vector<uint32_t> port_ids;              // one per output
+    std::vector<uint32_t> port_ids;  // one per output
+    UsbId id;
     bool rdm = true;                             // DeviceAssignment::rdm
     std::chrono::milliseconds rdm_timeout{100};  // and its rdm_timeout
   };

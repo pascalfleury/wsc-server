@@ -150,6 +150,8 @@ USB discovery: the widgets leave the search to the server; the driver of each de
 
 The messages are read and written with ETC's library (D-44, =src/rdm/=). The server sends as UID =7ff0:xxxxxxxx=, derived from the server ID (F-46).
 
+=RdmAdapter= answers the queries and reports the changes. It reaches the devices through one =RdmTransport= for each way: =ArtNetRdm=, =UsbRdm= and =RdmnetRdm=. A transport that could not start is missing from its list, and queries for it get =CONFIG_ERROR=.
+
 Not yet: parameters decoded to JSON, requests to many devices at once.
 
 *** RDMnet

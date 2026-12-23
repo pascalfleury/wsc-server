@@ -4,6 +4,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- A slow or stuck USB DMX device no longer holds up the network outputs.
+- The RDM device list no longer costs work for each packet, and the answer to an RDM query that went to several servers is no longer lost.
 - A start that fails no longer locks channel ranges.
 - The sACN input listens on the interfaces of =/server/interfaces= and tries again when one is not ready; its own setting =/inputs/sacn/interface= and the flag =--sacn_input_interface= have no effect any more.
 - A clock that is set while the server runs no longer disturbs USB DMX, OSCQuery or the start, and the times in =/info= follow it.
