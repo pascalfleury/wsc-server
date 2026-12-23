@@ -4,6 +4,35 @@
 # choice and starts an enabled service again. The "Start at boot" choice
 # (startup-postinstall) enables it.
 [ "$3" = / ] || exit 0  # $3: the target volume
+
+# The account the service runs as: hidden, without a login, with the first
+# number below 500 (accounts of the system) that is free as user and group.
+if ! dscl . -read /Users/_wscserver UniqueID >/dev/null 2>&1; then
+  taken=" $( (dscl . -list /Users UniqueID; dscl . -list /Groups PrimaryGroupID) |
+    awk '{print $NF}' | tr '\n' ' ')"
+  id=400
+  while case "$taken" in *" $id "*) true ;; *) false ;; esac; do
+    id=$((id + 1))
+  done
+  [ "$id" -lt 500 ] || { echo "no free account number" >&2; exit 1; }
+  set -e
+  dscl . -create /Groups/_wscserver
+  dscl . -create /Groups/_wscserver PrimaryGroupID "$id"
+  dscl . -create /Users/_wscserver
+  dscl . -create /Users/_wscserver PrimaryGroupID "$id"
+  dscl . -create /Users/_wscserver RealName "WSC Server"
+  dscl . -create /Users/_wscserver UserShell /usr/bin/false
+  dscl . -create /Users/_wscserver NFSHomeDirectory /var/empty
+  dscl . -create /Users/_wscserver IsHidden 1
+  dscl . -create /Users/_wscserver UniqueID "$id"  # last: the check above
+  set +e
+fi
+# Also the files that an earlier version left there as root.
+for folder in "/Library/Application Support/wsc-server" \
+    /Library/Logs/wsc-server; do
+  mkdir -p "$folder" && chown -R _wscserver:_wscserver "$folder" || exit 1
+done
+
 # "=> disabled" / "=> true": disabled; "=> enabled" / "=> false": enabled.
 state=$(launchctl print-disabled system | grep -F '"org.dramacontrol.wsc-server" =>')
 case "$state" in

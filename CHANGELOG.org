@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The services on Windows and macOS no longer run with full rights, but as =LocalService= and as the new account =_wscserver=.
 - The Windows service writes its log to =%ProgramData%\wsc-server\wsc-server.log=, the macOS service to =/Library/Logs/wsc-server/wsc-server.log=, each limited to two files of 10 MB. The new flag =--log_file= does the same elsewhere.
 - When the MIDI of the system is not ready at the start, the server tries again every 10 seconds.
 - The number by which consoles address a configured USB DMX output (iface SERIAL) no longer changes when another device is plugged in or out. It counts the configured outputs first, so check the numbers you use.

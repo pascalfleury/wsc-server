@@ -1,7 +1,8 @@
 <!-- The service's state folder, %ProgramData%\wsc-server, with an access
      list of its own: ProgramData lets every user create files and folders,
-     and the service runs as LocalSystem. SYSTEM and Administrators may do
-     anything, Users may read; nothing is inherited from ProgramData. The
+     and the service must not take one of theirs for its own. SYSTEM and
+     Administrators may do anything, LocalService (the service) may change
+     what is in it, Users may read; nothing is inherited from ProgramData. The
      folder stays on uninstall while it holds the settings. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Fragment>
@@ -9,10 +10,20 @@
       <Directory Id="WscStateFolder" Name="wsc-server">
         <Component Id="WscStateFolder" Guid="5e4b1d0c-7a43-4f63-9d0e-2f8a6c3b9e71">
           <CreateFolder>
-            <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"/>
+            <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;LS)(A;OICI;0x1200a9;;;BU)"/>
           </CreateFolder>
         </Component>
       </Directory>
     </StandardDirectory>
+
+    <!-- The files that an earlier version left in the folder: LocalService
+         (S-1-5-19) may change them too. -->
+    <CustomAction Id="WscStateAccess" Directory="INSTALL_ROOT"
+        ExeCommand="&quot;[System64Folder]icacls.exe&quot; &quot;[CommonAppDataFolder]wsc-server&quot; /grant *S-1-5-19:(OI)(CI)M /T /C /Q"
+        Execute="deferred" Impersonate="no" Return="check"/>
+    <InstallExecuteSequence>
+      <Custom Action="WscStateAccess" After="CreateFolders"
+          Condition="NOT REMOVE"/>
+    </InstallExecuteSequence>
   </Fragment>
 </Wix>

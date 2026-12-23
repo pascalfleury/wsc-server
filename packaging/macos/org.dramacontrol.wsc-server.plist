@@ -10,6 +10,9 @@
     <string>--state_dir=/Library/Application Support/wsc-server</string>
     <string>--log_file=/Library/Logs/wsc-server/wsc-server.log</string>
   </array>
+  <!-- The account that postinstall creates; the two folders are its own. -->
+  <key>UserName</key>
+  <string>_wscserver</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

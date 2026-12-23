@@ -76,6 +76,22 @@ jobs:
             build/packages/*.pkg
             build/packages/*.msi
           if-no-files-found: error
+      # Installs the .pkg and starts its LaunchDaemon, as "Start at boot" does.
+      - if: runner.os == 'macOS'
+        name: Install the .pkg
+        run: |
+          sudo installer -pkg build/packages/*.pkg -target /
+          sudo launchctl enable system/org.dramacontrol.wsc-server
+          sudo launchctl bootstrap system /Library/LaunchDaemons/org.dramacontrol.wsc-server.plist
+          log=/Library/Logs/wsc-server/wsc-server.log
+          for _ in $(seq 30); do
+            sudo grep -q "running, WebSocket on port" "$log" && break
+            sleep 1
+          done
+          sudo cat "$log"
+          sudo grep -q "running, WebSocket on port" "$log"
+          test "$(ps -axo uid=,comm= | awk '$2 ~ /wsc-server$/ {print $1}')" = "$(id -u _wscserver)"
+          curl -fsS http://127.0.0.1:4516/api/v1/info/server
       # Installs the MSI silently, without and with its "Start the server"
       # checkbox.
       - if: runner.os == 'Windows'
@@ -97,6 +113,19 @@ jobs:
             $s.WaitForStatus($status, "00:00:30")
             "service: $start, $status"
           }
+          # Runs with few rights, and can still write its state and its log.
+          function CheckAccount() {
+            $account = (Get-CimInstance Win32_Service -Filter "Name='wsc-server'").StartName
+            if ($account -notmatch "LocalService$") { throw "runs as $account" }
+            $state = "$env:ProgramData\wsc-server"
+            for ($i = 0; $i -lt 30; $i++) {
+              if ((Select-String -Quiet "running, WebSocket on port" "$state\wsc-server.log" -ErrorAction Ignore) -and
+                  (Test-Path "$state\server-id")) { return }
+              Start-Sleep 1
+            }
+            Get-ChildItem $state; Get-Content "$state\wsc-server.log" -ErrorAction Ignore
+            throw "no server ID or no log in $state"
+          }
           Msi "/i `"$msi`""
           & $exe --version
           if ($LASTEXITCODE -ne 0) { throw "wsc-server does not run: $LASTEXITCODE" }
@@ -110,6 +139,7 @@ jobs:
           if (Get-Service wsc-server -ErrorAction Ignore) { throw "the service is still there" }
           Msi "/i `"$msi`" AUTOSTART=1"
           Check Automatic Running
+          CheckAccount
           Msi "/x `"$msi`""
 
   format:
