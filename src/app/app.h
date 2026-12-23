@@ -118,7 +118,8 @@ class App {
   NetworkInterfaces network_;
   config::LiveTree state_;
   config::LiveTree info_;
-  ServerStatus status_;
+  const SystemClock clock_;
+  ServerStatus status_{clock_};
   std::unique_ptr<ApiServer> api_;
   ApiServer::Options api_options_;  // what api_ runs with
   bool fallback_ = false;  // RunGeneration runs the last settings that worked

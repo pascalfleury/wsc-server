@@ -9,6 +9,7 @@
 
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
+#include "libwsc_server/testing/fake_clock.h"
 #include "src/common/config_error.h"
 #include "src/shaping/range_locks.h"
 #include "src/shaping/source_id.h"
@@ -160,6 +161,20 @@ TEST(InfoTest, MetricsNestEachCounterAtItsPathTwice) {
                               "frame_pool": {"exhausted": 0}},
               "since_restart": {"outputs": {"sacn": {"applied": 2}},
                                 "frame_pool": {"exhausted": 0}}})"));
+}
+
+// The wall clock gets the right time once there is a network.
+TEST(InfoTest, DatesFollowTheWallClock) {
+  FakeClock clock;
+  const WallTime wall(clock);
+  const absl::Time event = clock.Now();
+  const absl::Time date = wall.Of(event);
+  EXPECT_NEAR(absl::ToDoubleSeconds(date - absl::Now()), 0, 5);
+  clock.Advance(absl::Milliseconds(500));
+  EXPECT_EQ(wall.Of(event), date);  // not set: reads the same
+  // As if it had been set back by an hour.
+  clock.Advance(absl::Hours(1));
+  EXPECT_NEAR(absl::ToDoubleSeconds(date - wall.Of(event)), 3600, 5);
 }
 
 TEST(InfoTest, LocksListAndReleaseLockedRanges) {

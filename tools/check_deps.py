@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fails when the project's CMake targets depend on each other in a cycle, or
-when a package uses a package of a higher layer (D-32, docs/STRUCTURE.org).
+when a package uses a package of a higher layer (D-32, docs/STRUCTURE.org), or
+when the server's code reads the wall clock instead of a Clock.
 
 A target depends on another when it links it, or when one of its files
 includes a header that the other target lists as a source. Targets and their
@@ -153,6 +154,22 @@ def report(targets, edge_map):
     return lines, ok
 
 
+# Durations and deadlines use a Clock, which no one can set; only WallTime
+# turns its times into dates.
+WALL_CLOCK = re.compile(r"absl::Now\(|system_clock")
+WALL_CLOCK_ALLOWED = {"src/app/info.cc"}
+
+
+def wall_clock_uses(paths, read_file):
+    """Lines of the server's code that read the wall clock."""
+    return [f"{path}:{number} reads the wall clock: use a Clock"
+            for path in sorted(paths)
+            if path.startswith(("src/", "libwsc_server/")) and
+            not path.endswith("_test.cc") and path not in WALL_CLOCK_ALLOWED
+            for number, line in enumerate(read_file(path), 1)
+            if WALL_CLOCK.search(line.split("//")[0])]
+
+
 def self_test():
     targets = {
         "low": {"sources": ["low/a.h", "low/a.cc"], "links": set()},
@@ -180,6 +197,9 @@ def self_test():
     assert ("wsc_rdm (protocols) uses wsc_routing (engine): "
             "src/rdm/a.cc:1 includes src/routing/r.h") in lines, lines
     assert "wsc_new has no layer: add it to LAYERS in check_deps.py" in lines
+    now = ["x = absl::Now();", "// absl::Now()"]
+    assert wall_clock_uses(["src/a.cc", "src/a_test.cc", "src/app/info.cc", "tests/b.cc"],
+                           lambda p: now) == ["src/a.cc:1 reads the wall clock: use a Clock"]
     print("self-test ok")
 
 
@@ -203,8 +223,10 @@ def main():
 
     targets = load_targets(args.build_dir)
     lines, ok = report(targets, edges(targets, read_file))
-    print("\n".join(lines))
-    return 0 if ok else 1
+    wall_clock = wall_clock_uses(
+        {s for t in targets.values() for s in t["sources"]}, read_file)
+    print("\n".join(lines + wall_clock))
+    return 0 if ok and not wall_clock else 1
 
 
 if __name__ == "__main__":

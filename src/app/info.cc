@@ -239,20 +239,26 @@ Json RdmJson(const rdm::Uid& server, const std::vector<RdmDevice>& devices,
           {"devices", std::move(list)}};
 }
 
+absl::Time WallTime::Of(absl::Time time) const {
+  const absl::Duration offset = absl::Now() - clock_.Now();
+  const absl::MutexLock lock(mutex_);
+  if (absl::AbsDuration(offset - offset_) > absl::Seconds(1)) offset_ = offset;
+  return time + offset_;
+}
+
 void ServerStatus::Started(uint64_t generation, uint16_t ws_port,
                            uint16_t api_port, bool as_asked) {
   const absl::MutexLock lock(mutex_);
-  if (as_asked) last_restart_ = nullptr;
+  if (as_asked) last_restart_.reset();
   generation_ = generation;
-  started_ = absl::Now();
+  started_ = clock_.Now();
   ws_port_ = ws_port;
   api_port_ = api_port;
 }
 
 void ServerStatus::Failed(const absl::Status& error) {
   const absl::MutexLock lock(mutex_);
-  last_restart_ = {{"error", std::string(error.message())},
-                   {"at", Timestamp(absl::Now())}};
+  last_restart_ = {.error = std::string(error.message()), .at = clock_.Now()};
 }
 
 uint64_t ServerStatus::generation() const {
@@ -262,11 +268,16 @@ uint64_t ServerStatus::generation() const {
 
 Json ServerStatus::ToJson() const {
   const absl::MutexLock lock(mutex_);
+  Json last_restart;
+  if (last_restart_) {
+    last_restart = {{"error", last_restart_->error},
+                    {"at", Timestamp(wall_.Of(last_restart_->at))}};
+  }
   return {{"generation", generation_},
-          {"started", Timestamp(started_)},
+          {"started", Timestamp(wall_.Of(started_))},
           {"port", ws_port_},
           {"api_port", api_port_},
-          {"last_restart", last_restart_}};
+          {"last_restart", std::move(last_restart)}};
 }
 
 Json MetricsJson(const std::vector<Metrics::Sample>& samples) {
@@ -339,17 +350,15 @@ absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
 
 absl::Status RegisterGenerationInfo(config::LiveTree& info,
                                     GenerationInfo sources) {
-  // Monotonic clock time + to_wall = wall clock time. Fixed, so a time reads
-  // the same every time and the change stream sees no change.
-  const absl::Duration to_wall = absl::Now() - sources.clock.Now();
-  RETURN_IF_ERROR(info.Register({.path = "/sessions",
-                                 .schema = kArray,
-                                 .get = [&ws = sources.ws, to_wall] {
-                                   std::vector<WsServer::SessionInfo> sessions =
-                                       ws.Sessions();
-                                   for (auto& s : sessions) s.since += to_wall;
-                                   return SessionsJson(sessions);
-                                 }}));
+  const auto wall = std::make_shared<const WallTime>(sources.clock);
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/sessions", .schema = kArray, .get = [&ws = sources.ws, wall] {
+         std::vector<WsServer::SessionInfo> sessions = ws.Sessions();
+         for (auto& s : sessions) {
+           s.since = wall->Of(s.since);
+         }
+         return SessionsJson(sessions);
+       }}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/usb_dmx",
        .schema = Object({{"devices", kArray}, {"warnings", kArray}}),
@@ -371,16 +380,18 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
        .schema = Object({{"uid", kString},
                          {"rdmnet_broker", {{"type", {"string", "null"}}}},
                          {"devices", kArray}}),
-       .get = [&rdm = sources.rdm, to_wall] {
+       .get = [&rdm = sources.rdm, wall] {
          // The devices live on the output's strand. Shared: the post may run
          // after a timed-out wait.
          auto promise = std::make_shared<std::promise<Json>>();
          std::future<Json> result = promise->get_future();
          rdm.WithDevices(
-             [promise, to_wall, uid = rdm.uid()](
+             [promise, wall, uid = rdm.uid()](
                  std::vector<RdmDevice> devices,
                  const std::optional<rdmnet::BrokerAddress>& broker) {
-               for (RdmDevice& device : devices) device.last_seen += to_wall;
+               for (RdmDevice& device : devices) {
+                 device.last_seen = wall->Of(device.last_seen);
+               }
                promise->set_value(RdmJson(uid, devices, broker));
              });
          if (result.wait_for(kStrandWait) != std::future_status::ready) {

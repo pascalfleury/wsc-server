@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -14,7 +15,6 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/time/clock.h"
 #include "absl/time/time.h"
 
 namespace wsc_server::usb_dmx::posix {
@@ -45,7 +45,8 @@ absl::Status Errno(std::string_view what, int error) {
 
 absl::Status WriteAll(int fd, std::string_view path,
                       std::span<const uint8_t> bytes, absl::Duration timeout) {
-  const absl::Time deadline = absl::Now() + timeout;
+  using std::chrono::steady_clock;  // the wall clock may be set meanwhile
+  const steady_clock::time_point start = steady_clock::now();
   while (!bytes.empty()) {
     const ssize_t n = ::write(fd, bytes.data(), bytes.size());
     if (n > 0) {
@@ -53,7 +54,8 @@ absl::Status WriteAll(int fd, std::string_view path,
       continue;
     }
     if (n < 0 && errno != EAGAIN && errno != EINTR) return Errno(path, errno);
-    const absl::Duration left = deadline - absl::Now();
+    const absl::Duration left =
+        timeout - absl::FromChrono(steady_clock::now() - start);
     if (left <= absl::ZeroDuration()) {
       return absl::DeadlineExceededError(
           absl::StrCat(path, ": write timed out"));

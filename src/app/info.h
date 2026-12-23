@@ -36,10 +36,29 @@
 
 namespace wsc_server {
 
+// Shows the times of a monotonic Clock as dates. The wall clock may be set
+// while the server runs: a computer without a clock chip gets the time only
+// once it has a network. Otherwise a time always reads the same, so that the
+// change stream sees no change. Thread-safe.
+class WallTime {
+ public:
+  explicit WallTime(const Clock& clock) : clock_(clock) {}
+  [[nodiscard]] absl::Time Of(absl::Time time) const
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
+ private:
+  const Clock& clock_;
+  mutable absl::Mutex mutex_;
+  mutable absl::Duration offset_ ABSL_GUARDED_BY(mutex_) =
+      absl::InfiniteDuration();
+};
+
 // What /info/server says about the running generation (CONFIG.org,
 // "Restart"). Thread-safe.
 class ServerStatus {
  public:
+  explicit ServerStatus(const Clock& clock) : clock_(clock), wall_(clock) {}
+
   // A generation is running, built from the settings asked for
   // (`as_asked`, which clears last_restart) or from the last ones that
   // worked.
@@ -54,12 +73,19 @@ class ServerStatus {
   [[nodiscard]] config::Json ToJson() const ABSL_LOCKS_EXCLUDED(mutex_);
 
  private:
+  struct Failure {
+    std::string error;
+    absl::Time at;
+  };
+
+  const Clock& clock_;
+  const WallTime wall_;
   mutable absl::Mutex mutex_;
   uint64_t generation_ ABSL_GUARDED_BY(mutex_) = 0;
   absl::Time started_ ABSL_GUARDED_BY(mutex_);
   uint16_t ws_port_ ABSL_GUARDED_BY(mutex_) = 0;
   uint16_t api_port_ ABSL_GUARDED_BY(mutex_) = 0;
-  config::Json last_restart_ ABSL_GUARDED_BY(mutex_);
+  std::optional<Failure> last_restart_ ABSL_GUARDED_BY(mutex_);
 };
 
 // The nodes that live as long as the process: /server, /config,

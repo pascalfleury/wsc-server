@@ -205,7 +205,7 @@ void PortDriver::RunOpenDmx(std::stop_token stop) {
     const size_t size =
         open_dmx::EncodeFrame(std::span(box.slots).first(box.size), frame)
             .value();
-    const absl::Time start = absl::Now();
+    const auto start = std::chrono::steady_clock::now();
     absl::Status status = port_->SetBreak(true);
     absl::SleepFor(open_dmx::kBreak);
     if (status.ok()) status = port_->SetBreak(false);
@@ -220,7 +220,8 @@ void PortDriver::RunOpenDmx(std::stop_token stop) {
     // Write() returns before the bytes are on the wire: the next break must
     // not cut the end of this frame off.
     const absl::Duration wait =
-        std::max(period, open_dmx::WireTime(size)) - (absl::Now() - start);
+        std::max(period, open_dmx::WireTime(size)) -
+        absl::FromChrono(std::chrono::steady_clock::now() - start);
     std::unique_lock lock(mu_);
     changed_.wait_for(lock, stop, absl::ToChronoNanoseconds(wait),
                       [] { return false; });

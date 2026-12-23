@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -315,13 +316,15 @@ absl::Status App::Run(std::stop_token stop) {
   last_good.merge_patch(
       store_->Get("", config::ConfigStore::Layer::kFlags).value());
   // At boot an address or a port may come late.
-  const absl::Time boot_ends = absl::Now() + options_.start_retry;
+  const auto boot_ends = std::chrono::steady_clock::now() +
+                         absl::ToChronoNanoseconds(options_.start_retry);
   absl::Status result = absl::OkStatus();
   absl::Status failure = absl::OkStatus();  // reported already
   while (true) {
     absl::StatusOr<Outcome> outcome = run_from(wanted);
     const bool worked = status_.generation() > 0;
-    const bool booting = !worked && absl::Now() < boot_ends;
+    const bool booting =
+        !worked && std::chrono::steady_clock::now() < boot_ends;
     if (!outcome.ok() && !booting) {
       if (outcome.status() != failure) {
         failure = outcome.status();

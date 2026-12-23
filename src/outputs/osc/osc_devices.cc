@@ -11,8 +11,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
-#include "absl/time/clock.h"
 #include "absl/time/time.h"
+#include "libwsc_server/clock.h"
 #include "src/common/config_error.h"
 #include "src/common/host_port.h"
 #include "src/discovery/mdns_browser.h"
@@ -59,7 +59,8 @@ void OscDevices::OnServices(const std::vector<MdnsService>& services) {
 void OscDevices::Run(const std::stop_token& stop) {
   // The setting may change meanwhile: look again this often.
   constexpr absl::Duration kLook = absl::Seconds(5);
-  absl::Time refreshed = absl::Now();
+  const SystemClock clock;
+  absl::Time refreshed = clock.Now();
   while (!stop.stop_requested()) {
     std::vector<MdnsService> ask;
     {
@@ -67,12 +68,12 @@ void OscDevices::Run(const std::stop_token& stop) {
         return changed_ || stop.stop_requested();
       };
       const absl::MutexLock lock(mutex_);
-      mutex_.AwaitWithDeadline(
+      mutex_.AwaitWithTimeout(
           absl::Condition(&wake),
-          std::min(refreshed + refresh_.Get(), absl::Now() + kLook));
+          std::min(refreshed + refresh_.Get() - clock.Now(), kLook));
       changed_ = false;
-      const bool all = absl::Now() >= refreshed + refresh_.Get();
-      if (all) refreshed = absl::Now();
+      const bool all = clock.Now() >= refreshed + refresh_.Get();
+      if (all) refreshed = clock.Now();
       for (const auto& [key, known] : known_) {
         if (key.type == kOscQueryType && (all || !known.asked)) {
           ask.push_back(known.service);
