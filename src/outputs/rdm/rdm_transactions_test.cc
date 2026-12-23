@@ -327,6 +327,18 @@ TEST_F(RdmTransactionsTest, AsksAgainAtOnceWhileMoreIsQueued) {
   EXPECT_EQ(queued_.size(), 2u);
 }
 
+// It needs time: asking at once would keep the line busy with that.
+TEST_F(RdmTransactionsTest, AsksADeviceThatNeedsTimeAtItsNextTurn) {
+  devices_ = {{.uid = Device(1), .port = kPort, .last_seen = now_}};
+  Advance(absl::ZeroDuration());
+  Advance(RdmTransactions::kBackgroundPoll);
+  AnswerQueued(Type::kAckTimer, false, rdm::kPidQueuedMessage, {0, 5},
+               /*more=*/1);
+  EXPECT_EQ(sent_.size(), 1u);
+  Advance(RdmTransactions::kBackgroundPoll);
+  EXPECT_EQ(sent_.size(), 2u);
+}
+
 // Polls only fill the gaps: a request is never queued behind more than the
 // poll in flight.
 TEST_F(RdmTransactionsTest, RequestsGoBeforePolls) {

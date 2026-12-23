@@ -285,8 +285,9 @@ void RdmTransactions::OnPolled(const RdmPort& port, Queue& queue,
       break;
     }
   }
-  const bool more =
-      response.message_count > 0 && response.type != rdm::ResponseType::kNack;
+  const bool more = response.message_count > 0 &&
+                    response.type != rdm::ResponseType::kNack &&
+                    response.type != rdm::ResponseType::kAckTimer;
   queue.erase(it);
   if (more) AddPoll(port, device);  // at once
 }

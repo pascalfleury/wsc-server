@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- An RDM device that asks for more time is asked again a second later, not at once, which kept its DMX line busy.
 - When an sACN source sends fewer channels than before, the others go to 0 instead of staying at their last level.
 - The server finds an RDMnet Broker again that comes back with another IP address.
 
