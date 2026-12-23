@@ -122,7 +122,7 @@ A transition bridge: lets existing sACN consoles drive the gateway until they sp
   - packets carrying the server's own output CIDs are ignored, so an output on an input universe cannot loop back.
 - Not done: the 1.5 s sampling period after joining (a lower-priority source may show briefly at start-up), per-channel priority (START code =0xDD=).
 - Encodes a WSC =STREAM_CHANNELS= into a pooled Frame with the Transport Descriptor from the mapping =universe -> descriptor= (the winning source's sACN priority goes into the TD =PRIORITY= param), then injects it into the same decode -> router path as session traffic.
-- Acts as a virtual session (no return path): each route is one source for the arbiters, and leaves them when its universe loses its last sACN source.
+- Acts as a virtual session (no return path): each route is one source for the arbiters, and leaves them when its universe loses its last sACN source. A next hop merges and loses them one by one too, so each route that goes there has a connection of its own, which counts for the next hop's =/limits/connections=.
 - Limited functionality: DMX channel data, multiple universes.
 
 ** MidiToWsc / OscToWsc (return)

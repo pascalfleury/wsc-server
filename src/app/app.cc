@@ -231,11 +231,7 @@ std::optional<App::Outcome> App::RequestWithin(absl::Duration time) {
   return Outcome::kRestart;
 }
 
-bool App::RefreshNetwork() {
-  return network_.Refresh(store_->Get("/server/interfaces")
-                              .value()
-                              .get<std::vector<std::string>>());
-}
+bool App::RefreshNetwork() { return network_.Refresh(live_->interfaces.Get()); }
 
 App::Outcome App::WaitForStopOrRestart() {
   while (true) {
@@ -272,30 +268,27 @@ absl::Status App::Run(std::stop_token stop) {
     const absl::MutexLock lock(mutex_);
     stopped_ = true;
   });
-  RETURN_IF_ERROR(RegisterProcessInfo(info_, server_id_, *store_, status_,
-                                      metrics_, network_));
+  RETURN_IF_ERROR(RegisterProcessInfo(info_, server_id_, live_->name, *store_,
+                                      status_, metrics_, network_));
   {
     const absl::MutexLock lock(announce_mutex_);
-    announcement_ = {
-        .name = store_->Get("/server/name").value().get<std::string>(),
-        .id = server_id_.ToString(),
-        .version = absl::StrJoin(wsc::kVersion, "."),
-        .outputs = {},
-        .port = 0,
-        .api_port = 0,
-        .address = ""};
+    announcement_ = {.name = live_->name.Get(),
+                     .id = server_id_.ToString(),
+                     .version = absl::StrJoin(wsc::kVersion, "."),
+                     .outputs = {},
+                     .port = 0,
+                     .api_port = 0,
+                     .address = ""};
   }
   // A name change announces the new name right away (D-29); the ports and
   // the address change with a generation.
   const int renames =
       store_->OnChange([this](const config::ConfigStore::Change& change) {
-        const auto name = change.patch.find("name");
-        if (change.path != "/server" || name == change.patch.end() ||
-            !name->is_string()) {
-          return;
-        }
+        if (change.path != "/server") return;
+        std::string name = live_->name.Get();
         const absl::MutexLock lock(announce_mutex_);
-        announcement_.name = name->get<std::string>();
+        if (name == announcement_.name) return;
+        announcement_.name = std::move(name);
         if (announcer_ != nullptr) announcer_->Update(announcement_);
       });
 
@@ -535,7 +528,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
         {.cid = server_id_,
          .uid = rdm.uid(),
          .scope = settings_.rdmnet_scope,
-         .label = store_->Get("/server/name").value().get<std::string>(),
+         .label = live_->name.Get(),
          .version = std::string(Version())},
         settings_.rdmnet_broker,
         {.services = live_->mdns_services, .commands = live_->rdmnet_commands});
@@ -604,6 +597,13 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                      metrics_);
     router.SetNextHop(*next_hop);
     LOG(INFO) << "next hop: " << settings_.wsc_next;
+    // Each route has a session there of its own, so that the next hop merges
+    // and loses them one by one.
+    LOG_IF(WARNING,
+           settings_.sacn_input.size() >= size_t(live_->connections.Get()))
+        << settings_.sacn_input.size()
+        << " sACN input routes can need as many connections to the next hop: "
+           "raise its /limits/connections above that";
   }
 
   std::optional<PeerDirectory> peers;
@@ -766,8 +766,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   store_->SetRunning(cfg_);
   status_.Started(status_.generation() + 1, (*ws)->port(), api_->port(),
                   !fallback_);
-  LOG(INFO) << "wsc-server " << Version() << " \""
-            << store_->Get("/server/name").value().get<std::string>() << "\" "
+  LOG(INFO) << "wsc-server " << Version() << " \"" << live_->name.Get() << "\" "
             << server_id_.ToString() << " generation " << status_.generation()
             << " running, WebSocket on port " << (*ws)->port()
             << " /ws, JSON API on port " << api_->port() << " /api/v1";

@@ -292,6 +292,7 @@ Json MetricsJson(const std::vector<Metrics::Sample>& samples) {
 }
 
 absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
+                                 const Value<std::string>& name,
                                  const config::ConfigStore& store,
                                  const ServerStatus& status,
                                  const Metrics& metrics,
@@ -310,10 +311,10 @@ absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
                          {"port", kInteger},
                          {"api_port", kInteger},
                          {"last_restart", {{"type", {"object", "null"}}}}}),
-       .get = [id = server_id.ToString(), &store, &status] {
+       .get = [id = server_id.ToString(), &name, &status] {
          Json server = status.ToJson();
          server["id"] = id;
-         server["name"] = store.Get("/server/name").value();
+         server["name"] = name.Get();
          server["version"] = Version();
          return server;
        }}));

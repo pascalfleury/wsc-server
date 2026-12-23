@@ -1,7 +1,8 @@
 #include "src/app/settings.h"
 
 #include <algorithm>
-#include <array>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -51,11 +52,6 @@ Json Restart(Json schema) {
 // Applies at the next restart, which then also restarts the JSON API.
 Json RestartsApi(Json schema) {
   schema["x-restart-api"] = true;
-  return schema;
-}
-
-Json WithErrorCodes(Json schema, Json codes) {
-  schema["x-error-codes"] = std::move(codes);
   return schema;
 }
 
@@ -238,7 +234,7 @@ RangeTables ToRanges(const Json& ranges) {
 }
 
 // The RDMnet Broker of `text`; none for "".
-absl::StatusOr<std::optional<rdmnet::BrokerHost>> ReadBroker(
+absl::StatusOr<std::optional<rdmnet::BrokerHost>> ParseBroker(
     std::string_view text) {
   if (text.empty()) return std::nullopt;
   const absl::StatusOr<HostPort> host = ParseHostPort(text);
@@ -249,6 +245,31 @@ absl::StatusOr<std::optional<rdmnet::BrokerHost>> ReadBroker(
         "<name>:<port>");
   }
   return rdmnet::BrokerHost{.host = host->host, .port = host->port};
+}
+
+std::optional<rdmnet::BrokerHost> ReadBroker(const Json& value,
+                                             std::string_view path,
+                                             std::vector<ValueError>& errors) {
+  auto broker = ParseBroker(value.get<std::string>());
+  if (broker.ok()) return *std::move(broker);
+  errors.push_back({.path = std::string(path),
+                    .code = "bad_address",
+                    .message = std::string(broker.status().message()),
+                    .params = {{"value", value}}});
+  return std::nullopt;
+}
+
+std::string ReadScope(const Json& value, std::string_view path,
+                      std::vector<ValueError>& errors) {
+  std::string scope = value.get<std::string>();
+  // The schema counts characters, RDMnet bytes.
+  if (scope.size() > 62) {
+    errors.push_back({.path = std::string(path),
+                      .code = "maxLength",
+                      .message = "a scope has at most 62 bytes",
+                      .params = {{"value", scope}}});
+  }
+  return scope;
 }
 
 // Rules of /outputs/wsc the schema cannot express.
@@ -276,59 +297,51 @@ std::vector<ValueError> CheckWsc(const Json& subtree) {
   return errors;
 }
 
-// Rules of /inputs/sacn the schema cannot express.
-std::vector<ValueError> CheckSacnInput(const Json& subtree) {
-  std::vector<ValueError> errors;
-  const Json& routes = subtree["routes"];
-  for (size_t i = 0; i < routes.size(); ++i) {
-    const std::string text = routes[i].get<std::string>();
-    const absl::Status route = ParseSacnInputRoute(text).status();
-    if (route.ok()) continue;
-    errors.push_back({.path = absl::StrCat("/inputs/sacn/routes/", i),
+std::vector<SacnInputRoute> ReadSacnRoutes(const Json& value,
+                                           std::string_view path,
+                                           std::vector<ValueError>& errors) {
+  std::vector<SacnInputRoute> routes;
+  for (size_t i = 0; i < value.size(); ++i) {
+    const std::string text = value[i].get<std::string>();
+    absl::StatusOr<SacnInputRoute> route = ParseSacnInputRoute(text);
+    if (route.ok()) {
+      routes.push_back(*std::move(route));
+      continue;
+    }
+    errors.push_back({.path = absl::StrCat(path, "/", i),
                       .code = "bad_route",
-                      .message = std::string(route.message()),
+                      .message = std::string(route.status().message()),
                       .params = {{"value", text}}});
   }
-  return errors;
+  return routes;
 }
 
-std::vector<ValueError> CheckRdm(const Json& subtree) {
-  const std::string scope = subtree["rdmnet_scope"].get<std::string>();
-  const std::string broker = subtree["rdmnet_broker"].get<std::string>();
-  std::vector<ValueError> errors;
-  // The schema counts characters, RDMnet bytes.
-  if (scope.size() > 62) {
-    errors.push_back({.path = "/outputs/rdm/rdmnet_scope",
-                      .code = "maxLength",
-                      .message = "a scope has at most 62 bytes",
-                      .params = {{"value", scope}}});
-  }
-  if (const auto host = ReadBroker(broker); !host.ok()) {
-    errors.push_back({.path = "/outputs/rdm/rdmnet_broker",
-                      .code = "bad_address",
-                      .message = std::string(host.status().message()),
-                      .params = {{"value", broker}}});
-  }
-  return errors;
-}
-
-// Rules of /usb_dmx/devices the schema cannot express.
-std::vector<ValueError> CheckUsbDmxDevices(const Json& devices) {
-  std::vector<ValueError> errors;
-  for (const auto& [key, device] : devices.items()) {
+usb_dmx::UsbDmxConfig ReadUsbDmxDevices(const Json& value,
+                                        std::string_view path,
+                                        std::vector<ValueError>& errors) {
+  usb_dmx::UsbDmxConfig config;
+  for (const auto& [key, device] : value.items()) {
     if (key.empty() || key == "@") {
       errors.push_back(
           {.path = absl::StrCat(
-               "/usb_dmx/devices",
-               config::FormatPointer(std::vector<std::string>{key})),
+               path, config::FormatPointer(std::vector<std::string>{key})),
            .code = "bad_device",
            .message = absl::StrCat("\"", key,
                                    "\" names no device: give a serial "
                                    "number or @<USB socket>"),
            .params = {{"key", key}}});
+      continue;
     }
+    const std::string kind = device.value("kind", "auto");
+    config.devices.push_back(
+        {.device = key,
+         .kind = kind == "auto" ? std::nullopt : usb_dmx::ParseWidgetKind(kind),
+         .universes = device.value("universes", std::vector<uint16_t>{}),
+         .rdm = device.value("rdm", true),
+         .rdm_timeout =
+             std::chrono::milliseconds(device.value("rdm_timeout_ms", 100))});
   }
-  return errors;
+  return config;
 }
 
 Json UsbDmxDevicesSchema() {
@@ -394,126 +407,131 @@ LossAction ToLossAction(const Json& action) {
   return action == "release" ? LossAction::kRelease : LossAction::kHold;
 }
 
-// Adds the settings of `live` that belong to `node`, which has no apply yet.
-void AddLive(config::ConfigNode& node, const LiveSettings& live) {
-  std::vector<config::NumberParam*> params;
-  for (config::NumberParam* param : live.all) {
-    if (param->node() != node.path) continue;
-    node.schema["properties"][param->key()] = param->Schema();
-    node.defaults[param->key()] = param->spec().initial;
-    params.push_back(param);
-  }
-  if (params.empty()) return;
-  node.apply = [params = std::move(params)](const Json& subtree) {
-    for (config::NumberParam* param : params) {
-      param->Set(subtree[param->key()].get<int>());
-    }
+// Turns a setting's value, which has passed the schema, into its part of
+// Settings; adds what is wrong with it to `errors`, at `path`.
+using Reader =
+    std::function<void(const Json& value, std::string_view path,
+                       Settings& settings, std::vector<ValueError>& errors)>;
+
+// One setting that applies at a restart: everything about it but its field.
+struct Setting {
+  std::string_view key;  // in its node; empty: the node is the setting
+  Json initial;
+  Json schema;
+  Reader read;
+};
+
+struct Node {
+  std::string path;
+  std::vector<Setting> settings;  // besides those in LiveSettings
+  Json error_codes = nullptr;     // x-error-codes
+  // Rules that concern several settings.
+  std::function<std::vector<ValueError>(const Json& subtree)> check = nullptr;
+  std::vector<std::string> retired = {};
+};
+
+template <typename T>
+Reader Into(T Settings::*field) {
+  return [field](const Json& value, std::string_view /*path*/,
+                 Settings& settings, std::vector<ValueError>& /*errors*/) {
+    settings.*field = value.get<T>();
   };
 }
 
-}  // namespace
-
-absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags,
-                              LiveSettings& live) {
-  const auto flags_at = [&flags](std::string_view path) {
-    const Json* subtree = config::Find(flags, *config::ParsePointer(path));
-    return subtree != nullptr ? *subtree : Json::object();
+// `convert`(value) gives the field's value.
+template <typename T>
+Reader Into(T Settings::*field, T (*convert)(const Json&)) {
+  return [field, convert](const Json& value, std::string_view /*path*/,
+                          Settings& settings,
+                          std::vector<ValueError>& /*errors*/) {
+    settings.*field = convert(value);
   };
+}
+
+// `read`(value, path, errors) gives the field's value and what is wrong.
+template <typename T>
+Reader Into(T Settings::*field, T (*read)(const Json&, std::string_view,
+                                          std::vector<ValueError>&)) {
+  return [field, read](const Json& value, std::string_view path,
+                       Settings& settings, std::vector<ValueError>& errors) {
+    settings.*field = read(value, path, errors);
+  };
+}
+
+Json Flag(std::string_view description) {
+  return Restart({{"type", "boolean"}, {"description", description}});
+}
+
+// Every setting that applies at a restart, by node.
+std::vector<Node> Nodes() {
   const Settings defaults;
-  std::array<config::ConfigNode, 15> nodes = {{
+  const Json none = Json::object();
+  const Json empty = Json::array();
+  return {
       {.path = "/server",
-       .schema = Object(
-           {{"name",
-             {{"type", "string"},
-              {"minLength", 1},
-              {"maxLength", 63},  // a DNS-SD instance name (F-03, F-60)
-              {"description",
-               "Display name of the server; clients identify servers by "
-               "ID, not by name."}}},
-            {"max_event_streams",
+       .settings =
+           {{"max_event_streams", defaults.max_event_streams,
              RestartsApi(
                  {{"type", "integer"},
                   {"minimum", 0},
                   {"maximum", 64},
                   {"description",
                    "How many clients may follow the change stream "
-                   "/api/v1/events at once; each holds one API thread."}})},
-            {"interfaces",
-             {{"type", "array"},
-              {"maxItems", 64},
-              {"items",
-               {{"type", "string"}, {"minLength", 1}, {"maxLength", 255}}},
-              {"description",
-               "Names of the network interfaces to use for the outputs "
-               "(/info/interfaces lists them); empty: all. Applies within "
-               "seconds, without a restart."}}},
-            {"port", Port("Port of the WebSocket endpoint ws://host:port/ws; "
-                          "0: any free port.")},
-            {"api_port",
-             RestartsApi(Port("Port of the JSON API; 0: any free port."))},
-            {"bind_address",
+                   "/api/v1/events at once; each holds one API thread."}}),
+             Into(&Settings::max_event_streams)},
+            {"port", defaults.port,
+             Port("Port of the WebSocket endpoint ws://host:port/ws; "
+                  "0: any free port."),
+             Into(&Settings::port)},
+            {"api_port", defaults.api_port,
+             RestartsApi(Port("Port of the JSON API; 0: any free port.")),
+             Into(&Settings::api_port)},
+            {"bind_address", defaults.bind_address,
              RestartsApi({{"type", "string"},
                           {"maxLength", 45},
                           {"description",
-                           "Address to listen on; empty: all interfaces."}})}}),
-       .defaults = {{"name", HostName()},
-                    {"max_event_streams", defaults.max_event_streams},
-                    {"interfaces", Json::array()},
-                    {"port", defaults.port},
-                    {"api_port", defaults.api_port},
-                    {"bind_address", ""}},
-       .check = nullptr,
-       .apply = nullptr},
+                           "Address to listen on; empty: all interfaces."}}),
+             Into(&Settings::bind_address)}}},
       {.path = "/outputs/sacn",
-       .schema = Object({{"merge", Merge()},
-                         {"loss_action", LossActionSchema()},
-                         {"ranges", RangesSchema(kSacnUniverses)}}),
-       .defaults = {{"merge", "htp"},
-                    {"loss_action", "hold"},
-                    {"ranges", Json::object()}},
-       .check = CheckOutput("/outputs/sacn", kSacnUniverses),
-       .apply = nullptr},
+       .settings = {{"merge", "htp", Merge(),
+                     Into(&Settings::sacn_arbitration, ToArbitration)},
+                    {"loss_action", "hold", LossActionSchema(),
+                     Into(&Settings::sacn_loss_action, ToLossAction)},
+                    {"ranges", none, RangesSchema(kSacnUniverses),
+                     Into(&Settings::sacn_ranges, ToRanges)}},
+       .check = CheckOutput("/outputs/sacn", kSacnUniverses)},
       {.path = "/outputs/artnet",
-       .schema = Object(
-           {{"enabled",
-             Restart({{"type", "boolean"},
-                      {"description",
-                       "Send Art-Net; off, a next hop (/outputs/wsc/next) "
-                       "gets it instead."}})},
-            {"merge", Merge()},
-            {"loss_action", LossActionSchema()},
-            {"ranges", RangesSchema(kPortAddresses)},
-            {"sync", Restart({{"type", "boolean"},
-                              {"description",
-                               "Broadcast an ArtSync after each round of "
-                               "ArtDmx."}})},
-            {"strict",
-             Restart({{"type", "boolean"},
-                      {"description",
-                       "Follow Art-Net 4 to the letter instead of doing as "
-                       "QLC+ does (D-38)."}})}}),
-       .defaults = {{"enabled", true},
-                    {"merge", "htp"},
-                    {"loss_action", "hold"},
-                    {"ranges", Json::object()},
-                    {"sync", false},
-                    {"strict", false}},
-       .check = CheckOutput("/outputs/artnet", kPortAddresses),
-       .apply = nullptr},
+       .settings = {{"enabled", defaults.artnet_enabled,
+                     Flag("Send Art-Net; off, a next hop (/outputs/wsc/next) "
+                          "gets it instead."),
+                     Into(&Settings::artnet_enabled)},
+                    {"merge", "htp", Merge(),
+                     Into(&Settings::artnet_arbitration, ToArbitration)},
+                    {"loss_action", "hold", LossActionSchema(),
+                     Into(&Settings::artnet_loss_action, ToLossAction)},
+                    {"ranges", none, RangesSchema(kPortAddresses),
+                     Into(&Settings::artnet_ranges, ToRanges)},
+                    {"sync", defaults.artnet_sync,
+                     Flag("Broadcast an ArtSync after each round of ArtDmx."),
+                     Into(&Settings::artnet_sync)},
+                    {"strict", defaults.artnet_strict,
+                     Flag("Follow Art-Net 4 to the letter instead of doing as "
+                          "QLC+ does (D-38)."),
+                     Into(&Settings::artnet_strict)}},
+       .check = CheckOutput("/outputs/artnet", kPortAddresses)},
       {.path = "/outputs/wsc",
-       .schema = WithErrorCodes(
-           Object(
-               {{"next",
-                 Restart({{"type", "string"},
-                          {"pattern", "^(ws://[^/?#]+)?$"},
-                          {"maxLength", 270},
-                          {"description",
-                           "The next hop, ws://<host>:<port>: the server that "
-                           "gets what this one cannot output (DECISIONS.org "
-                           "D-46); empty: none."}})},
-                {"peers",
-                 Restart(
-                     {{"type", "array"},
+       .settings =
+           {{"next", defaults.wsc_next,
+             Restart({{"type", "string"},
+                      {"pattern", "^(ws://[^/?#]+)?$"},
+                      {"maxLength", 270},
+                      {"description",
+                       "The next hop, ws://<host>:<port>: the server that "
+                       "gets what this one cannot output (DECISIONS.org "
+                       "D-46); empty: none."}}),
+             Into(&Settings::wsc_next)},
+            {"peers", empty,
+             Restart({{"type", "array"},
                       {"items",
                        {{"type", "string"},
                         {"pattern",
@@ -523,95 +541,65 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags,
                       {"description",
                        "The JSON APIs, <host>:<port> or [<IPv6>]:<port>, of "
                        "other servers that "
-                       "are peers besides those that mDNS finds (D-46)."}})},
-                {"find_peers",
-                 Restart({{"type", "boolean"},
-                          {"description",
-                           "Find the other servers on the network by mDNS, as "
-                           "peers (D-46)."}})}}),
-           {{"bad_address", {"value"}}}),
-       .defaults = {{"next", ""},
-                    {"peers", Json::array()},
-                    {"find_peers", true}},
-       .check = CheckWsc,
-       .apply = nullptr},
+                       "are peers besides those that mDNS finds (D-46)."}}),
+             Into(&Settings::wsc_peers)},
+            {"find_peers", defaults.wsc_find_peers,
+             Flag("Find the other servers on the network by mDNS, as "
+                  "peers (D-46)."),
+             Into(&Settings::wsc_find_peers)}},
+       .error_codes = {{"bad_address", {"value"}}},
+       .check = CheckWsc},
       {.path = "/inputs/sacn",
-       .schema =
-           [] {
-             Json schema = Object(
-                 {{"routes",
-                   Restart({{"type", "array"},
-                            {"maxItems", 1024},
-                            {"items", {{"type", "string"}, {"maxLength", 64}}},
-                            {"description",
-                             "<in>:<output>/<out> sends input universe <in> on "
-                             "as universe <out> of an output: sacn (the "
-                             "default: <in>:<out>), artnet or dmx512 (USB DMX "
-                             "ports). sacn is sent multicast and artnet to "
-                             "every node, or both unicast with "
-                             "@a.b.c.d[:port] at the end."}})}});
-             schema["x-error-codes"] = {{"bad_route", {"value"}}};
-             return schema;
-           }(),
-       .defaults = {{"routes", Json::array()}},
-       .check = CheckSacnInput,
-       .apply = nullptr,
+       .settings = {{"routes", empty,
+                     Restart(
+                         {{"type", "array"},
+                          {"maxItems", 1024},
+                          {"items", {{"type", "string"}, {"maxLength", 64}}},
+                          {"description",
+                           "<in>:<output>/<out> sends input universe <in> "
+                           "on as universe <out> of an output: sacn (the "
+                           "default: <in>:<out>), artnet or dmx512 (USB "
+                           "DMX ports). sacn is sent multicast and artnet "
+                           "to every node, or both unicast with "
+                           "@a.b.c.d[:port] at the end."}}),
+                     Into(&Settings::sacn_input, ReadSacnRoutes)}},
+       .error_codes = {{"bad_route", {"value"}}},
        .retired = {"interface"}},
       {.path = "/usb_dmx/devices",
-       .schema = UsbDmxDevicesSchema(),
-       .defaults = Json::object(),
-       .check = [](const Json& devices) { return CheckUsbDmxDevices(devices); },
-       .apply = nullptr},
+       .settings = {{"", none, UsbDmxDevicesSchema(),
+                     Into(&Settings::usb_dmx, ReadUsbDmxDevices)}}},
       {.path = "/outputs/dmx512",
-       .schema = Object({{"ranges", RangesSchema(kWscUniverses)}}),
-       .defaults = {{"ranges", Json::object()}},
+       .settings = {{"ranges", none, RangesSchema(kWscUniverses),
+                     Into(&Settings::dmx512_ranges, ToRanges)}},
        .check =
            [](const Json& output) {
              std::vector<ValueError> errors;
              CheckRanges(output["ranges"], "/outputs/dmx512/ranges",
                          kWscUniverses, false, errors);
              return errors;
-           },
-       .apply = nullptr},
+           }},
       {.path = "/outputs/osc",
-       .schema = Object({{"map", Restart(OscMapSchema())}}),
-       .defaults = {{"map", Json::array()}},
-       .check =
-           [](const Json& output) {
-             std::vector<ValueError> errors;
-             ReadOscMap(output["map"], "/outputs/osc/map", errors);
-             return errors;
-           },
-       .apply = nullptr},
+       .settings = {{"map", empty, Restart(OscMapSchema()),
+                     Into(&Settings::osc_map, ReadOscMap)}}},
       {.path = "/outputs/midi",
-       .schema = Object({{"ports", Restart(MidiPortsSchema(
-                                       "The MIDI outputs by the number that "
-                                       "consoles use for them (port_index, "
-                                       "0-255)."))},
-                         {"map", Restart(MidiMapSchema())}}),
-       .defaults = {{"ports", Json::object()}, {"map", Json::array()}},
-       .check =
-           [](const Json& output) {
-             std::vector<ValueError> errors;
-             ReadMidiPorts(output["ports"], "/outputs/midi/ports", errors);
-             ReadMidiMap(output["map"], "/outputs/midi/map", errors);
-             return errors;
-           },
-       .apply = nullptr},
+       .settings = {{"ports", none,
+                     Restart(
+                         MidiPortsSchema("The MIDI outputs by the number that "
+                                         "consoles use for them (port_index, "
+                                         "0-255).")),
+                     Into(&Settings::midi_ports, ReadMidiPorts)},
+                    {"map", empty, Restart(MidiMapSchema()),
+                     Into(&Settings::midi_map, ReadMidiMap)}}},
       {.path = "/outputs/rdm",
-       .schema = WithErrorCodes(
-           Object(
-               {{"enabled",
-                 Restart(
-                     {{"type", "boolean"},
-                      {"description",
-                       "Find RDM devices through Art-Net gateways, USB DMX "
-                       "devices "
-                       "and the RDMnet Broker, and let consoles read and set "
-                       "their parameters."}})},
-                {"exclude",
-                 Restart(
-                     {{"type", "array"},
+       .settings =
+           {{"enabled", defaults.rdm_enabled,
+             Flag("Find RDM devices through Art-Net gateways, USB DMX "
+                  "devices "
+                  "and the RDMnet Broker, and let consoles read and set "
+                  "their parameters."),
+             Into(&Settings::rdm_enabled)},
+            {"exclude", empty,
+             Restart({{"type", "array"},
                       {"maxItems", kPortAddresses.last + 1},
                       {"items",
                        {{"type", "integer"},
@@ -619,159 +607,135 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags,
                         {"maximum", kPortAddresses.last}}},
                       {"description",
                        "Art-Net Port-Addresses (0-32767) without RDM, for "
-                       "lines whose devices misbehave when they get it."}})},
-                {"rdmnet_scope",
-                 Restart({{"type", "string"},
-                          {"minLength", 1},
-                          {"maxLength", 62},
-                          {"description",
-                           "The scope whose RDMnet Broker the server uses."}})},
-                {"rdmnet_broker",
-                 Restart({{"type", "string"},
-                          {"maxLength", 270},
-                          {"description",
-                           "The RDMnet Broker as <host>:<port>; empty: the one "
-                           "that the network announces for the scope."}})}}),
-           {{"bad_address", {"value"}}}),
-       .defaults = {{"enabled", false},
-                    {"exclude", Json::array()},
-                    {"rdmnet_scope", "default"},
-                    {"rdmnet_broker", ""}},
-       .check = CheckRdm,
-       .apply = nullptr},
-      {.path = "/inputs/midi",
-       .schema = Object(
-           {{"ports",
-             Restart(MidiPortsSchema(
-                 "The MIDI inputs whose messages go to the consoles as "
-                 "feedback, by number (0-255); give a device the number of "
-                 "its output."))}}),
-       .defaults = {{"ports", Json::object()}},
-       .check =
-           [](const Json& input) {
-             std::vector<ValueError> errors;
-             ReadMidiPorts(input["ports"], "/inputs/midi/ports", errors);
-             return errors;
-           },
-       .apply = nullptr},
-      {.path = "/inputs/osc",
-       .schema = Object(
-           {{"port", Restart(Port("UDP port for OSC messages, which go to "
-                                  "the consoles as feedback; 0: none."))}}),
-       .defaults = {{"port", 0}},
-       .check = nullptr,
-       .apply = nullptr},
-      {.path = "/discovery",
-       .schema = Object(
-           {{"enabled",
-             Restart({{"type", "boolean"},
+                       "lines whose devices misbehave when they get it."}}),
+             Into(&Settings::rdm_excluded)},
+            {"rdmnet_scope", defaults.rdmnet_scope,
+             Restart({{"type", "string"},
+                      {"minLength", 1},
+                      {"maxLength", 62},
                       {"description",
-                       "Look for the devices behind the server: ask Art-Net "
-                       "nodes all the time and not only while Art-Net is "
-                       "sent, listen for sACN sources, browse for OSC "
-                       "devices, and ask MIDI devices who they are. RDM has "
-                       "its own switch, /outputs/rdm/enabled."}})}}),
-       .defaults = {{"enabled", defaults.discovery_enabled}},
-       .check = nullptr,
-       .apply = nullptr},
-      {.path = "/limits",  // all in LiveSettings
-       .schema = Object(Json::object()),
-       .defaults = Json::object(),
-       .check = nullptr,
-       .apply = nullptr},
+                       "The scope whose RDMnet Broker the server uses."}}),
+             Into(&Settings::rdmnet_scope, ReadScope)},
+            {"rdmnet_broker", "",
+             Restart({{"type", "string"},
+                      {"maxLength", 270},
+                      {"description",
+                       "The RDMnet Broker as <host>:<port>; empty: the one "
+                       "that the network announces for the scope."}}),
+             Into(&Settings::rdmnet_broker, ReadBroker)}},
+       .error_codes = {{"bad_address", {"value"}}}},
+      {.path = "/inputs/midi",
+       .settings = {{"ports", none,
+                     Restart(MidiPortsSchema(
+                         "The MIDI inputs whose messages go to the consoles as "
+                         "feedback, by number (0-255); give a device the "
+                         "number of its output.")),
+                     Into(&Settings::midi_inputs, ReadMidiPorts)}}},
+      {.path = "/inputs/osc",
+       .settings = {{"port", defaults.osc_input_port,
+                     Restart(Port("UDP port for OSC messages, which go to "
+                                  "the consoles as feedback; 0: none.")),
+                     Into(&Settings::osc_input_port)}}},
+      {.path = "/discovery",
+       .settings = {{"enabled", defaults.discovery_enabled,
+                     Flag("Look for the devices behind the server: ask Art-Net "
+                          "nodes all the time and not only while Art-Net is "
+                          "sent, listen for sACN sources, browse for OSC "
+                          "devices, and ask MIDI devices who they are. RDM has "
+                          "its own switch, /outputs/rdm/enabled."),
+                     Into(&Settings::discovery_enabled)}}},
+      {.path = "/limits", .settings = {}},  // all in LiveSettings
       {.path = "/feedback",
-       .schema = Object({{"routes", Restart(FeedbackRoutesSchema())}}),
-       .defaults = {{"routes", Json::array()}},
-       .check =
-           [](const Json& feedback) {
-             std::vector<ValueError> errors;
-             ReadFeedbackRoutes(feedback["routes"], "/feedback/routes", errors);
-             return errors;
-           },
-       .apply = nullptr},
-  }};
-  for (config::ConfigNode& node : nodes) {
-    AddLive(node, live);
-    if (absl::Status status = store.Register(node, flags_at(node.path));
+       .settings = {{"routes", empty, Restart(FeedbackRoutesSchema()),
+                     Into(&Settings::feedback_routes, ReadFeedbackRoutes)}}},
+  };
+}
+
+// Reads the node's settings from its effective subtree.
+void Read(const Node& node, const Json& subtree, Settings& settings,
+          std::vector<ValueError>& errors) {
+  for (const Setting& setting : node.settings) {
+    if (setting.key.empty()) {
+      setting.read(subtree, node.path, settings, errors);
+    } else {
+      setting.read(subtree[setting.key],
+                   absl::StrCat(node.path, "/", setting.key), settings, errors);
+    }
+  }
+}
+
+config::ConfigNode ToConfigNode(const Node& node, const LiveSettings& live) {
+  config::ConfigNode config{.path = node.path,
+                            .schema = Object(Json::object()),
+                            .defaults = Json::object(),
+                            .check = nullptr,
+                            .apply = nullptr,
+                            .retired = node.retired};
+  for (const Setting& setting : node.settings) {
+    if (setting.key.empty()) {
+      config.schema = setting.schema;
+      config.defaults = setting.initial;
+    } else {
+      config.schema["properties"][setting.key] = setting.schema;
+      config.defaults[setting.key] = setting.initial;
+    }
+  }
+  if (!node.error_codes.is_null()) {
+    config.schema["x-error-codes"] = node.error_codes;
+  }
+  config.check = [node](const Json& subtree) {
+    std::vector<ValueError> errors;
+    Settings unused;
+    Read(node, subtree, unused, errors);
+    if (node.check) {
+      for (ValueError& error : node.check(subtree)) {
+        errors.push_back(std::move(error));
+      }
+    }
+    return errors;
+  };
+  std::vector<config::LiveParam*> params;
+  for (config::LiveParam* param : live.all) {
+    if (param->node() != node.path) continue;
+    config.schema["properties"][param->key()] = param->Schema();
+    config.defaults[param->key()] = param->Initial();
+    params.push_back(param);
+  }
+  if (!params.empty()) {
+    config.apply = [params = std::move(params)](const Json& subtree) {
+      for (config::LiveParam* param : params) {
+        param->Set(subtree[param->key()]);
+      }
+    };
+  }
+  return config;
+}
+
+}  // namespace
+
+absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags,
+                              LiveSettings& live) {
+  for (const Node& node : Nodes()) {
+    const Json* given = config::Find(flags, *config::ParsePointer(node.path));
+    const config::ConfigNode config = ToConfigNode(node, live);
+    if (absl::Status status =
+            store.Register(config, given != nullptr ? *given : Json::object());
         !status.ok()) {
       return Explain(status);
     }
-    if (node.apply) node.apply(store.Get(node.path).value());
+    if (config.apply) config.apply(store.Get(node.path).value());
   }
   return absl::OkStatus();
 }
 
 absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
-  const Json& server = cfg["server"];
-  const Json& sacn = cfg["outputs"]["sacn"];
-  const Json& artnet = cfg["outputs"]["artnet"];
-  const Json& input = cfg["inputs"]["sacn"];
-  Settings settings{
-      .port = server["port"].get<uint16_t>(),
-      .api_port = server["api_port"].get<uint16_t>(),
-      .bind_address = server["bind_address"].get<std::string>(),
-      .max_event_streams = server["max_event_streams"].get<int>(),
-      .sacn_arbitration = ToArbitration(sacn["merge"]),
-      .sacn_loss_action = ToLossAction(sacn["loss_action"]),
-      .sacn_ranges = ToRanges(sacn["ranges"]),
-      .artnet_ranges = ToRanges(artnet["ranges"]),
-      .dmx512_ranges = ToRanges(cfg["outputs"]["dmx512"]["ranges"]),
-      .osc_map = {},
-      .midi_ports = {},
-      .midi_map = {},
-      .midi_inputs = {},
-      .osc_input_port = cfg["inputs"]["osc"]["port"].get<uint16_t>(),
-      .feedback_routes = {},
-      .artnet_arbitration = ToArbitration(artnet["merge"]),
-      .artnet_loss_action = ToLossAction(artnet["loss_action"]),
-      .artnet_enabled = artnet["enabled"].get<bool>(),
-      .artnet_sync = artnet["sync"].get<bool>(),
-      .artnet_strict = artnet["strict"].get<bool>(),
-      .rdm_enabled = cfg["outputs"]["rdm"]["enabled"].get<bool>(),
-      .rdm_excluded =
-          cfg["outputs"]["rdm"]["exclude"].get<std::set<uint16_t>>(),
-      .rdmnet_scope = cfg["outputs"]["rdm"]["rdmnet_scope"].get<std::string>(),
-      .sacn_input = {},
-      .usb_dmx = {},
-      .wsc_next = cfg["outputs"]["wsc"]["next"].get<std::string>(),
-      .wsc_peers =
-          cfg["outputs"]["wsc"]["peers"].get<std::vector<std::string>>(),
-      .wsc_find_peers = cfg["outputs"]["wsc"]["find_peers"].get<bool>(),
-      .discovery_enabled = cfg["discovery"]["enabled"].get<bool>(),
-  };
-  absl::StatusOr<std::optional<rdmnet::BrokerHost>> broker =
-      ReadBroker(cfg["outputs"]["rdm"]["rdmnet_broker"].get<std::string>());
-  if (!broker.ok()) return broker.status();
-  settings.rdmnet_broker = *std::move(broker);
-  for (const auto& [key, device] : cfg["usb_dmx"]["devices"].items()) {
-    const std::string kind = device.value("kind", "auto");
-    settings.usb_dmx.devices.push_back(
-        {.device = key,
-         .kind = kind == "auto" ? std::nullopt : usb_dmx::ParseWidgetKind(kind),
-         .universes = device.value("universes", std::vector<uint16_t>{}),
-         .rdm = device.value("rdm", true),
-         .rdm_timeout =
-             std::chrono::milliseconds(device.value("rdm_timeout_ms", 100))});
-  }
-  // The nodes' checks passed: these parse.
+  Settings settings;
   std::vector<ValueError> errors;
-  settings.osc_map =
-      ReadOscMap(cfg["outputs"]["osc"]["map"], "/outputs/osc/map", errors);
-  const Json& midi = cfg["outputs"]["midi"];
-  settings.midi_ports =
-      ReadMidiPorts(midi["ports"], "/outputs/midi/ports", errors);
-  settings.midi_map = ReadMidiMap(midi["map"], "/outputs/midi/map", errors);
-  settings.midi_inputs = ReadMidiPorts(cfg["inputs"]["midi"]["ports"],
-                                       "/inputs/midi/ports", errors);
-  settings.feedback_routes =
-      ReadFeedbackRoutes(cfg["feedback"]["routes"], "/feedback/routes", errors);
-  if (!errors.empty()) return config::ValidationFailed(errors);
-  for (const Json& route : input["routes"]) {
-    absl::StatusOr<SacnInputRoute> parsed =
-        ParseSacnInputRoute(route.get<std::string>());
-    if (!parsed.ok()) return parsed.status();
-    settings.sacn_input.push_back(*parsed);
+  for (const Node& node : Nodes()) {
+    Read(node, *config::Find(cfg, *config::ParsePointer(node.path)), settings,
+         errors);
   }
+  if (!errors.empty()) return config::ValidationFailed(errors);
   return settings;
 }
 

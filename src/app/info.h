@@ -14,6 +14,7 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "libwsc_server/clock.h"
+#include "libwsc_server/value.h"
 #include "libwsc_server/ws_server.h"
 #include "src/config/config_store.h"
 #include "src/config/live_tree.h"
@@ -92,6 +93,7 @@ class ServerStatus {
 // The nodes that live as long as the process: /server, /config,
 // /interfaces, /metrics.
 absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
+                                 const Value<std::string>& name,
                                  const config::ConfigStore& store,
                                  const ServerStatus& status,
                                  const Metrics& metrics,

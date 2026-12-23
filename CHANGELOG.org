@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- With more sACN input routes than a server takes connections, the log says that the next hop may need a higher =/limits/connections=.
 - =/state/outputs/{output}/held= lists the sACN, Art-Net and DMX512 streams that go on without a console; setting one to null ends it.
 - A slow or stuck USB DMX device no longer holds up the network outputs.
 - The RDM device list no longer costs work for each packet, and the answer to an RDM query that went to several servers is no longer lost.

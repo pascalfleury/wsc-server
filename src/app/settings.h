@@ -18,6 +18,7 @@
 #include "src/feedback/feedback_router.h"
 #include "src/outputs/midi/midi_map.h"
 #include "src/outputs/osc/osc_map.h"
+#include "src/platform/net_interfaces.h"
 #include "src/rdmnet/broker_finder.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
@@ -30,7 +31,29 @@ namespace wsc_server {
 // what clients and devices on the network can make the server hold; a lowered
 // one refuses new things and drops nothing.
 struct LiveSettings {
-  std::vector<config::NumberParam*> all;  // first: the others add themselves
+  std::vector<config::LiveParam*> all;  // first: the others add themselves
+  config::ValueParam<std::string> name{
+      all,
+      {.path = "/server/name",
+       .initial = HostName(),
+       .schema = {{"type", "string"},
+                  {"minLength", 1},
+                  {"maxLength", 63},  // a DNS-SD instance name (F-03, F-60)
+                  {"description",
+                   "Display name of the server; clients identify servers by "
+                   "ID, not by name."}}}};
+  config::ValueParam<std::vector<std::string>> interfaces{
+      all,
+      {.path = "/server/interfaces",
+       .initial = {},
+       .schema = {{"type", "array"},
+                  {"maxItems", 64},
+                  {"items",
+                   {{"type", "string"}, {"minLength", 1}, {"maxLength", 255}}},
+                  {"description",
+                   "Names of the network interfaces to use for the outputs "
+                   "(/info/interfaces lists them); empty: all. Applies within "
+                   "seconds, without a restart."}}}};
   config::Param<int> connections{
       all,
       {.path = "/limits/connections",
@@ -190,8 +213,7 @@ struct LiveSettings {
 };
 
 // The cfg values the App runs with (CONFIG.org, "Node map"), read once at
-// start. Not here: LiveSettings, and /server/name and /server/interfaces,
-// which apply live too, read from the store.
+// start. Those that apply live are in LiveSettings.
 struct Settings {
   uint16_t port = 4515;       // ws://host:port/ws; 0 = any free port
   uint16_t api_port = 4516;   // the JSON API; 0 = any free port

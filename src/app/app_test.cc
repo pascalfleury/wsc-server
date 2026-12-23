@@ -298,13 +298,13 @@ TEST_F(AppTest, LiveSettingsAreInTheSchema) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
   const LiveSettings live;
-  EXPECT_EQ(live.all.size(), 18u);
-  for (const config::NumberParam* param : live.all) {
-    const auto& spec = param->spec();
-    const auto schema = (*app)->store().Schema(spec.path);
-    ASSERT_TRUE(schema.ok()) << spec.path;
-    EXPECT_EQ((*schema)["maximum"], spec.max) << spec.path;
-    EXPECT_FALSE(schema->contains("x-restart")) << spec.path;
+  EXPECT_EQ(live.all.size(), 20u);
+  for (const config::LiveParam* param : live.all) {
+    const std::string path = absl::StrCat(param->node(), "/", param->key());
+    const auto schema = (*app)->store().Schema(path);
+    ASSERT_TRUE(schema.ok()) << path;
+    EXPECT_EQ(*schema, param->Schema()) << path;
+    EXPECT_FALSE(schema->contains("x-restart")) << path;
   }
 }
 
