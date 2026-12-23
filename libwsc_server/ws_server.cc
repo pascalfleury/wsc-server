@@ -70,9 +70,9 @@ std::optional<SessionOrigin> ParseQuery(std::string_view path) {
 
 void LogFromRtc(rtcLogLevel level, const char* message) {
   if (level <= RTC_LOG_ERROR) {
-    LOG(ERROR) << "libdatachannel: " << message;
+    LOG_EVERY_N_SEC(ERROR, 5) << "libdatachannel: " << message;
   } else {
-    LOG(WARNING) << "libdatachannel: " << message;
+    LOG_EVERY_N_SEC(WARNING, 5) << "libdatachannel: " << message;
   }
 }
 
@@ -237,8 +237,9 @@ void WsServer::OnOpen(int ws, void* ptr) {
     query = ParseQuery(path.data());
   }
   if (!query) {
-    LOG(WARNING) << "WebSocket " << ws << ": path is not " << kPath << " or "
-                 << kPath << "?via=<ids>[&peer=1]";
+    LOG_EVERY_N_SEC(WARNING, 5)
+        << "WebSocket " << ws << ": path is not " << kPath << " or " << kPath
+        << "?via=<ids>[&peer=1]";
     rtcClose(ws);
     return;
   }
@@ -409,7 +410,7 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
     absl::MutexLock lock(mutex_);
     const auto* socket = Find<WebSocket>(ws);
     if (socket == nullptr || socket->peer) {
-      LOG(WARNING) << "WebSocket " << ws << ": offer ignored";
+      LOG_EVERY_N_SEC(WARNING, 5) << "WebSocket " << ws << ": offer ignored";
       return;
     }
     origin = socket->origin;
@@ -454,7 +455,7 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
   // (OnDataChannel); a peer without one is closed by CheckIdle().
   // libdatachannel answers by itself and reports it to OnLocalDescription.
   if (rtcSetRemoteDescription(pc, sdp.c_str(), "offer") < 0) {
-    LOG(WARNING) << "WebSocket " << ws << ": offer rejected";
+    LOG_EVERY_N_SEC(WARNING, 5) << "WebSocket " << ws << ": offer rejected";
     rtcClosePeerConnection(pc);
   }
 }
@@ -514,8 +515,8 @@ void WsServer::OnDataChannel(int pc, int dc, void* ptr) {
   rtcSetUserPointer(dc, self);
   rtcSetClosedCallback(dc, &WsServer::OnClosed);
   if (channel.transport == nullptr) {
-    LOG(WARNING) << "peer " << pc << ": data channel '" << label.data()
-                 << "' is not a WSC channel";
+    LOG_EVERY_N_SEC(WARNING, 5) << "peer " << pc << ": data channel '"
+                                << label.data() << "' is not a WSC channel";
     rtcClose(dc);
     return;
   }
