@@ -151,11 +151,11 @@ WsServer::~WsServer() {
     entries.swap(entries_);
   }
   // Channels before their peer connections.
-  for (const Entry::Kind kind :
-       {Entry::Kind::kDataChannel, Entry::Kind::kPeerConnection,
-        Entry::Kind::kWebSocket}) {
+  for (const bool channels : {true, false}) {
     for (const auto& [id, entry] : entries) {
-      if (entry.kind == kind) DeleteObject(id, entry);
+      if (std::holds_alternative<DataChannel>(entry.object) == channels) {
+        DeleteObject(id, entry);
+      }
     }
   }
   // Reaps already posted find nothing left, or finish what they took.
@@ -175,12 +175,16 @@ std::vector<WsServer::SessionInfo> WsServer::Sessions() const {
   {
     absl::MutexLock lock(mutex_);
     for (const auto& [id, entry] : entries_) {
-      if (entry.kind == Entry::Kind::kDataChannel || !entry.host) continue;
-      sessions.push_back({.transport = entry.kind == Entry::Kind::kWebSocket
-                                           ? SessionInfo::Transport::kWebSocket
-                                           : SessionInfo::Transport::kWebRtc,
-                          .peer = entry.client,
-                          .since = entry.since});
+      if (const auto* ws = std::get_if<WebSocket>(&entry.object);
+          ws != nullptr && ws->host) {
+        sessions.push_back({.transport = SessionInfo::Transport::kWebSocket,
+                            .peer = ws->origin.peer,
+                            .since = ws->since});
+      } else if (const auto* pc = std::get_if<PeerConnection>(&entry.object)) {
+        sessions.push_back({.transport = SessionInfo::Transport::kWebRtc,
+                            .peer = pc->client,
+                            .since = pc->since});
+      }
     }
   }
   absl::c_sort(sessions, [](const SessionInfo& a, const SessionInfo& b) {
@@ -201,16 +205,21 @@ void WsServer::OnClient(int /*server*/, int ws, void* ptr) {
     absl::MutexLock lock(self->mutex_);
     const bool full =
         self->Connections() >= self->options_.max_connections.Get();
-    const auto [it, added] =
-        self->entries_.emplace(ws, Entry{.kind = Entry::Kind::kWebSocket,
-                                         .client = known ? address.data() : "",
-                                         .idle_since = self->clock_.Now()});
+    const std::string client = known ? address.data() : "";
+    Entry& entry = self->entries_[ws];
+    entry = {
+        .object =
+            WebSocket{.origin = {.peer = client, .via = {}, .from_peer = false},
+                      .host = nullptr,
+                      .peer = std::nullopt,
+                      .since = {},
+                      .idle_since = self->clock_.Now()},
+        .closing = false};
     if (full) {
       LOG_EVERY_N_SEC(WARNING, 5)
-          << "WebSocket " << ws << " from " << it->second.client
-          << " closed: already " << self->options_.max_connections.Get()
-          << " connections";
-      self->ScheduleReap(ws, it->second);
+          << "WebSocket " << ws << " from " << client << " closed: already "
+          << self->options_.max_connections.Get() << " connections";
+      self->ScheduleReap(ws, entry);
       return;
     }
   }
@@ -237,9 +246,9 @@ void WsServer::OnOpen(int ws, void* ptr) {
   WsServer* const self = scope.server();
   if (self == nullptr) return;
   absl::MutexLock lock(self->mutex_);
-  if (const auto it = self->entries_.find(ws); it != self->entries_.end()) {
-    it->second.via = std::move(query->via);
-    it->second.from_peer = query->from_peer;
+  if (auto* socket = self->Find<WebSocket>(ws)) {
+    socket->origin.via = std::move(query->via);
+    socket->origin.from_peer = query->from_peer;
   }
 }
 
@@ -258,7 +267,8 @@ int WsServer::Connections() const {
   return starting_peers_ +
          static_cast<int>(absl::c_count_if(entries_, [](const auto& item) {
            const Entry& entry = item.second;
-           return entry.kind != Entry::Kind::kDataChannel && !entry.closing;
+           return !std::holds_alternative<DataChannel>(entry.object) &&
+                  !entry.closing;
          }));
 }
 
@@ -278,16 +288,15 @@ void WsServer::CheckIdle() {
   absl::MutexLock lock(mutex_);
   const absl::Time now = clock_.Now();
   for (auto& [id, entry] : entries_) {
-    const bool idle =
-        (entry.kind == Entry::Kind::kWebSocket && !entry.host &&
-         entry.link < 0) ||
-        (entry.kind == Entry::Kind::kPeerConnection && !entry.started);
-    if (idle && !entry.closing &&
-        now - entry.idle_since > options_.idle_timeout.Get()) {
-      LOG(INFO) << (entry.kind == Entry::Kind::kWebSocket ? "WebSocket "
-                                                          : "peer ")
-                << id << " from " << entry.client << " closed: no session for "
-                << options_.idle_timeout.Get();
+    const auto* ws = std::get_if<WebSocket>(&entry.object);
+    const auto* pc = std::get_if<PeerConnection>(&entry.object);
+    absl::Time since = absl::InfiniteFuture();  // not idle
+    if (ws != nullptr && !ws->host && !ws->peer) since = ws->idle_since;
+    if (pc != nullptr && !pc->started) since = pc->since;
+    if (!entry.closing && now - since > options_.idle_timeout.Get()) {
+      LOG(INFO) << (ws != nullptr ? "WebSocket " : "peer ") << id << " from "
+                << (ws != nullptr ? ws->origin.peer : pc->client)
+                << " closed: no session for " << options_.idle_timeout.Get();
       ScheduleReap(id, entry);
     }
   }
@@ -301,42 +310,37 @@ void WsServer::ScheduleReap(int id, Entry& entry) {
 }
 
 void WsServer::Reap(int id) {
-  Entry entry;
-  bool found = false;
+  std::optional<Entry> entry;
   {
     absl::MutexLock lock(mutex_);
     if (const auto it = entries_.find(id); it != entries_.end()) {
       entry = std::move(it->second);
       entries_.erase(it);
-      found = true;
-      if (entry.kind == Entry::Kind::kPeerConnection) {
-        if (const auto ws = entries_.find(entry.link);
-            ws != entries_.end() && ws->second.link == id) {
-          ws->second.link = -1;
-          ws->second.idle_since = clock_.Now();
+      if (const auto* pc = std::get_if<PeerConnection>(&entry->object)) {
+        if (auto* ws = Find<WebSocket>(pc->web_socket);
+            ws != nullptr && ws->peer == id) {
+          ws->peer = std::nullopt;
+          ws->idle_since = clock_.Now();
         }
       }
     }
   }
-  if (found) DeleteObject(id, entry);
+  if (entry) DeleteObject(id, *entry);
   absl::MutexLock lock(mutex_);
   --pending_reaps_;
 }
 
 void WsServer::DeleteObject(int id, const Entry& entry) {
-  switch (entry.kind) {
-    case Entry::Kind::kDataChannel:
-      if (entry.peer != nullptr) entry.peer->RemoveChannel(id);
-      rtcDeleteDataChannel(id);
-      return;  // its session belongs to its peer connection
-    case Entry::Kind::kPeerConnection:
-      rtcDeletePeerConnection(id);  // its channels are deleted on their own
-      break;
-    case Entry::Kind::kWebSocket:
-      rtcDeleteWebSocket(id);  // its peer connection lives on
-      break;
+  if (const auto* channel = std::get_if<DataChannel>(&entry.object)) {
+    if (channel->transport != nullptr) channel->transport->RemoveChannel(id);
+    rtcDeleteDataChannel(id);  // its session belongs to its peer connection
+  } else if (const auto* pc = std::get_if<PeerConnection>(&entry.object)) {
+    rtcDeletePeerConnection(id);  // its channels are deleted on their own
+    pc->host->Stop();
+  } else if (const auto* ws = std::get_if<WebSocket>(&entry.object)) {
+    rtcDeleteWebSocket(id);  // its peer connection lives on
+    if (ws->host) ws->host->Stop();
   }
-  if (entry.host) entry.host->Stop();
 }
 
 void WsServer::OnWebSocketMessage(int ws, const char* data, int size,
@@ -356,20 +360,16 @@ void WsServer::HandleBinary(int ws, const char* data, int size) {
   bool created = false;
   {
     absl::MutexLock lock(mutex_);
-    const auto it = entries_.find(ws);
-    if (it == entries_.end()) return;
-    if (!it->second.host) {
-      it->second.host = std::make_shared<SessionHost>(
-          std::make_unique<WebSocketTransport>(ws),
-          handlers_({.peer = it->second.client,
-                     .via = it->second.via,
-                     .from_peer = it->second.from_peer}),
+    auto* socket = Find<WebSocket>(ws);
+    if (socket == nullptr) return;
+    if (!socket->host) {
+      socket->host = std::make_shared<SessionHost>(
+          std::make_unique<WebSocketTransport>(ws), handlers_(socket->origin),
           executor_, clock_);
-      it->second.since = clock_.Now();
-      it->second.started = true;
+      socket->since = clock_.Now();
       created = true;
     }
-    host = it->second.host;
+    host = socket->host;
   }
   if (created) host->Start();
   Deliver(*host, data, size);
@@ -393,8 +393,9 @@ void WsServer::HandleSignalling(int ws, std::string_view text) {
   int pc = -1;
   {
     absl::MutexLock lock(mutex_);
-    const auto it = entries_.find(ws);
-    if (it != entries_.end()) pc = it->second.link;
+    if (const auto* socket = Find<WebSocket>(ws)) {
+      pc = socket->peer.value_or(-1);
+    }
   }
   if (pc >= 0) {
     rtcAddRemoteCandidate(pc, candidate.candidate.c_str(),
@@ -406,14 +407,12 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
   SessionOrigin origin;
   {
     absl::MutexLock lock(mutex_);
-    const auto it = entries_.find(ws);
-    if (it == entries_.end() || it->second.link >= 0) {
+    const auto* socket = Find<WebSocket>(ws);
+    if (socket == nullptr || socket->peer) {
       LOG(WARNING) << "WebSocket " << ws << ": offer ignored";
       return;
     }
-    origin = {.peer = it->second.client,
-              .via = it->second.via,
-              .from_peer = it->second.from_peer};
+    origin = socket->origin;
     if (Connections() >= options_.max_connections.Get()) {
       LOG_EVERY_N_SEC(WARNING, 5)
           << "WebSocket " << ws << ": offer ignored: already "
@@ -437,19 +436,14 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
   {
     absl::MutexLock lock(mutex_);
     --starting_peers_;
-    Entry& entry = entries_[pc];
-    entry = Entry{.kind = Entry::Kind::kPeerConnection,
-                  .host = host,
-                  .peer = peer,
-                  .link = ws,
-                  .client = origin.peer,
-                  .via = origin.via,
-                  .from_peer = origin.from_peer,
-                  .since = clock_.Now(),
-                  .idle_since = clock_.Now()};
-    if (const auto it = entries_.find(ws); it != entries_.end()) {
-      it->second.link = pc;
-    }
+    entries_[pc] = {.object = PeerConnection{.client = origin.peer,
+                                             .host = host,
+                                             .transport = peer,
+                                             .web_socket = ws,
+                                             .started = false,
+                                             .since = clock_.Now()},
+                    .closing = false};
+    if (auto* socket = Find<WebSocket>(ws)) socket->peer = pc;
   }
   rtcSetUserPointer(pc, this);
   rtcSetLocalDescriptionCallback(pc, &WsServer::OnLocalDescription);
@@ -465,10 +459,10 @@ void WsServer::StartPeer(int ws, const std::string& sdp) {
   }
 }
 
-int WsServer::SignallingSocketOf(int pc) const {
+int WsServer::SignallingSocketOf(int pc) {
   absl::MutexLock lock(mutex_);
-  const auto it = entries_.find(pc);
-  return it != entries_.end() ? it->second.link : -1;
+  const auto* peer = Find<PeerConnection>(pc);
+  return peer != nullptr ? peer->web_socket : -1;
 }
 
 void WsServer::OnLocalDescription(int pc, const char* sdp, const char* type,
@@ -508,28 +502,26 @@ void WsServer::OnDataChannel(int pc, int dc, void* ptr) {
   const bool wsc = rtcGetDataChannelLabel(
                        dc, label.data(), static_cast<int>(label.size())) >= 0 &&
                    IsWscChannelLabel(label.data());
-  Entry entry{.kind = Entry::Kind::kDataChannel};
+  DataChannel channel{};
   {
     absl::MutexLock lock(self->mutex_);
-    if (const auto it = self->entries_.find(pc);
-        it != self->entries_.end() && wsc) {
-      entry.host = it->second.host;
-      entry.peer = it->second.peer;
-      it->second.started = true;
+    if (auto* peer = self->Find<PeerConnection>(pc); peer != nullptr && wsc) {
+      channel = {.host = peer->host, .transport = peer->transport};
+      peer->started = true;
     }
-    self->entries_.emplace(dc, entry);
+    self->entries_[dc] = {.object = channel, .closing = false};
   }
   rtcSetUserPointer(dc, self);
   rtcSetClosedCallback(dc, &WsServer::OnClosed);
-  if (entry.peer == nullptr) {
+  if (channel.transport == nullptr) {
     LOG(WARNING) << "peer " << pc << ": data channel '" << label.data()
                  << "' is not a WSC channel";
     rtcClose(dc);
     return;
   }
-  entry.peer->AddChannel(label.data(), dc);
+  channel.transport->AddChannel(label.data(), dc);
   rtcSetMessageCallback(dc, &WsServer::OnChannelMessage);
-  entry.host->Start();  // the first channel starts the 5 s timeout
+  channel.host->Start();  // the first channel starts the 5 s timeout
 }
 
 void WsServer::OnChannelMessage(int dc, const char* data, int size, void* ptr) {
@@ -541,10 +533,10 @@ void WsServer::OnChannelMessage(int dc, const char* data, int size, void* ptr) {
   PeerTransport* peer = nullptr;
   {
     absl::MutexLock lock(self->mutex_);
-    const auto it = self->entries_.find(dc);
-    if (it == self->entries_.end() || !it->second.host) return;
-    host = it->second.host;
-    peer = it->second.peer;
+    const auto* channel = self->Find<DataChannel>(dc);
+    if (channel == nullptr || !channel->host) return;
+    host = channel->host;
+    peer = channel->transport;
   }
   peer->NoteReceived(dc);
   self->Deliver(*host, data, size);

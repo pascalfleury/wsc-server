@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "absl/base/thread_annotations.h"
@@ -78,22 +80,30 @@ class WsServer {
   [[nodiscard]] std::vector<SessionInfo> Sessions() const;
 
  private:
-  // One libdatachannel object (ids are unique across kinds).
+  // The libdatachannel objects.
+  struct WebSocket {
+    SessionOrigin origin;               // its address and what its URL says
+    std::shared_ptr<SessionHost> host;  // from the first binary message on
+    std::optional<int> peer;            // the connection it is signalling for
+    absl::Time since;                   // when the session started
+    absl::Time idle_since;              // without a session or a peer
+  };
+  struct PeerConnection {
+    std::string client;  // its WebSocket's address
+    std::shared_ptr<SessionHost> host;
+    PeerTransport* transport;  // of the host
+    int web_socket;            // for the signalling
+    bool started;              // it has a WSC channel
+    absl::Time since;
+  };
+  struct DataChannel {
+    // Of its peer; null when it is not a WSC channel.
+    std::shared_ptr<SessionHost> host;
+    PeerTransport* transport;
+  };
   struct Entry {
-    enum class Kind : uint8_t { kWebSocket, kPeerConnection, kDataChannel };
-    Kind kind = Kind::kWebSocket;
-    // WebSocket: its binary session, created on the first binary message.
-    // Peer connection: the peer's session. Data channel: its peer's session.
-    std::shared_ptr<SessionHost> host = nullptr;
-    PeerTransport* peer = nullptr;  // peer connections and their channels
-    int link = -1;  // WebSocket: its peer; peer: its signalling WebSocket
-    bool closing = false;  // a reap is scheduled
-    std::string client{};  // address; peer connection: its WebSocket's
-    std::vector<std::string> via{};  // WebSocket and peer: the URL's via=
-    bool from_peer = false;          // and its peer=1
-    absl::Time since{};              // when its session started
-    bool started = false;     // its session runs (a peer: it has a WSC channel)
-    absl::Time idle_since{};  // without a session or a peer since
+    std::variant<WebSocket, PeerConnection, DataChannel> object;
+    bool closing;  // a reap is scheduled
   };
 
   WsServer(Options options, asio::any_io_executor executor,
@@ -145,7 +155,14 @@ class WsServer {
   // Copies a received message into a Frame from the frame source and hands it
   // to `host`.
   void Deliver(SessionHost& host, const char* data, int size);
-  int SignallingSocketOf(int pc) const;
+  int SignallingSocketOf(int pc);
+  // The object `id`; null when it is gone or of another kind.
+  template <typename Object>
+  [[nodiscard]] Object* Find(int id) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
+    const auto it = entries_.find(id);
+    return it == entries_.end() ? nullptr
+                                : std::get_if<Object>(&it->second.object);
+  }
 
   // Marks the entry closing and posts Reap(id). Callbacks never delete their
   // own object: libdatachannel's delete does not wait for other callbacks of
@@ -172,9 +189,10 @@ class WsServer {
   int server_ = -1;
 
   mutable absl::Mutex mutex_;
-  // Every object not deleted yet. Whoever removes an entry deletes its
-  // object: Reap() or the destructor, both outside libdatachannel callbacks.
-  // A callback that runs after its object's delete finds no entry.
+  // Every object not deleted yet, by its ID, unique across the kinds. Whoever
+  // removes an entry deletes its object: Reap() or the destructor, both outside
+  // libdatachannel callbacks. A callback that runs after its object's delete
+  // finds no entry.
   absl::flat_hash_map<int, Entry> entries_ ABSL_GUARDED_BY(mutex_);
   int starting_peers_ ABSL_GUARDED_BY(mutex_) = 0;  // no entry yet
   int pending_reaps_ ABSL_GUARDED_BY(mutex_) = 0;   // and the armed idle check
