@@ -18,7 +18,6 @@
 namespace wsc {
 namespace {
 
-// A decimal number in [0, max].
 // Byte length of addr_data for fixed-size types; nullopt for variable ones.
 std::optional<size_t> FixedAddrSize(AddrType type) {
   switch (type) {
