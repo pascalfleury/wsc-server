@@ -225,6 +225,37 @@ TEST_F(ConfigStoreTest, DropsAStoredSubtreeThatNoLongerFits) {
 }
 
 // A null in the file means "not set", as in a patch: the default stays.
+// A key that an earlier version had must not cost the others.
+TEST_F(ConfigStoreTest, LeavesOutARetiredKey) {
+  std::filesystem::create_directories(dir_);
+  std::ofstream(file()) << R"({"inputs": {"sacn": {"from": 3, "nic": "x"}}})";
+  const auto store = OpenStore();
+  ASSERT_TRUE(store
+                  ->Register({.path = "/inputs/sacn",
+                              .schema = Json::parse(R"({
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties":
+                                  {"from": {"type": "integer", "minimum": 1,
+                                            "maximum": 9}}})"),
+                              .defaults = {{"from", 1}},
+                              .check = nullptr,
+                              .apply = nullptr,
+                              .retired = {"nic"}})
+                  .ok());
+  EXPECT_EQ(store->Get("/inputs/sacn").value(), Json({{"from", 3}}));
+}
+
+TEST_F(ConfigStoreTest, AListenerMayReadTheStore) {
+  const auto store = OpenStore();
+  Json seen;
+  store->OnChange([&](const ConfigStore::Change& change) {
+    seen = store->Get(change.path).value();
+  });
+  ASSERT_TRUE(store->Patch("/server/name", "desk").ok());
+  EXPECT_EQ(seen["name"], "desk");
+}
+
 TEST_F(ConfigStoreTest, ANullInTheFileLeavesTheDefault) {
   std::filesystem::create_directories(dir_);
   std::ofstream(file()) << R"({"outputs": {"artnet": {"merge": null}},

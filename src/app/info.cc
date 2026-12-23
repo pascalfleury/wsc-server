@@ -478,26 +478,6 @@ absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
            },
        .patch = [by_key, &locks, with_streams,
                  path](const Json& patch) -> absl::Status {
-         std::vector<config::ValueError> errors;
-         if (!patch.is_object()) {
-           errors.push_back(
-               {.path = path,
-                .code = "type",
-                .message = "a patch of locks is an object",
-                .params = {{"expected", Json::array({"object"})}}});
-         } else {
-           for (const auto& [name, value] : patch.items()) {
-             if (value.is_null()) continue;
-             errors.push_back(
-                 {.path = absl::StrCat(
-                      path,
-                      config::FormatPointer(std::vector<std::string>{name})),
-                  .code = "release_only",
-                  .message = "a lock can only be released: set it to null",
-                  .params = Json::object()});
-           }
-         }
-         if (!errors.empty()) return config::ValidationFailed(errors);
          // Releasing a lock that is not there changes nothing. On the strand,
          // or a stream could start with a lock that is being released. The
          // patch is copied and the promise shared: the post may run after a
@@ -523,6 +503,29 @@ absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
                                 absl::StrCat(path, " did not answer"), {});
          }
          return absl::OkStatus();
+       },
+       .check = [path](const Json& patch) -> absl::Status {
+         std::vector<config::ValueError> errors;
+         if (!patch.is_object()) {
+           errors.push_back(
+               {.path = path,
+                .code = "type",
+                .message = "a patch of locks is an object",
+                .params = {{"expected", Json::array({"object"})}}});
+         } else {
+           for (const auto& [name, value] : patch.items()) {
+             if (value.is_null()) continue;
+             errors.push_back(
+                 {.path = absl::StrCat(
+                      path,
+                      config::FormatPointer(std::vector<std::string>{name})),
+                  .code = "release_only",
+                  .message = "a lock can only be released: set it to null",
+                  .params = Json::object()});
+           }
+         }
+         return errors.empty() ? absl::OkStatus()
+                               : config::ValidationFailed(errors);
        }});
 }
 

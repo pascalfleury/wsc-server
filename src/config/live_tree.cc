@@ -86,9 +86,12 @@ absl::Status LiveTree::Patch(std::string_view path, const Json& patch) const {
     }
   }
   for (const auto& [node, part] : parts) {
-    if (absl::Status status = node->patch(part); !status.ok()) return status;
+    if (!node->check) continue;
+    if (absl::Status status = node->check(part); !status.ok()) return status;
   }
-  return absl::OkStatus();
+  absl::Status result = absl::OkStatus();
+  for (const auto& [node, part] : parts) result.Update(node->patch(part));
+  return result;
 }
 
 void LiveTree::CheckKeys(Pointer& at, const Json& patch,
@@ -137,6 +140,17 @@ absl::StatusOr<Json> LiveTree::Schema(std::string_view path) const {
   const Json tree = TreeSchema(schemas);
   if (const Json* schema = SubSchema(tree, *tokens)) return *schema;
   return NotFound(path);
+}
+
+LiveNodes::~LiveNodes() {
+  for (const std::string& path : paths_) tree_.Unregister(path);
+}
+
+absl::Status LiveNodes::Register(LiveTree::Node node) {
+  std::string path = node.path;
+  absl::Status status = tree_.Register(std::move(node));
+  if (status.ok()) paths_.push_back(std::move(path));
+  return status;
 }
 
 }  // namespace wsc_server::config

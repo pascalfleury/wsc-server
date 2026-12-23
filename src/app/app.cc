@@ -274,16 +274,15 @@ absl::Status App::Run(std::stop_token stop) {
   RETURN_IF_ERROR(RegisterProcessInfo(info_, server_id_, *store_, status_,
                                       metrics_, network_));
   {
-    // Read before the lock: the store's listeners take it under the store's.
-    std::string name = store_->Get("/server/name").value().get<std::string>();
     const absl::MutexLock lock(announce_mutex_);
-    announcement_ = {.name = std::move(name),
-                     .id = server_id_.ToString(),
-                     .version = absl::StrJoin(wsc::kVersion, "."),
-                     .outputs = {},
-                     .port = 0,
-                     .api_port = 0,
-                     .address = ""};
+    announcement_ = {
+        .name = store_->Get("/server/name").value().get<std::string>(),
+        .id = server_id_.ToString(),
+        .version = absl::StrJoin(wsc::kVersion, "."),
+        .outputs = {},
+        .port = 0,
+        .api_port = 0,
+        .address = ""};
   }
   // A name change announces the new name right away (D-29); the ports and
   // the address change with a generation.

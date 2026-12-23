@@ -33,15 +33,18 @@ struct ConfigNode {
   // paths start at the tree's root. Optional.
   std::function<std::vector<ValueError>(const Json& subtree)> check;
   // Called after a commit that changed the subtree, with the new effective
-  // subtree, on the store's thread. Optional.
+  // subtree, on the thread that patched. Optional.
   std::function<void(const Json& subtree)> apply;
+  // Keys of the subtree that earlier versions had: left out of the stored
+  // values, where they would break the schema.
+  std::vector<std::string> retired = {};
 };
 
 // The cfg tree: per node, the defaults, the values the command line set
 // (flags) and the values the operator stored through the API, in rising
 // precedence. The stored layer is saved to a JSON file. Thread-safe; the
-// nodes' apply and the change listeners run under the store's lock, so they
-// must not call the store.
+// nodes' apply and the change listeners run one commit after the other; they
+// may read the store, but not change it.
 class ConfigStore {
  public:
   enum class Layer : uint8_t { kEffective, kStored, kFlags, kDefaults };
@@ -65,7 +68,7 @@ class ConfigStore {
   // and flags break the schema. A stored
   // subtree that breaks the schema is dropped, with a warning.
   absl::Status Register(ConfigNode node, Json flags = Json::object())
-      ABSL_LOCKS_EXCLUDED(mutex_);
+      ABSL_LOCKS_EXCLUDED(commit_, mutex_);
 
   // The value at `path` in `layer`: null where a sparse layer (stored,
   // flags) sets nothing. not_found when `path` is not in the tree.
@@ -84,7 +87,7 @@ class ConfigStore {
   // revision, which grows only when something changed.
   absl::StatusOr<uint64_t> Patch(std::string_view path, const Json& patch,
                                  std::optional<uint64_t> if_match = {})
-      ABSL_LOCKS_EXCLUDED(mutex_);
+      ABSL_LOCKS_EXCLUDED(commit_, mutex_);
 
   [[nodiscard]] uint64_t revision() const ABSL_LOCKS_EXCLUDED(mutex_);
 
@@ -101,14 +104,22 @@ class ConfigStore {
   // Called with each committed change, after the nodes' apply. Returns the
   // id that RemoveOnChange() takes.
   int OnChange(std::function<void(const Change&)> listener)
-      ABSL_LOCKS_EXCLUDED(mutex_);
-  void RemoveOnChange(int id) ABSL_LOCKS_EXCLUDED(mutex_);
+      ABSL_LOCKS_EXCLUDED(commit_);
+  // Returns once the listener no longer runs.
+  void RemoveOnChange(int id) ABSL_LOCKS_EXCLUDED(commit_);
 
  private:
   struct Node {
     ConfigNode config;
     Pointer path;
     Json flags;
+  };
+  // A node's effective subtree before and after a patch.
+  struct Changed {
+    std::string path;
+    std::function<void(const Json&)> apply;
+    Json before;
+    Json after;
   };
   struct RestartValue {
     std::string path;
@@ -134,14 +145,25 @@ class ConfigStore {
                  std::vector<ValueError>& errors) const
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
 
+  // The stored layer with `patch` at `path`, and what that changes; nullopt
+  // when it changes nothing. Fails as Patch() does.
+  absl::StatusOr<std::optional<Json>> Plan(std::string_view path,
+                                           const Json& patch,
+                                           std::optional<uint64_t> if_match,
+                                           std::vector<Changed>& changed) const
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
   const std::filesystem::path file_;
+  // Held by a change until everybody was told: changes reach the file and the
+  // listeners in order, and readers do not wait for the disk.
+  absl::Mutex commit_ ABSL_ACQUIRED_BEFORE(mutex_);
   mutable absl::Mutex mutex_;
   Json stored_ ABSL_GUARDED_BY(mutex_);
   std::vector<Node> nodes_ ABSL_GUARDED_BY(mutex_);
   std::vector<RestartValue> restart_values_ ABSL_GUARDED_BY(mutex_);
   std::map<int, std::function<void(const Change&)>> listeners_
-      ABSL_GUARDED_BY(mutex_);
-  int next_listener_ ABSL_GUARDED_BY(mutex_) = 0;
+      ABSL_GUARDED_BY(commit_);
+  int next_listener_ ABSL_GUARDED_BY(commit_) = 0;
   uint64_t revision_ ABSL_GUARDED_BY(mutex_) = 1;
 };
 

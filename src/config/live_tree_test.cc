@@ -85,6 +85,36 @@ TEST(LiveTreeTest, RefusesPatchesNoNodeTakes) {
   EXPECT_EQ(sacn.value, Json::object());
 }
 
+// One node's part is wrong: the other's is not applied either.
+TEST(LiveTreeTest, ChecksEveryPartBeforeItAppliesOne) {
+  LiveTree tree;
+  Patchable sacn;
+  Patchable artnet;
+  LiveTree::Node strict = artnet.Node("/outputs/artnet");
+  strict.check = [](const Json& patch) {
+    return patch.is_object() ? absl::OkStatus()
+                             : Error(kValidationFailed, "no object");
+  };
+  ASSERT_TRUE(tree.Register(sacn.Node("/outputs/sacn")).ok());
+  ASSERT_TRUE(tree.Register(std::move(strict)).ok());
+  EXPECT_EQ(
+      ErrorCode(tree.Patch("/outputs", {{"sacn", {{"a", 1}}}, {"artnet", 5}})),
+      "validation_failed");
+  EXPECT_EQ(sacn.value, Json::object());
+}
+
+TEST(LiveTreeTest, NodesLeaveWithTheirGroup) {
+  LiveTree tree;
+  Patchable sacn;
+  {
+    LiveNodes nodes(tree);
+    ASSERT_TRUE(nodes.Register(sacn.Node("/outputs/sacn")).ok());
+    EXPECT_TRUE(tree.Get("/outputs/sacn").ok());
+    EXPECT_FALSE(nodes.Register(sacn.Node("/outputs/sacn")).ok());
+  }
+  EXPECT_FALSE(tree.Get("/outputs/sacn").ok());
+}
+
 TEST(LiveTreeTest, ComposesTheSchema) {
   LiveTree tree;
   ASSERT_TRUE(tree.Register({.path = "/artnet/devices",

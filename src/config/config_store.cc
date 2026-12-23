@@ -119,6 +119,7 @@ std::vector<ValueError> ConfigStore::Validate(const Node& node,
 absl::Status ConfigStore::Register(ConfigNode config, Json flags) {
   absl::StatusOr<Pointer> path = ParsePointer(config.path);
   if (!path.ok()) return path.status();
+  const absl::MutexLock commit(commit_);
   const absl::MutexLock lock(mutex_);
   for (const Node& other : nodes_) {
     if (Related(*path, other.path)) {
@@ -139,6 +140,15 @@ absl::Status ConfigStore::Register(ConfigNode config, Json flags) {
   base.merge_patch(node.flags);
   if (std::vector<ValueError> errors = Validate(node, base); !errors.empty()) {
     return ValidationFailed(errors);
+  }
+  for (const std::string& key : node.config.retired) {
+    Pointer at = node.path;
+    at.push_back(key);
+    if (Find(stored_, at) == nullptr) continue;
+    LOG(WARNING) << "stored config " << FormatPointer(at)
+                 << " is no longer used";
+    MergeAt(stored_, at, nullptr);
+    Prune(stored_);
   }
   Json effective = Effective(node, stored_);
   if (std::vector<ValueError> errors = Validate(node, effective);
@@ -246,9 +256,9 @@ void ConfigStore::CheckKeys(Pointer& path, const Json& patch,
   }
 }
 
-absl::StatusOr<uint64_t> ConfigStore::Patch(std::string_view path,
-                                            const Json& patch,
-                                            std::optional<uint64_t> if_match) {
+absl::StatusOr<std::optional<Json>> ConfigStore::Plan(
+    std::string_view path, const Json& patch, std::optional<uint64_t> if_match,
+    std::vector<Changed>& changed) const {
   const absl::MutexLock lock(mutex_);
   if (if_match && *if_match != revision_) {
     return Error(kStaleRevision,
@@ -266,14 +276,8 @@ absl::StatusOr<uint64_t> ConfigStore::Patch(std::string_view path,
   Json stored = stored_;
   MergeAt(stored, *tokens, patch);
   Prune(stored);
-  if (stored == stored_) return revision_;
+  if (stored == stored_) return std::nullopt;
 
-  struct Changed {
-    const Node* node;
-    Json before;
-    Json after;
-  };
-  std::vector<Changed> changed;
   for (const Node& node : nodes_) {
     Json before = Effective(node, stored_);
     Json after = Effective(node, stored);
@@ -286,30 +290,48 @@ absl::StatusOr<uint64_t> ConfigStore::Patch(std::string_view path,
     std::vector<ValueError> node_errors = Validate(node, after);
     errors.insert(errors.end(), std::make_move_iterator(node_errors.begin()),
                   std::make_move_iterator(node_errors.end()));
-    changed.push_back({&node, std::move(before), std::move(after)});
+    changed.push_back({.path = node.config.path,
+                       .apply = node.config.apply,
+                       .before = std::move(before),
+                       .after = std::move(after)});
   }
   if (!errors.empty()) return ValidationFailed(errors);
+  return stored;
+}
+
+absl::StatusOr<uint64_t> ConfigStore::Patch(std::string_view path,
+                                            const Json& patch,
+                                            std::optional<uint64_t> if_match) {
+  const absl::MutexLock commit(commit_);
+  std::vector<Changed> changed;
+  absl::StatusOr<std::optional<Json>> plan =
+      Plan(path, patch, if_match, changed);
+  if (!plan.ok()) return plan.status();
+  std::optional<Json> stored = *std::move(plan);
+  if (!stored) return revision();
 
   if (const absl::Status saved =
-          WriteFileAtomically(file_, stored.dump(2) + "\n");
+          WriteFileAtomically(file_, stored->dump(2) + "\n");
       !saved.ok()) {
     LOG(ERROR) << "config not saved: " << saved;
     return Error(kInternal, "the configuration could not be saved");
   }
-  stored_ = std::move(stored);
-  ++revision_;
-  for (const Changed& c : changed) {
-    if (c.before != c.after && c.node->config.apply) {
-      c.node->config.apply(c.after);
-    }
+  uint64_t revision = 0;
+  {
+    const absl::MutexLock lock(mutex_);
+    stored_ = *std::move(stored);
+    revision = ++revision_;
   }
   for (const Changed& c : changed) {
-    const Change change{.path = c.node->config.path,
+    if (c.before != c.after && c.apply) c.apply(c.after);
+  }
+  for (const Changed& c : changed) {
+    const Change change{.path = c.path,
                         .patch = MergeDiff(c.before, c.after),
-                        .revision = revision_};
+                        .revision = revision};
     for (const auto& [id, listener] : listeners_) listener(change);
   }
-  return revision_;
+  return revision;
 }
 
 Json ConfigStore::PendingRestart() const {
@@ -340,13 +362,13 @@ void ConfigStore::SetRunning(const Json& cfg) {
 }
 
 int ConfigStore::OnChange(std::function<void(const Change&)> listener) {
-  const absl::MutexLock lock(mutex_);
+  const absl::MutexLock commit(commit_);
   listeners_.emplace(next_listener_, std::move(listener));
   return next_listener_++;
 }
 
 void ConfigStore::RemoveOnChange(int id) {
-  const absl::MutexLock lock(mutex_);
+  const absl::MutexLock commit(commit_);
   listeners_.erase(id);
 }
 
