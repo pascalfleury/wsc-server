@@ -94,6 +94,10 @@ void DeviceTable::PutLocked(const Device& device) {
       {"protocol", protocol_}, {"id", device.id}, {"address", device.address}};
   if (!device.name.empty()) entry["name"] = device.name;
   if (!device.details.is_null()) entry["details"] = device.details;
+  if (const auto known = entries_.find(device.id);
+      known != entries_.end() && known->second == entry) {
+    return;  // the usual case: a device that is still there
+  }
   // Makes all text in it UTF-8, for whoever dumps it.
   absl::StatusOr<Json> clean =
       config::ParseJson(config::DumpJson(entry), kMaxEntryDepth);
