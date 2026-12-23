@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The server finds an RDMnet Broker again that comes back with another IP address.
 
 * 0.4.3 (2026-12-23)
 - A stale comment is gone; the server is unchanged.

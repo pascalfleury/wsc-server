@@ -1,6 +1,7 @@
 // The RDM module through a real RDMnet Broker: ETC's, in this process, with
 // a gateway of theirs that has one fixture on its port (endpoint 1).
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <future>
@@ -16,6 +17,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "etcpal/cpp/uuid.h"
 #include "gmock/gmock.h"
@@ -105,6 +107,7 @@ class RdmnetTest : public ::testing::Test {
   void SetUp() override {
     IgnoreBrokenPipes();  // as main does: the Broker goes away under the test
     const uint16_t port = FreePort();
+    port_ = port;
     absl::StatusOr<std::unique_ptr<rdmnet::Link>> link = rdmnet::Link::Create(
         io_.get_executor(),
         {.cid = Uuid::FromBytes({2}),
@@ -112,7 +115,12 @@ class RdmnetTest : public ::testing::Test {
          .scope = "default",
          .label = "test",
          .version = "1"},
-        rdmnet::BrokerHost{.host = "127.0.0.1", .port = port}, {});
+        rdmnet::BrokerHost{.host = "broker", .port = port}, {},
+        {.retry = absl::Milliseconds(200),
+         .resolve = [this](const rdmnet::BrokerHost&,
+                           const rdmnet::BrokerLookup::Done& done) {
+           done(rdmnet::BrokerAddress{.ip = {127, 0, 0, 1}, .port = port_});
+         }});
     ASSERT_TRUE(link.ok()) << link.status();
     link_ = *std::move(link);
     rdm_ = std::make_unique<RdmAdapter>(
@@ -137,10 +145,7 @@ class RdmnetTest : public ::testing::Test {
     rdmnet_ = std::make_unique<RdmnetRdm>(*rdm_, *link_, 4096);
     link_->Start(rdmnet_->Events());
 
-    ::rdmnet::Broker::Settings settings(Cid(1), ::rdm::Uid(0x1111, 100));
-    settings.listen_port = port;
-    broker_ = std::make_unique<::rdmnet::Broker>();
-    ASSERT_TRUE(broker_->Startup(settings).IsOk());
+    StartBroker();
 
     RdmnetDeviceConfig config;
     rdmnet_device_config_init(&config, kGateway.manu);
@@ -173,6 +178,14 @@ class RdmnetTest : public ::testing::Test {
     link_.reset();  // also stops the library, which the others use
   }
 
+  // At `port_`.
+  void StartBroker() {
+    ::rdmnet::Broker::Settings settings(Cid(1), ::rdm::Uid(0x1111, 100));
+    settings.listen_port = port_;
+    broker_ = std::make_unique<::rdmnet::Broker>();
+    ASSERT_TRUE(broker_->Startup(settings).IsOk());
+  }
+
   bool AwaitDevices(const std::set<rdm::Uid>& devices) {
     const auto there = [&] {
       mu_.AssertReaderHeld();
@@ -180,6 +193,13 @@ class RdmnetTest : public ::testing::Test {
     };
     const absl::MutexLock lock(mu_);
     return mu_.AwaitWithTimeout(absl::Condition(&there), kWait);
+  }
+  std::optional<rdmnet::BrokerAddress> ConnectedTo() {
+    std::promise<std::optional<rdmnet::BrokerAddress>> broker;
+    rdm_->WithDevices([this, &broker](const std::vector<RdmDevice>&) {
+      broker.set_value(rdmnet_->broker());
+    });
+    return broker.get_future().get();
   }
   std::optional<QueryAnswer> Ask(wsc::QueryType type, std::string_view target) {
     const auto sink = std::make_shared<PromiseSink>();
@@ -209,6 +229,7 @@ class RdmnetTest : public ::testing::Test {
       io_.get_executor()};
   SystemClock clock_;
   Metrics metrics_;
+  std::atomic<uint16_t> port_ = 0;  // where the host "broker" is
   absl::Mutex mu_;
   std::set<rdm::Uid> present_ ABSL_GUARDED_BY(mu_);
   std::vector<rdmnet::Answer> reported_ ABSL_GUARDED_BY(mu_);
@@ -263,6 +284,23 @@ TEST_F(RdmnetTest, LosesTheDevicesWithTheBroker) {
   broker_->Shutdown();
   broker_.reset();
   EXPECT_TRUE(AwaitDevices({}));
+}
+
+// The library knows only the address that it was given; a Broker that starts
+// again may have another one, here another port.
+TEST_F(RdmnetTest, FollowsABrokerThatComesBackAtAnotherAddress) {
+  ASSERT_TRUE(AwaitDevices(both_));
+  broker_->Shutdown();
+  broker_.reset();
+  ASSERT_TRUE(AwaitDevices({}));
+  port_ = FreePort();
+  StartBroker();
+  const rdmnet::BrokerAddress moved = {.ip = {127, 0, 0, 1}, .port = port_};
+  const absl::Time end = absl::Now() + kWait;
+  while (ConnectedTo() != moved && absl::Now() < end) {
+    absl::SleepFor(absl::Milliseconds(20));
+  }
+  EXPECT_THAT(ConnectedTo(), Optional(moved));
 }
 
 }  // namespace

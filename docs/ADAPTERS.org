@@ -155,7 +155,7 @@ The messages are read and written with ETC's library (D-44, =src/rdm/=). The ser
 Not yet: parameters decoded to JSON, requests to many devices at once.
 
 *** RDMnet
-The server is one RDMnet controller (=src/rdmnet/=, D-45) and keeps a TCP connection, over IPv4, to the Broker of its scope (=/outputs/rdm/rdmnet_scope=). It finds the Broker through DNS-SD (=_rdmnet._tcp=, TXT =E133Scope=), or connects to =/outputs/rdm/rdmnet_broker=. It stays with a Broker while it can, also when that is no longer announced, and connects again when the connection breaks.
+The server is one RDMnet controller (=src/rdmnet/=, D-45) and keeps a TCP connection, over IPv4, to the Broker of its scope (=/outputs/rdm/rdmnet_scope=). It finds the Broker through DNS-SD (=_rdmnet._tcp=, TXT =E133Scope=), or connects to =/outputs/rdm/rdmnet_broker=. It stays with a Broker while it can, also when that is no longer announced, and connects again when the connection breaks. While there is none, it looks the Broker's name up every 10 s, since its host may have another address by now.
 - Devices: the Broker lists the RDMnet devices and reports changes. A gateway's ports are its endpoints: the server asks each device for them and for the devices behind each (=ENDPOINT_LIST=, =ENDPOINT_RESPONDERS=, E1.37-7), again when the gateway reports a change, and every 60 s.
 - Requests: gateways repeat and poll on their lines by themselves, and RDMnet has no ACK_TIMER. So each request is sent once, several at a time, and waits up to 30 s. The end of the connection ends all of them with =NOT_FOUND=.
 - A parameter that a device changes by itself, or that another controller sets, becomes feedback (DATAPATH.org).

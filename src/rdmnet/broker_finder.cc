@@ -1,7 +1,6 @@
 #include "src/rdmnet/broker_finder.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -17,11 +16,11 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
 
 namespace wsc_server::rdmnet {
 namespace {
 
-constexpr std::chrono::seconds kRetry{10};
 constexpr std::string_view kServiceType = "_rdmnet._tcp";
 
 }  // namespace
@@ -45,9 +44,11 @@ std::optional<BrokerHost> ChooseBroker(
 
 BrokerFinder::BrokerFinder(asio::strand<asio::any_io_executor> strand,
                            std::string scope, std::optional<BrokerHost> host,
-                           Live<size_t> max_services, OnBroker on_broker)
+                           Live<size_t> max_services, BrokerLookup lookup,
+                           OnBroker on_broker)
     : strand_(std::move(strand)),
       scope_(std::move(scope)),
+      lookup_(std::move(lookup)),
       on_broker_(std::move(on_broker)),
       host_(std::move(host)),
       resolver_(strand_),
@@ -73,30 +74,57 @@ void BrokerFinder::OnServices(const std::vector<MdnsService>& services) {
 }
 
 void BrokerFinder::Again() {
-  retry_.expires_after(kRetry);
+  if (due_) return;
+  due_ = true;
+  retry_.expires_after(absl::ToChronoNanoseconds(lookup_.retry));
   retry_.async_wait([this](const std::error_code& error) {
-    if (!error) Resolve();
+    if (error) return;
+    due_ = false;
+    Resolve();
   });
+}
+
+void BrokerFinder::Enough() {
+  due_ = false;
+  retry_.cancel();
 }
 
 void BrokerFinder::Resolve() {
   if (!host_) return;
+  const BrokerLookup::Done done =
+      [this](const absl::StatusOr<BrokerAddress>& address) {
+        if (address.ok()) {
+          on_broker_(*address);
+          return;
+        }
+        LOG_EVERY_N_SEC(WARNING, 60)
+            << "RDMnet: cannot find the host of the Broker: "
+            << address.status().message();
+        Again();
+      };
+  if (lookup_.resolve) {
+    lookup_.resolve(*host_, done);
+  } else {
+    AskSystem(*host_, done);
+  }
+}
+
+void BrokerFinder::AskSystem(const BrokerHost& host, BrokerLookup::Done done) {
   resolver_.cancel();
   resolver_.async_resolve(
-      asio::ip::tcp::v4(), host_->host, absl::StrCat(host_->port),
-      [this](const std::error_code& error,
-             const asio::ip::tcp::resolver::results_type& results) {
+      asio::ip::tcp::v4(), host.host, absl::StrCat(host.port),
+      [done = std::move(done)](
+          const std::error_code& error,
+          const asio::ip::tcp::resolver::results_type& results) {
         if (error == asio::error::operation_aborted) return;
         if (error || results.empty()) {
-          LOG_EVERY_N_SEC(WARNING, 60)
-              << "RDMnet: cannot find the host of the Broker: "
-              << error.message();
-          Again();
+          done(absl::NotFoundError(error.message()));
           return;
         }
         const asio::ip::tcp::endpoint endpoint = results.begin()->endpoint();
-        on_broker_({.ip = Ipv4Address{endpoint.address().to_v4().to_bytes()},
-                    .port = endpoint.port()});
+        done(BrokerAddress{
+            .ip = Ipv4Address{endpoint.address().to_v4().to_bytes()},
+            .port = endpoint.port()});
       });
 }
 

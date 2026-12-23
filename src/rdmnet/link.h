@@ -52,7 +52,8 @@ class Link final : public CommandSender {
 
   static absl::StatusOr<std::unique_ptr<Link>> Create(
       const asio::any_io_executor& executor, Controller::Config config,
-      std::optional<BrokerHost> broker, Limits limits);
+      std::optional<BrokerHost> broker, Limits limits,
+      BrokerLookup lookup = {});
 
   // Connects to `broker`, or looks for one when there is none; call once.
   void Start(LinkEvents events);
@@ -61,7 +62,7 @@ class Link final : public CommandSender {
 
  private:
   Link(const asio::any_io_executor& executor, std::string scope,
-       std::optional<BrokerHost> broker, Limits limits);
+       std::optional<BrokerHost> broker, Limits limits, BrokerLookup lookup);
 
   // On the strand.
   void OnBroker(const BrokerAddress& broker);
@@ -72,8 +73,11 @@ class Link final : public CommandSender {
   const std::string scope_;
   const std::optional<BrokerHost> broker_;
   const Limits limits_;
+  const BrokerLookup lookup_;
   LinkEvents events_;
   bool connected_ = false;
+  // Where the library connects to, and tries again by itself.
+  std::optional<BrokerAddress> address_;
   std::map<uint32_t, uint32_t> sent_;  // ids by sequence number
   std::unique_ptr<BrokerFinder> finder_;
   std::unique_ptr<Controller> controller_;  // last: its thread uses the rest

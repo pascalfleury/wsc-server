@@ -15,17 +15,18 @@
 namespace wsc_server::rdmnet {
 
 Link::Link(const asio::any_io_executor& executor, std::string scope,
-           std::optional<BrokerHost> broker, Limits limits)
+           std::optional<BrokerHost> broker, Limits limits, BrokerLookup lookup)
     : strand_(asio::make_strand(executor)),
       scope_(std::move(scope)),
       broker_(std::move(broker)),
-      limits_(limits) {}
+      limits_(limits),
+      lookup_(std::move(lookup)) {}
 
 absl::StatusOr<std::unique_ptr<Link>> Link::Create(
     const asio::any_io_executor& executor, Controller::Config config,
-    std::optional<BrokerHost> broker, Limits limits) {
-  std::unique_ptr<Link> link = absl::WrapUnique(
-      new Link(executor, config.scope, std::move(broker), limits));
+    std::optional<BrokerHost> broker, Limits limits, BrokerLookup lookup) {
+  std::unique_ptr<Link> link = absl::WrapUnique(new Link(
+      executor, config.scope, std::move(broker), limits, std::move(lookup)));
   Link* self = link.get();
   absl::StatusOr<std::unique_ptr<Controller>> controller = Controller::Create(
       std::move(config),
@@ -35,6 +36,7 @@ absl::StatusOr<std::unique_ptr<Link>> Link::Create(
                LOG(INFO) << "RDMnet: connected to the Broker at "
                          << ToString(address);
                self->connected_ = true;
+               self->finder_->Enough();
                self->events_.on_broker(address);
                const absl::Status status = self->controller_->AskForDevices();
                if (!status.ok()) LOG(WARNING) << status;
@@ -80,7 +82,7 @@ void Link::Start(LinkEvents events) {
   asio::post(strand_, [this, events = std::move(events)]() mutable {
     events_ = std::move(events);
     finder_ = std::make_unique<BrokerFinder>(
-        strand_, scope_, broker_, limits_.services,
+        strand_, scope_, broker_, limits_.services, lookup_,
         [this](const BrokerAddress& address) { OnBroker(address); });
   });
 }
@@ -100,11 +102,16 @@ void Link::Send(uint32_t id, Command command) {
 }
 
 void Link::OnBroker(const BrokerAddress& broker) {
-  if (connected_) OnDisconnected(true);  // it has moved
-  if (const absl::Status status = controller_->Connect(broker); !status.ok()) {
-    LOG_EVERY_N_SEC(WARNING, 60) << status;
-    finder_->Again();
+  if (broker != address_) {
+    if (connected_) OnDisconnected(true);  // it has moved
+    if (const absl::Status status = controller_->Connect(broker); status.ok()) {
+      address_ = broker;
+    } else {
+      LOG_EVERY_N_SEC(WARNING, 60) << status;
+      address_.reset();
+    }
   }
+  if (!connected_) finder_->Again();
 }
 
 void Link::OnDisconnected(bool retries) {
@@ -114,7 +121,9 @@ void Link::OnDisconnected(bool retries) {
     sent_.clear();
     events_.on_broker(std::nullopt);
   }
-  if (!retries) finder_->Again();
+  if (!retries) address_.reset();
+  // Its host may come back with another address, which the library cannot know.
+  finder_->Again();
 }
 
 std::optional<uint32_t> Link::TakeId(uint32_t sequence) {
