@@ -110,21 +110,17 @@ struct GenerationInfo {
   const DeviceTable& sacn_devices;
   const Clock& clock;  // monotonic: times are shown as wall clock time
   const NetworkInterfaces& network;
-  // What this server reaches, but its networks and USB DMX devices, which
-  // /placement reads from `network` and `usb_dmx` (D-46).
-  Reach placement;
+  // This server at /placement (D-46); what it reaches is read from `network`
+  // and `usb_dmx`.
+  std::string id;
+  uint16_t port;
+  std::vector<std::string> outputs;
   const PeerDirectory* peers;  // null: none
 };
 
-// The paths of the nodes RegisterGenerationInfo adds.
-inline constexpr std::array<std::string_view, 10> kGenerationInfoPaths = {
-    "/sessions", "/usb_dmx", "/midi", "/artnet",    "/dmx512",
-    "/osc",      "/sacn",    "/rdm",  "/placement", "/peers"};
-
-// Registers a generation's nodes; unregister them (kGenerationInfoPaths)
-// before its components go. /rdm waits up to a second for its output's strand
-// and is null when it does not answer.
-absl::Status RegisterGenerationInfo(config::LiveTree& info,
+// Registers a generation's nodes; `info` goes before its components. /rdm waits
+// up to a second for its output's strand and is null when it does not answer.
+absl::Status RegisterGenerationInfo(config::LiveNodes& info,
                                     GenerationInfo sources);
 
 // {"since_start": {...}, "since_restart": {...}}, each counter at its path.
@@ -151,7 +147,7 @@ using WithStreams = std::function<void(
 // Registers the state node /outputs/{output}/locks: those of `locks` that
 // are the output's (D-23), keyed "<universe>:<first>-<last>@<where>". A merge
 // patch that sets a key to null releases that range, also in the streams.
-absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
+absl::Status RegisterLocks(config::LiveNodes& state, std::string_view output,
                            RangeLocks& locks, const WithStreams& with_streams);
 
 }  // namespace wsc_server

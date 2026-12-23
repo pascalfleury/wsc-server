@@ -1,9 +1,12 @@
 #include "src/app/app.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -16,14 +19,23 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/synchronization/notification.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "libwsc/packet.h"
+#include "libwsc/testing/packets.h"
+#include "libwsc/transport.h"
+#include "libwsc/types.h"
 #include "libwsc_server/asio.h"
+#include "libwsc_server/clock.h"
+#include "libwsc_server/ws_client.h"
+#include "libwsc_server/ws_server.h"
 #include "src/app/settings.h"
 #include "src/common/config_error.h"
 #include "src/config/config_store.h"
+#include "src/memory/frame_pool.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/usb_dmx_config.h"
 #include "src/usb_dmx/widget.h"
@@ -491,6 +503,101 @@ TEST_F(AppTest, RangeTablesApplyAtTheNextRestart) {
   EXPECT_TRUE(running.Stop().ok());
   EXPECT_THAT((*app)->settings().artnet_ranges.at(3),
               testing::ElementsAre(motor));
+}
+
+// The server ends the sessions itself when a start fails: no console is lost,
+// so nothing is locked (D-49).
+TEST_F(AppTest, AFailedStartLocksNothing) {
+  uint16_t port = 0;
+  {
+    asio::io_context io;
+    port =
+        asio::ip::tcp::acceptor(io, {asio::ip::make_address_v4("127.0.0.1"), 0})
+            .local_endpoint()
+            .port();
+  }
+  options_.cfg_flags["server"]["port"] = port;
+  options_.cfg_flags["outputs"]["sacn"]["ranges"]["1"] = {
+      {{"first", 1}, {"last", 4}, {"merge", "exclusive"}, {"on_loss", "hold"}}};
+  options_.start_retry = absl::ZeroDuration();
+  auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  // In the way of the server's own node, and while it is read the start waits
+  // to add nodes, with the WebSocket port open already.
+  absl::Notification reading;
+  absl::Notification sent;
+  ASSERT_TRUE((*app)
+                  ->state()
+                  .Register({.path = "/outputs/dmx512",
+                             .schema = config::Json::object(),
+                             .get =
+                                 [&] {
+                                   if (!reading.HasBeenNotified()) {
+                                     reading.Notify();
+                                     sent.WaitForNotificationWithTimeout(
+                                         absl::Seconds(10));
+                                   }
+                                   return config::Json();
+                                 }})
+                  .ok());
+  std::thread reader(
+      [&] { EXPECT_TRUE((*app)->state().Get("/outputs/dmx512").ok()); });
+  reading.WaitForNotification();
+  // The client below runs while the server starts, and libdatachannel's logger
+  // is to be set before both.
+  {
+    asio::thread_pool threads(1);
+    const SystemClock clock;
+    FramePool pool(clock);
+    ASSERT_TRUE(WsServer::Create({.port = 0, .bind_address = "127.0.0.1"},
+                                 threads.get_executor(), nullptr, pool, clock)
+                    .ok());
+  }
+  absl::Status result;
+  std::thread server([&] { result = (*app)->Run({}); });
+
+  std::atomic<bool> open = false;
+  std::atomic<bool> answered = false;
+  std::unique_ptr<WsClient> client;
+  for (int i = 0; i < 500 && !open; ++i) {
+    client = *WsClient::Open(
+        absl::StrCat("ws://127.0.0.1:", port, "/ws"),
+        {.on_open = [&] { open = true; },
+         .on_message = [&](const std::vector<uint8_t>&) { answered = true; },
+         .on_closed = [](std::string_view) {}});
+    for (int k = 0; k < 10 && !open; ++k) {
+      absl::SleepFor(absl::Milliseconds(2));
+    }
+  }
+  ASSERT_TRUE(open);
+  // To a port where nobody listens; the ACK says that the output has it.
+  const std::array<uint8_t, 6> nobody = {127, 0, 0, 1, 0, 9};
+  const std::array<uint8_t, 4> levels = {77, 77, 77, 77};
+  client->Send(EncodeOrDie(
+      {.header = {.flags = wsc::flags::kTransport | wsc::flags::kGateway |
+                           wsc::flags::kAck,
+                  .id = 1},
+       .transport = wsc::TransportDescriptor{.protocol = wsc::Protocol::kSacn,
+                                             .iface = wsc::Iface::kUdp,
+                                             .addr_type = wsc::AddrType::kIpv4,
+                                             .addr_data = nobody,
+                                             .params = {}},
+       .body = wsc::StreamChannels{
+           .universe = 1, .start_channel = 1, .values = levels}}));
+  for (int i = 0; i < 1000 && !answered; ++i) {
+    absl::SleepFor(absl::Milliseconds(5));
+  }
+  EXPECT_TRUE(answered);
+  sent.Notify();
+  reader.join();
+  server.join();
+  EXPECT_FALSE(result.ok());
+  client.reset();
+  app->reset();  // writes the locks
+
+  std::ifstream file(options_.state_dir / "locks.json");
+  const std::string locks((std::istreambuf_iterator<char>(file)), {});
+  EXPECT_THAT(locks, testing::AnyOf("", "[]"));
 }
 
 TEST_F(AppTest, SettingsThatCannotStartFallBackToTheLastThatWorked) {

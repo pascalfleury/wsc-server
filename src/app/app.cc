@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/log/log.h"
 #include "absl/memory/memory.h"
 #include "absl/random/random.h"
@@ -701,14 +702,15 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   asio::steady_timer sweep(io);
   SweepPeriodically(sweep, pool);
 
-  locks_->locks().Pause(false);
   std::vector<std::jthread> threads;
   threads.reserve(ThreadCount());
   for (unsigned i = 0; i < ThreadCount(); ++i) {
     threads.emplace_back([&io] { io.run(); });
   }
-  // Stops the threads on every return path below.
-  const auto stop_threads = [&] {
+  // From here on, every way out tears down in reverse: the locks no longer
+  // take a lost session for a lost console, the info and state nodes go, the
+  // connections close, and the threads stop.
+  const absl::Cleanup stop_threads = [&] {
     work.reset();
     io.stop();
     threads.clear();  // joins
@@ -733,63 +735,41 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
             origin.peer);
       },
       pool, clock);
-  if (!ws.ok()) {
-    stop_threads();
-    return ws.status();
-  }
+  if (!ws.ok()) return ws.status();
+  config::LiveNodes info(info_);
+  config::LiveNodes state(state_);
+  locks_->locks().Pause(false);
+  const absl::Cleanup pause_locks = [this] { locks_->locks().Pause(true); };
 
-  const auto remove_info = [this] {
-    for (const std::string_view path : kGenerationInfoPaths) {
-      info_.Unregister(path);  // waits for reads in progress
-    }
-    for (const std::string_view output : {"sacn", "artnet", "dmx512"}) {
-      state_.Unregister(absl::StrCat("/outputs/", output, "/locks"));
-    }
-  };
   const auto with = [](auto& adapter) {
     return [&adapter](auto use) { adapter.WithStreams(std::move(use)); };
   };
-  absl::Status started =
-      RegisterLocks(state_, "sacn", locks_->locks(), with(sacn));
-  if (started.ok()) {
-    started = RegisterLocks(state_, "artnet", locks_->locks(), with(artnet));
-  }
-  if (started.ok()) {
-    started = RegisterLocks(state_, "dmx512", locks_->locks(), with(dmx512));
-  }
-  if (started.ok()) {
-    started = RegisterGenerationInfo(
-        info_, {.ws = **ws,
-                .usb_dmx = usb_dmx,
-                .midi = midi_ports,
-                .rdm = rdm_output,
-                .artnet_devices = artnet_devices,
-                .dmx512_devices = dmx512_devices,
-                .midi_devices = midi_devices,
-                .osc_devices = osc_devices,
-                .sacn_devices = sacn_devices,
-                .clock = clock,
-                .network = network_,
-                .placement = {.id = server_id_.ToString(),
-                              .port = (*ws)->port(),
-                              .outputs = OutputsOf(settings_),
-                              .networks = LocalNetworks({}),
-                              .dongles = {}},
-                .peers = peers ? &*peers : nullptr});
-  }
-  if (started.ok()) {
-    started = EnsureApi({.port = settings_.api_port,
-                         .bind_address = settings_.bind_address,
-                         .max_event_streams = settings_.max_event_streams,
-                         .server_id = server_id_.ToString(),
-                         .restart = [this] { return RequestRestart(); }});
-  }
-  if (!started.ok()) {
-    remove_info();
-    ws->reset();
-    stop_threads();
-    return started;
-  }
+  RETURN_IF_ERROR(RegisterLocks(state, "sacn", locks_->locks(), with(sacn)));
+  RETURN_IF_ERROR(
+      RegisterLocks(state, "artnet", locks_->locks(), with(artnet)));
+  RETURN_IF_ERROR(
+      RegisterLocks(state, "dmx512", locks_->locks(), with(dmx512)));
+  RETURN_IF_ERROR(
+      RegisterGenerationInfo(info, {.ws = **ws,
+                                    .usb_dmx = usb_dmx,
+                                    .midi = midi_ports,
+                                    .rdm = rdm_output,
+                                    .artnet_devices = artnet_devices,
+                                    .dmx512_devices = dmx512_devices,
+                                    .midi_devices = midi_devices,
+                                    .osc_devices = osc_devices,
+                                    .sacn_devices = sacn_devices,
+                                    .clock = clock,
+                                    .network = network_,
+                                    .id = server_id_.ToString(),
+                                    .port = (*ws)->port(),
+                                    .outputs = OutputsOf(settings_),
+                                    .peers = peers ? &*peers : nullptr}));
+  RETURN_IF_ERROR(EnsureApi({.port = settings_.api_port,
+                             .bind_address = settings_.bind_address,
+                             .max_event_streams = settings_.max_event_streams,
+                             .server_id = server_id_.ToString(),
+                             .restart = [this] { return RequestRestart(); }}));
   Announce((*ws)->port());
   if (peers) peers->Start();
 
@@ -801,12 +781,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
             << server_id_.ToString() << " generation " << status_.generation()
             << " running, WebSocket on port " << (*ws)->port()
             << " /ws, JSON API on port " << api_->port() << " /api/v1";
-  const Outcome outcome = WaitForStopOrRestart();
-  locks_->locks().Pause(true);
-  remove_info();
-  ws->reset();  // closes the connections first
-  stop_threads();
-  return outcome;
+  return WaitForStopOrRestart();
 }
 
 }  // namespace wsc_server

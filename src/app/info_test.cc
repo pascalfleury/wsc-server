@@ -193,7 +193,8 @@ TEST(InfoTest, LocksListAndReleaseLockedRanges) {
   ASSERT_EQ(stream.Remove(kSource), UniverseStream::Removal::kRemaining);
 
   config::LiveTree state;
-  ASSERT_TRUE(RegisterLocks(state, "sacn", locks, [&stream](auto use) {
+  config::LiveNodes nodes(state);
+  ASSERT_TRUE(RegisterLocks(nodes, "sacn", locks, [&stream](auto use) {
                 const std::array<UniverseStream*, 1> streams = {&stream};
                 use(streams);
               }).ok());

@@ -348,7 +348,7 @@ absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
        }});
 }
 
-absl::Status RegisterGenerationInfo(config::LiveTree& info,
+absl::Status RegisterGenerationInfo(config::LiveNodes& info,
                                     GenerationInfo sources) {
   const auto wall = std::make_shared<const WallTime>(sources.clock);
   RETURN_IF_ERROR(info.Register(
@@ -407,13 +407,14 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
                          {"networks", kArray},
                          {"dongles", kArray}}),
        .get = [&usb_dmx = sources.usb_dmx, &network = sources.network,
-               placement = std::move(sources.placement)] {
-         Reach reach = placement;
-         if (const auto current = network.current(); current->networks) {
-           reach.networks = *current->networks;
-         }
-         reach.dongles = DonglesOf(usb_dmx.Table());
-         return ToJson(reach);
+               id = std::move(sources.id), port = sources.port,
+               outputs = std::move(sources.outputs)] {
+         return ToJson({.id = id,
+                        .port = port,
+                        .outputs = outputs,
+                        .networks = network.current()->networks.value_or(
+                            LocalNetworks({})),
+                        .dongles = DonglesOf(usb_dmx.Table())});
        }}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/peers", .schema = kArray, .get = [peers = sources.peers] {
@@ -447,7 +448,7 @@ absl::Status RegisterGenerationInfo(config::LiveTree& info,
        }});
 }
 
-absl::Status RegisterLocks(config::LiveTree& state, std::string_view output,
+absl::Status RegisterLocks(config::LiveNodes& state, std::string_view output,
                            RangeLocks& locks, const WithStreams& with_streams) {
   const std::string path = absl::StrCat("/outputs/", output, "/locks");
   // The output's locks, by key.
