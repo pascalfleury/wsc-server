@@ -22,6 +22,7 @@
 #include "src/osc/osc.h"
 #include "src/outputs/osc/osc_map.h"
 #include "src/outputs/target_map.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 namespace {
@@ -47,8 +48,7 @@ struct Target {
   std::optional<wsc::CueAction> action;
 };
 
-std::optional<Target> FromMap(const std::array<uint8_t, 4>& from,
-                              std::string_view path,
+std::optional<Target> FromMap(const Ipv4Address& from, std::string_view path,
                               std::span<const OscMapping> map) {
   for (const OscMapping& mapping : map) {
     // A device answers from a port of its own choice.
@@ -89,8 +89,7 @@ std::optional<Target> FromPlainPath(std::string_view path) {
 
 }  // namespace
 
-Feedback OscToWsc(const std::array<uint8_t, 4>& from,
-                  const osc::Message& message,
+Feedback OscToWsc(const Ipv4Address& from, const osc::Message& message,
                   std::span<const OscMapping> map) {
   Feedback feedback{
       .message = {{"source", "osc"}, {"from", absl::StrJoin(from, ".")}},

@@ -14,5 +14,4 @@ target_link_libraries(wsc_codec_testing INTERFACE wsc_codec absl::statusor
 
 wsc_add_test(address_test wsc_codec)
 wsc_add_test(packet_test wsc_codec wsc_codec_testing)
-wsc_add_test(transport_test wsc_codec)
 wsc_add_test(validate_test wsc_codec)

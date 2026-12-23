@@ -14,6 +14,7 @@
 #include "libwsc_server/asio.h"
 #include "src/common/host_port.h"
 #include "src/outputs/network_interfaces.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -98,8 +99,8 @@ void MulticastReceiver::Update() {
         if (const asio::error_code ec = JoinOn(group, interface)) {
           // Unicast still arrives; the operator sees why multicast does not.
           LOG_EVERY_N_SEC(WARNING, 30)
-              << options_.what << ": cannot join " << Dotted(group) << " on "
-              << Dotted(interface) << ": " << ec.message();
+              << options_.what << ": cannot join " << ToString(group) << " on "
+              << ToString(interface) << ": " << ec.message();
           complete = false;
         } else {
           joined_.insert({group, interface});
@@ -143,7 +144,7 @@ void MulticastReceiver::Receive() {
         if (ec == asio::error::operation_aborted || opened != opened_) return;
         if (!ec && from_.address().is_v4()) {
           handler_(std::span(buffer_).first(size),
-                   from_.address().to_v4().to_bytes());
+                   Ipv4Address{from_.address().to_v4().to_bytes()});
         }
         Receive();
       });

@@ -20,6 +20,7 @@
 #include "src/outputs/network_interfaces.h"
 #include "src/outputs/sacn/sacn_sources.h"
 #include "src/platform/deadline_timer.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -53,8 +54,8 @@ class SacnDiscovery final {
   SacnDiscovery(asio::strand<asio::any_io_executor> strand, const Clock& clock,
                 const SacnDiscoveryOptions& options, DeviceTable& devices);
 
-  void OnDatagram(std::span<const uint8_t> datagram,
-                  const std::array<uint8_t, 4>& from, absl::Time now);
+  void OnDatagram(std::span<const uint8_t> datagram, const Ipv4Address& from,
+                  absl::Time now);
   void Tick(absl::Time now);
 
   asio::strand<asio::any_io_executor> strand_;

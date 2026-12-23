@@ -10,6 +10,7 @@
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "src/platform/ip_address.h"
 #include "src/platform/net_interfaces.h"
 
 namespace wsc_server {
@@ -19,7 +20,7 @@ using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::Optional;
 
-using Address = std::array<uint8_t, 4>;
+using Address = Ipv4Address;
 
 const Ipv4Interface kLighting = {
     .name = "eth0", .address = {2, 0, 0, 7}, .netmask = {255, 0, 0, 0}};

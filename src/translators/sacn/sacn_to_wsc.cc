@@ -20,6 +20,7 @@
 #include "libwsc/types.h"
 #include "libwsc_server/frame.h"
 #include "src/artnet/artnet.h"
+#include "src/common/host_port.h"
 #include "src/e131/e131.h"
 #include "src/routing/message.h"
 
@@ -114,7 +115,7 @@ absl::StatusOr<SacnInputRoute> ParseSacnInputRoute(std::string_view text) {
           absl::StrCat("a ", output->name, " route takes no address"));
     }
     const absl::StatusOr<wsc::Ipv4AddrData> addr =
-        wsc::ParseIpv4AddrData(route_dest.second, output->port);
+        ParseIpv4AddrData(route_dest.second, output->port);
     if (!addr.ok()) return addr.status();
     route.addr_type = wsc::AddrType::kIpv4;
     route.addr_data.assign(addr->begin(), addr->end());

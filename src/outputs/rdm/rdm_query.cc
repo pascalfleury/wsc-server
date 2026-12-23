@@ -22,6 +22,7 @@
 #include "libwsc/types.h"
 #include "src/common/host_port.h"
 #include "src/outputs/device_table.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -164,7 +165,7 @@ Json RdmAddressJson(const RdmPort& port) {
             {"endpoint", rdmnet->endpoint}};
   }
   const auto& gateway = std::get<GatewayPort>(port);
-  return {{"ip", Dotted(gateway.ip)}, {"port_address", gateway.port_address}};
+  return {{"ip", ToString(gateway.ip)}, {"port_address", gateway.port_address}};
 }
 
 Json RdmDeviceJson(const RdmDevice& device) {

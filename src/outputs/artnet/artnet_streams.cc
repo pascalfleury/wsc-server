@@ -39,8 +39,8 @@ using config::Json;
 constexpr uint8_t kDefaultPriority = 100;  // as sACN's, for the merge
 
 // Of a node in the device table.
-std::string DeviceId(const std::array<uint8_t, 4>& ip, uint8_t bind_index) {
-  return absl::StrCat(Dotted(ip), "/", bind_index);
+std::string DeviceId(const Ipv4Address& ip, uint8_t bind_index) {
+  return absl::StrCat(ToString(ip), "/", bind_index);
 }
 
 DeviceTable::Device ToDevice(const artnet::Node& node) {
@@ -63,10 +63,11 @@ DeviceTable::Device ToDevice(const artnet::Node& node) {
         std::format("{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", mac[0], mac[1],
                     mac[2], mac[3], mac[4], mac[5]);
   }
-  return {.id = DeviceId(node.ip, node.bind_index),
-          .name = node.long_name.empty() ? node.short_name : node.long_name,
-          .address = {{"ip", Dotted(node.ip)}, {"bind_index", node.bind_index}},
-          .details = std::move(details)};
+  return {
+      .id = DeviceId(node.ip, node.bind_index),
+      .name = node.long_name.empty() ? node.short_name : node.long_name,
+      .address = {{"ip", ToString(node.ip)}, {"bind_index", node.bind_index}},
+      .details = std::move(details)};
 }
 
 }  // namespace
@@ -143,7 +144,7 @@ void ArtNetStreams::OnPollReply(const artnet::Node& node, absl::Time now) {
   if (!nodes_.contains(key) && nodes_.size() >= config_.max_nodes.Get()) {
     LOG_EVERY_N_SEC(WARNING, 60)
         << "Art-Net: " << config_.max_nodes.Get() << " nodes heard already; "
-        << Dotted(node.ip) << " is left out (/limits/artnet_nodes)";
+        << ToString(node.ip) << " is left out (/limits/artnet_nodes)";
     return;
   }
   nodes_.insert_or_assign(

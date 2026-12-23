@@ -14,18 +14,19 @@
 #include "src/common/config_error.h"
 #include "src/common/host_port.h"
 #include "src/e131/e131.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
 using config::Json;
 
 void SacnSources::OnPacket(const e131::DiscoveryPacket& packet,
-                           const std::array<uint8_t, 4>& from, absl::Time now) {
+                           const Ipv4Address& from, absl::Time now) {
   Tick(now);
   if (!sources_.contains(packet.cid) && sources_.size() >= max_sources_.Get()) {
     LOG_EVERY_N_SEC(WARNING, 60)
         << "sACN: " << max_sources_.Get() << " sources heard already; "
-        << Dotted(from) << " is left out (/limits/sacn_discovered)";
+        << ToString(from) << " is left out (/limits/sacn_discovered)";
     return;
   }
   Source& source =
@@ -51,7 +52,7 @@ void SacnSources::OnPacket(const e131::DiscoveryPacket& packet,
   if (packet.last_page >= kMaxPages) details["more_universes"] = true;
   devices_.Put({.id = packet.cid.ToString(),
                 .name = std::string(packet.source_name),
-                .address = {{"ip", Dotted(source.ip)}},
+                .address = {{"ip", ToString(source.ip)}},
                 .details = std::move(details)});
 }
 

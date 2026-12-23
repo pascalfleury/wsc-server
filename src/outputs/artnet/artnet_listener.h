@@ -17,6 +17,7 @@
 #include "libwsc_server/value.h"
 #include "src/artnet/artnet.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -42,11 +43,9 @@ struct ArtNetListenerOptions {
 // ArtRdm received; `from` is the sender's address. Any may be null.
 struct ArtNetListenerEvents {
   absl::AnyInvocable<void(const artnet::Node&)> on_node = nullptr;
-  absl::AnyInvocable<void(const std::array<uint8_t, 4>& from,
-                          const artnet::TodData&)>
+  absl::AnyInvocable<void(const Ipv4Address& from, const artnet::TodData&)>
       on_tod = nullptr;
-  absl::AnyInvocable<void(const std::array<uint8_t, 4>& from,
-                          const artnet::RdmPacket&)>
+  absl::AnyInvocable<void(const Ipv4Address& from, const artnet::RdmPacket&)>
       on_rdm = nullptr;
 };
 
@@ -81,8 +80,7 @@ class ArtNetListener final : public DatagramSender {
 
   void Receive();
   // All but ArtPoll.
-  void Report(const artnet::Received& received,
-              const std::array<uint8_t, 4>& from);
+  void Report(const artnet::Received& received, const Ipv4Address& from);
   // The server's own answer: its broadcast ArtPoll reaches it too.
   bool IsSelf(const artnet::Node& node);
   void OnPoll(const artnet::Poll& poll, const asio::ip::address_v4& poller);

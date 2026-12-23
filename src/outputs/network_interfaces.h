@@ -14,12 +14,13 @@
 #include "absl/synchronization/mutex.h"
 #include "libwsc/packet.h"
 #include "src/outputs/local_networks.h"
+#include "src/platform/ip_address.h"
 #include "src/platform/net_interfaces.h"
 
 namespace wsc_server {
 
 // The addresses of the interfaces for multicast; nullopt: the OS chooses one.
-using MulticastInterfaces = std::optional<std::vector<std::array<uint8_t, 4>>>;
+using MulticastInterfaces = std::optional<std::vector<Ipv4Address>>;
 
 // The network interfaces that the server uses (D-47): those the operator
 // names, or all that can broadcast. Read again while the server runs.

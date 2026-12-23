@@ -13,6 +13,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "src/core/uuid.h"
+#include "src/platform/ip_address.h"
 #include "src/rdm/rdm.h"
 
 // RDMnet (ANSI E1.33) with ETC's library: RDM over TCP, through a Broker that
@@ -24,7 +25,7 @@ namespace wsc_server::rdmnet {
 inline constexpr uint16_t kRootEndpoint = 0;
 
 struct BrokerAddress {
-  std::array<uint8_t, 4> ip{};
+  Ipv4Address ip{};
   uint16_t port = 0;
 
   friend bool operator==(const BrokerAddress&, const BrokerAddress&) = default;

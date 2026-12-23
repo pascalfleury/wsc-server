@@ -12,6 +12,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "libwsc/wire.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server::e131 {
 namespace {
@@ -265,7 +266,7 @@ absl::StatusOr<Received> Decode(std::span<const uint8_t> datagram) {
   }
 }
 
-std::array<uint8_t, 4> MulticastAddress(uint16_t universe) {
+Ipv4Address MulticastAddress(uint16_t universe) {
   return {239, 255, static_cast<uint8_t>(universe >> 8),
           static_cast<uint8_t>(universe)};
 }

@@ -13,6 +13,7 @@
 #include "libwsc_server/packet_handler.h"
 #include "src/common/config_error.h"
 #include "src/outputs/rdm/rdm_port.h"
+#include "src/platform/ip_address.h"
 #include "src/rdm/rdm.h"
 #include "src/usb_dmx/api/usb_id.h"
 
@@ -31,7 +32,7 @@ struct RdmQuery {
   enum class Transport : uint8_t { kArtNet, kUsb, kRdmnet };
   Transport transport = Transport::kArtNet;
   // Only this Art-Net gateway or RDMnet Broker, when given.
-  std::optional<std::array<uint8_t, 4>> gateway = std::nullopt;
+  std::optional<Ipv4Address> gateway = std::nullopt;
   // Only these USB DMX outputs, when given: those of devices with this ID, or
   // the n-th of all.
   std::optional<usb_dmx::UsbId> usb_id = std::nullopt;

@@ -10,11 +10,12 @@
 
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
 struct Ipv4Endpoint {
-  std::array<uint8_t, 4> address;
+  Ipv4Address address;
   uint16_t port;
 
   friend auto operator<=>(const Ipv4Endpoint&, const Ipv4Endpoint&) = default;
@@ -35,8 +36,7 @@ inline Ipv4Endpoint EndpointOf(std::span<const uint8_t> a,
 
 // "a.b.c.d:port".
 inline std::string ToString(const Ipv4Endpoint& e) {
-  return absl::StrCat(e.address[0], ".", e.address[1], ".", e.address[2], ".",
-                      e.address[3], ":", e.port);
+  return absl::StrCat(e.address, ":", e.port);
 }
 
 // Sends datagrams (UDP for the network adapters). An interface so adapters can

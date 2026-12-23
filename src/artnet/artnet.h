@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "src/platform/ip_address.h"
 
 // Art-Net 4 packets: ArtDmx, ArtSync, ArtPoll, ArtPollReply, ArtTodRequest and
 // ArtRdm to send; ArtPoll, ArtPollReply, ArtTodData and ArtRdm to receive.
@@ -43,7 +44,7 @@ struct DmxPacket {
 
 // What a server says about itself in an ArtPollReply.
 struct PollReply {
-  std::array<uint8_t, 4> ip{};   // the address the poller reaches us at
+  Ipv4Address ip{};              // the address the poller reaches us at
   std::string_view short_name;   // at most 17 bytes are sent
   std::string_view long_name;    // at most 63 bytes are sent
   std::string_view node_report;  // at most 63 bytes are sent
@@ -69,7 +70,7 @@ struct NodePort {
 // its ports subscribe to (Art-Net 4 "Unicast Subscription": those of its
 // input and output ports, from SwIn and SwOut).
 struct Node {
-  std::array<uint8_t, 4> ip{};
+  Ipv4Address ip{};
   uint8_t bind_index = 0;  // tells apart the nodes of a device sharing one IP
   std::vector<uint16_t> port_addresses;
   // Its output ports, when it says that it can do RDM.

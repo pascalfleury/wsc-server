@@ -55,7 +55,7 @@ void OscInput::Receive() {
 }
 
 void OscInput::OnDatagram(size_t size) {
-  const auto from = from_.address().to_v4().to_bytes();
+  const auto from = Ipv4Address{from_.address().to_v4().to_bytes()};
   // A datagram that fills the buffer may have lost its end.
   const bool ok = size < buffer_.size() &&
                   osc::Decode(std::span(buffer_).first(size),

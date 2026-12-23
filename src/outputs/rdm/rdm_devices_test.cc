@@ -9,6 +9,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "src/artnet/artnet.h"
+#include "src/platform/ip_address.h"
 #include "testing/fake_datagram_sender.h"
 
 namespace wsc_server {
@@ -18,8 +19,8 @@ using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::Optional;
 
-constexpr std::array<uint8_t, 4> kIp = {10, 0, 0, 5};
-constexpr std::array<uint8_t, 4> kOther = {10, 0, 0, 6};
+constexpr Ipv4Address kIp = {10, 0, 0, 5};
+constexpr Ipv4Address kOther = {10, 0, 0, 6};
 
 std::array<uint8_t, 6> Bytes(uint8_t device) {
   return {0x65, 0x74, 0, 0, 0, device};
@@ -44,7 +45,7 @@ class RdmDevicesTest : public ::testing::Test {
  protected:
   // The last numbers of the devices' UIDs.
   std::vector<uint32_t> Listed(
-      const std::optional<std::array<uint8_t, 4>>& gateway = std::nullopt) {
+      const std::optional<Ipv4Address>& gateway = std::nullopt) {
     std::vector<uint32_t> ids;
     for (const RdmDevice& device : devices_.List(gateway)) {
       ids.push_back(device.uid.device);

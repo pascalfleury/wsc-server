@@ -78,8 +78,8 @@ bool HasDevice(const Reach& peer, const usb_dmx::PortSelector& ports) {
 Json ToJson(const Reach& reach) {
   Json networks = Json::array();
   for (const Ipv4Network& network : reach.networks.networks()) {
-    networks.push_back({{"address", Dotted(network.address)},
-                        {"netmask", Dotted(network.netmask)}});
+    networks.push_back({{"address", ToString(network.address)},
+                        {"netmask", ToString(network.netmask)}});
   }
   Json dongles = Json::array();
   for (const Dongle& dongle : reach.dongles) {

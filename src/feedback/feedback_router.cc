@@ -45,7 +45,7 @@ std::optional<std::string> HostAddress(std::string_view text) {
     text = text.substr(0, text.find(':'));
   }
   if (const auto v4 = ParseIpv4(text)) {
-    return asio::ip::address_v4(*v4).to_string();
+    return ToString(*v4);
   }
   const auto v6 = ParseIpv6(text);
   if (!v6) return std::nullopt;

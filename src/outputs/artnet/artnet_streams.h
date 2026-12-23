@@ -126,7 +126,7 @@ class ArtNetStreams {
     }
   };
   struct NodeKey {
-    std::array<uint8_t, 4> ip;
+    Ipv4Address ip;
     uint8_t bind_index;
 
     friend bool operator==(const NodeKey&, const NodeKey&) = default;

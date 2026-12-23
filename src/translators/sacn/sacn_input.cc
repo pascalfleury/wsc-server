@@ -11,6 +11,7 @@
 #include "libwsc_server/asio.h"
 #include "src/e131/e131.h"
 #include "src/outputs/multicast_receiver.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -26,7 +27,7 @@ absl::StatusOr<std::unique_ptr<SacnInput>> SacnInput::Create(
            .port = options.port,
            .interfaces = options.interfaces},
           [self = input.get()](std::span<const uint8_t> datagram,
-                               const std::array<uint8_t, 4>& /*from*/) {
+                               const Ipv4Address& /*from*/) {
             self->receiver_.OnDatagram(datagram, self->clock_.Now());
             self->Tick();
           });

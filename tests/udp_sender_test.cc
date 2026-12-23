@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 #include "libwsc_server/asio.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 namespace {
@@ -55,7 +56,7 @@ TEST(UdpSenderTest, SendsMulticastOnTheGivenInterfaces) {
       << ec.message();
   const uint16_t port = receiver.local_endpoint().port();
 
-  const std::vector<std::array<uint8_t, 4>> interfaces = {{127, 0, 0, 1}};
+  const std::vector<Ipv4Address> interfaces = {{127, 0, 0, 1}};
   absl::StatusOr<std::unique_ptr<UdpSender>> sender =
       UdpSender::Create(io, interfaces);
   ASSERT_TRUE(sender.ok()) << sender.status();
@@ -81,8 +82,7 @@ TEST(UdpSenderTest, SendsMulticastOnTheGivenInterfaces) {
 TEST(UdpSenderTest, LeavesOutAnInterfaceThatIsGone) {
   asio::io_context io;
   // TEST-NET-1: no interface has it.
-  const std::vector<std::array<uint8_t, 4>> interfaces = {{192, 0, 2, 1},
-                                                          {127, 0, 0, 1}};
+  const std::vector<Ipv4Address> interfaces = {{192, 0, 2, 1}, {127, 0, 0, 1}};
   absl::StatusOr<std::unique_ptr<UdpSender>> sender =
       UdpSender::Create(io, interfaces);
   ASSERT_TRUE(sender.ok()) << sender.status();
@@ -107,13 +107,11 @@ TEST(UdpSenderTest, FollowsAChangeOfTheInterfaces) {
   constexpr std::array<uint8_t, 1> kDatagram = {9};
 
   // The only one named is missing: nothing goes out anywhere else.
-  const auto sender =
-      UdpSender::Create(io, std::vector<std::array<uint8_t, 4>>{});
+  const auto sender = UdpSender::Create(io, std::vector<Ipv4Address>{});
   ASSERT_TRUE(sender.ok()) << sender.status();
   EXPECT_FALSE((*sender)->Send(to, kDatagram).ok());
 
-  (*sender)->SetMulticastInterfaces(
-      std::vector<std::array<uint8_t, 4>>{{127, 0, 0, 1}});
+  (*sender)->SetMulticastInterfaces(std::vector<Ipv4Address>{{127, 0, 0, 1}});
   const absl::Status sent = (*sender)->Send(to, kDatagram);
   ASSERT_TRUE(sent.ok()) << sent;
   std::array<uint8_t, 16> buffer{};

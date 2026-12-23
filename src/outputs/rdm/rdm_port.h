@@ -7,6 +7,7 @@
 #include <variant>
 
 #include "absl/time/time.h"
+#include "src/platform/ip_address.h"
 #include "src/rdm/rdm.h"
 #include "src/usb_dmx/api/usb_id.h"
 
@@ -14,7 +15,7 @@ namespace wsc_server {
 
 // A port of an Art-Net gateway.
 struct GatewayPort {
-  std::array<uint8_t, 4> ip{};
+  Ipv4Address ip{};
   uint16_t port_address = 0;
 
   friend auto operator<=>(const GatewayPort&, const GatewayPort&) = default;

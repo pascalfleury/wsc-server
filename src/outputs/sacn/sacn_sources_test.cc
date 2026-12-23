@@ -12,6 +12,7 @@
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/outputs/device_table.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 namespace {
@@ -19,8 +20,8 @@ namespace {
 using config::Json;
 
 const absl::Time kStart = absl::FromUnixSeconds(1000);
-constexpr std::array<uint8_t, 4> kIp = {10, 0, 0, 7};
-constexpr std::array<uint8_t, 4> kOtherIp = {192, 168, 1, 7};
+constexpr Ipv4Address kIp = {10, 0, 0, 7};
+constexpr Ipv4Address kOtherIp = {192, 168, 1, 7};
 
 e131::DiscoveryPacket Page(uint8_t page, uint8_t last,
                            std::vector<uint16_t> universes,

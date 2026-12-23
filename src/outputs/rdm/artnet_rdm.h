@@ -18,6 +18,7 @@
 #include "src/outputs/rdm/rdm_query.h"
 #include "src/outputs/rdm/rdm_transactions.h"
 #include "src/outputs/rdm/rdm_transport.h"
+#include "src/platform/ip_address.h"
 #include "src/shaping/source_id.h"
 
 namespace wsc_server {
@@ -34,9 +35,8 @@ class ArtNetRdm final : public RdmTransport {
 
   // What the Art-Net listener received from a gateway. Thread-safe.
   void OnNode(const artnet::Node& node);
-  void OnTodData(const std::array<uint8_t, 4>& from, artnet::TodData tod);
-  void OnRdm(const std::array<uint8_t, 4>& from,
-             const artnet::RdmPacket& packet);
+  void OnTodData(const Ipv4Address& from, artnet::TodData tod);
+  void OnRdm(const Ipv4Address& from, const artnet::RdmPacket& packet);
 
   [[nodiscard]] RdmQuery::Transport kind() const override {
     return RdmQuery::Transport::kArtNet;

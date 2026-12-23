@@ -31,8 +31,8 @@ namespace wsc_server {
 namespace {
 
 // The bytes of an IPv4 socket address, most significant first.
-std::array<uint8_t, 4> Bytes(const sockaddr* address) {
-  std::array<uint8_t, 4> bytes{};
+Ipv4Address Bytes(const sockaddr* address) {
+  Ipv4Address bytes{};
   in_addr in{};
   std::memcpy(&in, &reinterpret_cast<const sockaddr_in*>(address)->sin_addr,
               sizeof(in));
@@ -44,7 +44,7 @@ std::array<uint8_t, 4> Bytes(const sockaddr* address) {
 bool Holds(const sockaddr* address, const asio::ip::address& wanted) {
   if (address == nullptr) return false;
   if (address->sa_family == AF_INET && wanted.is_v4()) {
-    const std::array<uint8_t, 4> bytes = Bytes(address);
+    const Ipv4Address bytes = Bytes(address);
     return asio::ip::make_address_v4(bytes) == wanted.to_v4();
   }
   if (address->sa_family == AF_INET6 && wanted.is_v6()) {
@@ -84,8 +84,8 @@ std::string Utf8(std::wstring_view wide) {
 
 }  // namespace
 
-std::array<uint8_t, 4> DirectedBroadcast(const Ipv4Interface& iface) {
-  std::array<uint8_t, 4> broadcast{};
+Ipv4Address DirectedBroadcast(const Ipv4Interface& iface) {
+  Ipv4Address broadcast{};
   for (size_t i = 0; i < broadcast.size(); ++i) {
     broadcast[i] = static_cast<uint8_t>(iface.address[i] | ~iface.netmask[i]);
   }

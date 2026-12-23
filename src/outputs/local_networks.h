@@ -7,13 +7,14 @@
 #include <vector>
 
 #include "libwsc/packet.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
 // An IPv4 network of one of this computer's interfaces.
 struct Ipv4Network {
-  std::array<uint8_t, 4> address{};
-  std::array<uint8_t, 4> netmask{};
+  Ipv4Address address{};
+  Ipv4Address netmask{};
 
   friend bool operator==(const Ipv4Network&, const Ipv4Network&) = default;
 };

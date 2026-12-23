@@ -73,8 +73,23 @@ std::string UrlHost(std::string_view host) {
   return std::string(host);
 }
 
-std::string Dotted(const std::array<uint8_t, 4>& address) {
-  return absl::StrJoin(address, ".");
+absl::StatusOr<wsc::Ipv4AddrData> ParseIpv4AddrData(std::string_view text,
+                                                    uint16_t default_port) {
+  uint32_t port = default_port;
+  const size_t colon = text.find(':');
+  const std::optional<Ipv4Address> ip = ParseIpv4(text.substr(0, colon));
+  if (!ip || (colon != std::string_view::npos &&
+              (!absl::SimpleAtoi(text.substr(colon + 1), &port) ||
+               port > UINT16_MAX))) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("\"", text, "\" is not a.b.c.d or a.b.c.d:port"));
+  }
+  return wsc::Ipv4AddrData{(*ip)[0],
+                           (*ip)[1],
+                           (*ip)[2],
+                           (*ip)[3],
+                           static_cast<uint8_t>(port >> 8),
+                           static_cast<uint8_t>(port)};
 }
 
 }  // namespace wsc_server

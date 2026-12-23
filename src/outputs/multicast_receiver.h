@@ -18,6 +18,7 @@
 #include "absl/status/statusor.h"
 #include "libwsc_server/asio.h"
 #include "src/outputs/network_interfaces.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -27,7 +28,7 @@ namespace wsc_server {
 // SetInterfaces(); must outlive the io_context's run.
 class MulticastReceiver {
  public:
-  using Address = std::array<uint8_t, 4>;
+  using Address = Ipv4Address;
   using Handler = absl::AnyInvocable<void(std::span<const uint8_t> datagram,
                                           const Address& from)>;
   struct Options {

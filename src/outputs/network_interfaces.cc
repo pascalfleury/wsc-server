@@ -17,6 +17,7 @@
 #include "libwsc/packet.h"
 #include "src/common/host_port.h"
 #include "src/outputs/local_networks.h"
+#include "src/platform/ip_address.h"
 #include "src/platform/net_interfaces.h"
 
 namespace wsc_server {
@@ -31,7 +32,7 @@ bool NetworkInterfaces::Refresh(const std::vector<std::string>& names) {
   Current now;
   std::vector<Listed> all;
   std::vector<Ipv4Network> networks;
-  std::vector<std::array<uint8_t, 4>> addresses;
+  std::vector<Ipv4Address> addresses;
   std::string text;
   for (const Ipv4Interface& iface : *found) {
     const bool used = names.empty() || absl::c_linear_search(names, iface.name);
@@ -40,7 +41,7 @@ bool NetworkInterfaces::Refresh(const std::vector<std::string>& names) {
     now.interfaces.push_back(iface);
     networks.push_back({.address = iface.address, .netmask = iface.netmask});
     addresses.push_back(iface.address);
-    absl::StrAppend(&text, " ", iface.name, " ", Dotted(iface.address));
+    absl::StrAppend(&text, " ", iface.name, " ", ToString(iface.address));
   }
   for (const std::string& name : names) {
     if (absl::c_none_of(*found, [&name](const Ipv4Interface& iface) {

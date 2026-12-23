@@ -22,6 +22,7 @@
 #include "libwsc_server/asio.h"
 #include "rtc/rtc.h"
 #include "src/artnet/artnet.h"
+#include "src/common/host_port.h"
 #include "tests/rtc_client.h"
 
 ABSL_FLAG(std::string, url, "", "The gateway: ws://host:port/ws.");
@@ -63,7 +64,7 @@ TEST_F(JsGatewayTest, SendsOurChannelsAsArtNet) {
     values[i] = static_cast<uint8_t>(i);
   }
   const auto address =
-      wsc::ParseIpv4AddrData("127.0.0.1", node.local_endpoint().port());
+      ParseIpv4AddrData("127.0.0.1", node.local_endpoint().port());
   ASSERT_TRUE(address.ok()) << address.status();
   client_.Send(
       kChannels,

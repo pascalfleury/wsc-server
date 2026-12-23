@@ -30,6 +30,7 @@
 #include "src/outputs/rdm/artnet_rdm.h"
 #include "src/outputs/rdm/rdm_adapter.h"
 #include "src/outputs/rdm/usb_rdm.h"
+#include "src/platform/ip_address.h"
 #include "src/rdm/rdm.h"
 #include "src/routing/message.h"
 #include "src/usb_dmx/usb_dmx_service.h"
@@ -84,7 +85,7 @@ class Gateway {
       std::ranges::copy(out, reply.begin());
       out = std::move(reply);
       out[9] = 0x21;
-      std::ranges::copy(std::array<uint8_t, 4>{127, 0, 0, 1}, &out[10]);
+      std::ranges::copy(Ipv4Address{127, 0, 0, 1}, &out[10]);
       out[23] = 0x02;
       out[174] = 0x80;
       out[190] = 0x03;

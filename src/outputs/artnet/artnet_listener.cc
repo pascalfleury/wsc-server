@@ -18,6 +18,7 @@
 #include "absl/strings/str_cat.h"
 #include "libwsc_server/asio.h"
 #include "src/artnet/artnet.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 namespace {
@@ -119,7 +120,7 @@ void ArtNetListener::Receive() {
           } else if (const auto* poll = std::get_if<artnet::Poll>(&*received)) {
             OnPoll(*poll, from_.address().to_v4());
           } else {
-            Report(*received, from_.address().to_v4().to_bytes());
+            Report(*received, Ipv4Address{from_.address().to_v4().to_bytes()});
           }
         }
         Receive();
@@ -127,7 +128,7 @@ void ArtNetListener::Receive() {
 }
 
 void ArtNetListener::Report(const artnet::Received& received,
-                            const std::array<uint8_t, 4>& from) {
+                            const Ipv4Address& from) {
   if (const auto* node = std::get_if<artnet::Node>(&received)) {
     if (events_.on_node && !IsSelf(*node)) events_.on_node(*node);
   } else if (const auto* tod = std::get_if<artnet::TodData>(&received)) {
@@ -168,7 +169,7 @@ void ArtNetListener::Reply(const asio::ip::address_v4& poller) {
   const std::string report =
       std::format("#0001 [{:04}] wsc-server running", replies_);
   const absl::StatusOr<size_t> size = artnet::EncodePollReply(
-      {.ip = LocalAddressFor(strand_, poller).to_bytes(),
+      {.ip = Ipv4Address{LocalAddressFor(strand_, poller).to_bytes()},
        .short_name = options_.short_name,
        .long_name = options_.long_name,
        .node_report = report},

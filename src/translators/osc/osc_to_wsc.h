@@ -8,6 +8,7 @@
 #include "src/feedback/feedback.h"
 #include "src/osc/osc.h"
 #include "src/outputs/osc/osc_map.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -15,8 +16,8 @@ namespace wsc_server {
 // the cue or parameter of the first entry of the OSC output's target map
 // that sends this path, else as the WSC address that the output sends so
 // without an entry, else as the OSC message itself.
-Feedback OscToWsc(const std::array<uint8_t, 4>& from,
-                  const osc::Message& message, std::span<const OscMapping> map);
+Feedback OscToWsc(const Ipv4Address& from, const osc::Message& message,
+                  std::span<const OscMapping> map);
 
 }  // namespace wsc_server
 

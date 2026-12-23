@@ -7,6 +7,8 @@
 #include <string>
 #include <string_view>
 
+#include "absl/strings/str_cat.h"
+
 #if defined(_WIN32)
 // clang-format off: winsock2.h must come before the other Windows headers.
 #include <winsock2.h>
@@ -32,8 +34,15 @@ std::optional<std::array<uint8_t, Size>> Parse(int family,
 
 }  // namespace
 
-std::optional<std::array<uint8_t, 4>> ParseIpv4(std::string_view text) {
-  return Parse<4>(AF_INET, text);
+std::optional<Ipv4Address> ParseIpv4(std::string_view text) {
+  const auto bytes = Parse<4>(AF_INET, text);
+  if (!bytes) return std::nullopt;
+  return Ipv4Address{*bytes};
+}
+
+std::string ToString(const Ipv4Address& address) {
+  return absl::StrCat(address[0], ".", address[1], ".", address[2], ".",
+                      address[3]);
 }
 
 std::optional<std::array<uint8_t, 16>> ParseIpv6(std::string_view text) {

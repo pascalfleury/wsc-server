@@ -14,6 +14,7 @@
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/outputs/device_table.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -36,8 +37,8 @@ class SacnSources {
 
   // A page of the list of the source at `from`; the table gets the source
   // once all pages came.
-  void OnPacket(const e131::DiscoveryPacket& packet,
-                const std::array<uint8_t, 4>& from, absl::Time now);
+  void OnPacket(const e131::DiscoveryPacket& packet, const Ipv4Address& from,
+                absl::Time now);
   // Forgets the silent sources; returns the next deadline.
   absl::Time Tick(absl::Time now);
 
@@ -45,7 +46,7 @@ class SacnSources {
   struct Source {
     // The first one it was heard at: a source on several networks sends on
     // each, and must not seem to move all the time.
-    std::array<uint8_t, 4> ip;
+    Ipv4Address ip;
     std::map<uint8_t, std::vector<uint16_t>> pages;
     absl::Time last_seen;
   };

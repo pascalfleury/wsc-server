@@ -16,13 +16,14 @@
 #include "src/osc/osc.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/osc/osc_map.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 namespace {
 
 using config::Json;
 
-constexpr std::array<uint8_t, 4> kDevice = {10, 0, 0, 5};
+constexpr Ipv4Address kDevice = {10, 0, 0, 5};
 
 OscMapping Mapping(std::string_view address, bool cue, std::string path) {
   return {.address = AddressPattern::Parse(address).value(),

@@ -12,6 +12,7 @@
 #include "libwsc_server/asio.h"
 #include "src/e131/e131.h"
 #include "src/outputs/multicast_receiver.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -20,8 +21,7 @@ absl::StatusOr<std::unique_ptr<SacnDiscovery>> SacnDiscovery::Create(
     const SacnDiscoveryOptions& options, DeviceTable& devices) {
   auto discovery = std::unique_ptr<SacnDiscovery>(
       new SacnDiscovery(asio::make_strand(executor), clock, options, devices));
-  const std::array<uint8_t, 4> group =
-      e131::MulticastAddress(e131::kDiscoveryUniverse);
+  const Ipv4Address group = e131::MulticastAddress(e131::kDiscoveryUniverse);
   // Other sACN receivers listen on the same port, also the server's own input.
   // Bound to the group, this one takes no unicast sACN away from them.
   // shortcut: Windows binds only to addresses of its own, and gives unicast to
@@ -35,7 +35,7 @@ absl::StatusOr<std::unique_ptr<SacnDiscovery>> SacnDiscovery::Create(
            .interfaces = options.interfaces,
            .only = group},
           [self = discovery.get()](std::span<const uint8_t> datagram,
-                                   const std::array<uint8_t, 4>& from) {
+                                   const Ipv4Address& from) {
             const absl::Time now = self->clock_.Now();
             self->OnDatagram(datagram, from, now);
             self->Tick(now);
@@ -57,8 +57,7 @@ SacnDiscovery::SacnDiscovery(asio::strand<asio::any_io_executor> strand,
       sources_(options.max_sources, devices) {}
 
 void SacnDiscovery::OnDatagram(std::span<const uint8_t> datagram,
-                               const std::array<uint8_t, 4>& from,
-                               absl::Time now) {
+                               const Ipv4Address& from, absl::Time now) {
   const absl::StatusOr<e131::Received> packet = e131::Decode(datagram);
   if (!packet.ok()) return;
   // Bound to any address, it also gets the levels that the host receives.

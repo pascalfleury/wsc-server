@@ -11,6 +11,7 @@
 
 #include "absl/status/statusor.h"
 #include "src/core/uuid.h"
+#include "src/platform/ip_address.h"
 
 // E1.31 (sACN) packets, ANSI E1.31-2018 section 4: data packets both ways,
 // synchronisation and universe discovery packets on receive.
@@ -88,7 +89,7 @@ using Received = std::variant<DataPacket, SyncPacket, DiscoveryPacket>;
 absl::StatusOr<Received> Decode(std::span<const uint8_t> datagram);
 
 // Multicast group of a universe: 239.255.<hi>.<lo>.
-std::array<uint8_t, 4> MulticastAddress(uint16_t universe);
+Ipv4Address MulticastAddress(uint16_t universe);
 
 }  // namespace wsc_server::e131
 

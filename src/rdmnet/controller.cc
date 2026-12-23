@@ -132,9 +132,7 @@ struct Controller::Callbacks {
 };
 
 std::string ToString(const BrokerAddress& address) {
-  const auto& ip = address.ip;
-  return absl::StrCat(ip[0], ".", ip[1], ".", ip[2], ".", ip[3], ":",
-                      address.port);
+  return absl::StrCat(address.ip, ":", address.port);
 }
 
 Controller::Controller(Config config, Events events)

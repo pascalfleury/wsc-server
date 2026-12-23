@@ -8,13 +8,14 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
 struct Ipv4Interface {
   std::string name;  // as the OS's settings show it, in UTF-8
-  std::array<uint8_t, 4> address{};
-  std::array<uint8_t, 4> netmask{};
+  Ipv4Address address{};
+  Ipv4Address netmask{};
   uint32_t index = 0;  // another one when it was unplugged and is back
   friend bool operator==(const Ipv4Interface&, const Ipv4Interface&) = default;
 };
@@ -24,7 +25,7 @@ struct Ipv4Interface {
 absl::StatusOr<std::vector<Ipv4Interface>> ListBroadcastInterfaces();
 
 // The interface's directed broadcast address: address | ~netmask.
-std::array<uint8_t, 4> DirectedBroadcast(const Ipv4Interface& iface);
+Ipv4Address DirectedBroadcast(const Ipv4Interface& iface);
 
 // The index of the interface that has `address` (IPv4 or IPv6, as text); 0
 // for an unspecified address (0.0.0.0, ::), which every interface has.

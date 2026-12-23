@@ -21,6 +21,7 @@
 #include "absl/time/time.h"
 #include "libwsc_server/ws_client.h"
 #include "rtc/rtc.h"
+#include "src/common/host_port.h"
 #include "tools/wsc_send/request.h"
 
 ABSL_FLAG(std::string, url, "ws://127.0.0.1:4515/ws", "Server endpoint.");
@@ -151,7 +152,7 @@ absl::StatusOr<std::vector<uint8_t>> PacketFromFlags() {
         .unicast = std::nullopt};
     if (const std::string dest = absl::GetFlag(FLAGS_dest); !dest.empty()) {
       absl::StatusOr<wsc::Ipv4AddrData> unicast =
-          wsc::ParseIpv4AddrData(dest, artnet ? kArtNetPort : kSacnPort);
+          ParseIpv4AddrData(dest, artnet ? kArtNetPort : kSacnPort);
       if (!unicast.ok()) return unicast.status();
       target.unicast = *unicast;
     }

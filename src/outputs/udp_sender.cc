@@ -14,6 +14,7 @@
 #include "libwsc_server/asio.h"
 #include "src/common/host_port.h"
 #include "src/outputs/network_interfaces.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -39,7 +40,7 @@ void UdpSender::SetMulticastInterfaces(const MulticastInterfaces& interfaces) {
   std::shared_ptr<Sockets> sockets;
   if (interfaces) {
     sockets = std::make_shared<Sockets>();
-    for (const std::array<uint8_t, 4>& address : *interfaces) {
+    for (const Ipv4Address& address : *interfaces) {
       asio::ip::udp::socket out(io_);
       asio::error_code ec;
       if (out.open(asio::ip::udp::v4(), ec) ||
@@ -47,7 +48,7 @@ void UdpSender::SetMulticastInterfaces(const MulticastInterfaces& interfaces) {
                              asio::ip::address_v4(address)),
                          ec)) {
         // It may have gone since the caller listed it.
-        LOG(WARNING) << "no multicast on " << Dotted(address) << ": "
+        LOG(WARNING) << "no multicast on " << ToString(address) << ": "
                      << ec.message();
         continue;
       }

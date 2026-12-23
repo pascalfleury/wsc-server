@@ -95,7 +95,7 @@ void BrokerFinder::Resolve() {
           return;
         }
         const asio::ip::tcp::endpoint endpoint = results.begin()->endpoint();
-        on_broker_({.ip = endpoint.address().to_v4().to_bytes(),
+        on_broker_({.ip = Ipv4Address{endpoint.address().to_v4().to_bytes()},
                     .port = endpoint.port()});
       });
 }

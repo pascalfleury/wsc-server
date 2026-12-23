@@ -34,6 +34,7 @@
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/outputs/udp_sender.h"
+#include "src/platform/ip_address.h"
 #include "src/platform/net_interfaces.h"
 #include "tests/ws_client.h"
 
@@ -378,7 +379,7 @@ TEST_F(AppRestartTest, ListsAnSacnSourceEverywhere) {
           {.cid = cid, .source_name = "Desk", .universes = {3}}, packet)
           .value();
   asio::io_context io;
-  const std::vector<std::array<uint8_t, 4>> interfaces = {{127, 0, 0, 1}};
+  const std::vector<Ipv4Address> interfaces = {{127, 0, 0, 1}};
   const auto sender = UdpSender::Create(io, interfaces);
   ASSERT_TRUE(sender.ok()) << sender.status();
   ASSERT_TRUE(

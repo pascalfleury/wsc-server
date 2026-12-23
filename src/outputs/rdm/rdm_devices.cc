@@ -11,6 +11,7 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/time/time.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -34,8 +35,8 @@ void RdmDevices::OnNode(const artnet::Node& node, absl::Time now) {
   }
 }
 
-void RdmDevices::OnTodData(const std::array<uint8_t, 4>& from,
-                           const artnet::TodData& tod, absl::Time now) {
+void RdmDevices::OnTodData(const Ipv4Address& from, const artnet::TodData& tod,
+                           absl::Time now) {
   Port* port = Heard({.ip = from, .port_address = tod.port_address}, now);
   if (port == nullptr) return;
   if (!tod.available) {
@@ -120,7 +121,7 @@ absl::Time RdmDevices::Tick(absl::Time now) {
 }
 
 std::vector<RdmDevice> RdmDevices::List(
-    const std::optional<std::array<uint8_t, 4>>& gateway) const {
+    const std::optional<Ipv4Address>& gateway) const {
   std::map<std::pair<rdm::Uid, GatewayPort>, absl::Time> devices;
   for (const auto& [id, port] : ports_) {
     if (gateway && id.ip != *gateway) continue;

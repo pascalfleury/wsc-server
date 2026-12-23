@@ -13,6 +13,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 
@@ -47,14 +48,13 @@ void ArtNetRdm::OnNode(const artnet::Node& node) {
   adapter_.Post([this, node](absl::Time now) { devices_.OnNode(node, now); });
 }
 
-void ArtNetRdm::OnTodData(const std::array<uint8_t, 4>& from,
-                          artnet::TodData tod) {
+void ArtNetRdm::OnTodData(const Ipv4Address& from, artnet::TodData tod) {
   adapter_.Post([this, from, tod = std::move(tod)](absl::Time now) {
     devices_.OnTodData(from, tod, now);
   });
 }
 
-void ArtNetRdm::OnRdm(const std::array<uint8_t, 4>& from,
+void ArtNetRdm::OnRdm(const Ipv4Address& from,
                       const artnet::RdmPacket& packet) {
   adapter_.Post(
       [this,

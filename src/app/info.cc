@@ -338,8 +338,8 @@ absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
                          {"netmask", nullptr},
                          {"used", listed.used}};
            if (listed.interface) {
-             entry["address"] = Dotted(listed.interface->address);
-             entry["netmask"] = Dotted(listed.interface->netmask);
+             entry["address"] = ToString(listed.interface->address);
+             entry["netmask"] = ToString(listed.interface->netmask);
            }
            list.push_back(std::move(entry));
          }
@@ -441,7 +441,7 @@ absl::Status RegisterGenerationInfo(config::LiveNodes& info,
          Json broadcast = Json::array();
          const auto current = network.current();  // keeps the list alive
          for (const Ipv4Interface& iface : current->interfaces) {
-           broadcast.push_back(Dotted(DirectedBroadcast(iface)));
+           broadcast.push_back(ToString(DirectedBroadcast(iface)));
          }
          return Json{{"devices", devices.Entries()}, {"broadcast", broadcast}};
        }});

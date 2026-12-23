@@ -18,6 +18,7 @@
 #include "src/app/target_map_settings.h"
 #include "src/common/address_pattern.h"
 #include "src/common/config_error.h"
+#include "src/common/host_port.h"
 #include "src/osc/osc.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/osc/osc_map.h"
@@ -79,8 +80,8 @@ std::optional<OscMapping> ReadEntry(const Json& entry, const std::string& at,
                      .on_loss = std::nullopt};
 
   if (entry.contains("destination")) {
-    const absl::StatusOr<wsc::Ipv4AddrData> to = wsc::ParseIpv4AddrData(
-        entry["destination"].get<std::string>(), osc::kPort);
+    const absl::StatusOr<wsc::Ipv4AddrData> to =
+        ParseIpv4AddrData(entry["destination"].get<std::string>(), osc::kPort);
     if (to.ok()) {
       mapping.destination = EndpointOf(*to, osc::kPort);
     } else {

@@ -15,6 +15,7 @@
 #include "src/artnet/artnet.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/rdm/rdm_port.h"
+#include "src/platform/ip_address.h"
 #include "src/rdm/rdm.h"
 
 namespace wsc_server {
@@ -45,7 +46,7 @@ class RdmDevices {
         max_devices_(max_devices) {}
 
   void OnNode(const artnet::Node& node, absl::Time now);
-  void OnTodData(const std::array<uint8_t, 4>& from, const artnet::TodData& tod,
+  void OnTodData(const Ipv4Address& from, const artnet::TodData& tod,
                  absl::Time now);
 
   // Asks the ports that are due and drops what timed out; returns the next
@@ -55,7 +56,7 @@ class RdmDevices {
   // The devices by UID, one entry for each port that has it; only those of
   // `gateway` when given.
   [[nodiscard]] std::vector<RdmDevice> List(
-      const std::optional<std::array<uint8_t, 4>>& gateway) const;
+      const std::optional<Ipv4Address>& gateway) const;
   // Grows whenever List() may give other devices or ports.
   [[nodiscard]] uint64_t changes() const { return changes_; }
 

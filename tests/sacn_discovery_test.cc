@@ -17,6 +17,7 @@
 #include "src/e131/e131.h"
 #include "src/outputs/device_table.h"
 #include "src/outputs/udp_sender.h"
+#include "src/platform/ip_address.h"
 
 namespace wsc_server {
 namespace {
@@ -26,12 +27,10 @@ TEST(SacnDiscoveryTest, ListsASourceThatAnnouncesItsUniverses) {
   const SystemClock clock;
   const Uuid own = Uuid::FromBytes({1});
   DeviceTable table("sacn", {}, nullptr);
-  const std::vector<std::array<uint8_t, 4>> loopback = {{127, 0, 0, 1}};
+  const std::vector<Ipv4Address> loopback = {{127, 0, 0, 1}};
   auto discovery = SacnDiscovery::Create(
       io.get_executor(), clock,
-      {.interfaces = std::vector<std::array<uint8_t, 4>>{},
-       .port = 0,
-       .own_cid = own},
+      {.interfaces = std::vector<Ipv4Address>{}, .port = 0, .own_cid = own},
       table);
   ASSERT_TRUE(discovery.ok()) << discovery.status();
   (*discovery)->Start();
