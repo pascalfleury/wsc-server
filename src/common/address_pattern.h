@@ -48,7 +48,13 @@ class AddressPattern {
   [[nodiscard]] size_t index_count() const;
 
  private:
-  std::vector<std::string> parts_;
+  struct Part {
+    std::string text;
+    std::optional<uint32_t> number;  // when the text is one
+  };
+  static bool Matches(const Part& part, const wsc::Segment& segment);
+
+  std::vector<Part> parts_;
 };
 
 }  // namespace wsc_server

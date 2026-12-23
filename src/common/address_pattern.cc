@@ -23,23 +23,20 @@ namespace {
 
 constexpr std::string_view kIndex = "INDEX";
 
+}  // namespace
+
 // Whether the pattern part `part` stands for `segment`.
-bool Matches(std::string_view part, const wsc::Segment& segment) {
+bool AddressPattern::Matches(const Part& part, const wsc::Segment& segment) {
   switch (segment.kind) {
-    case wsc::Segment::Kind::kIndex: {
-      uint32_t index = 0;
-      return part == kIndex ||
-             (absl::SimpleAtoi(part, &index) && index == segment.index);
-    }
+    case wsc::Segment::Kind::kIndex:
+      return part.text == kIndex || part.number == segment.index;
     case wsc::Segment::Kind::kCustom:
-      return part != kIndex && part == segment.text;
+      return part.text != kIndex && part.text == segment.text;
     case wsc::Segment::Kind::kToken:
-      return part == wsc::TokenName(segment.token);
+      return part.text == wsc::TokenName(segment.token);
   }
   return false;
 }
-
-}  // namespace
 
 std::optional<uint16_t> ParseIndex(std::string_view text) {
   uint32_t index = 0;
@@ -60,12 +57,18 @@ bool AddressPattern::IsDomain(std::string_view part) {
 
 absl::StatusOr<AddressPattern> AddressPattern::Parse(std::string_view text) {
   AddressPattern pattern;
-  pattern.parts_ = absl::StrSplit(text, '.');
-  if (std::ranges::any_of(pattern.parts_, &std::string::empty)) {
-    return absl::InvalidArgumentError(
-        absl::StrCat("\"", text, "\" has an empty part"));
+  for (const std::string_view part : absl::StrSplit(text, '.')) {
+    if (part.empty()) {
+      return absl::InvalidArgumentError(
+          absl::StrCat("\"", text, "\" has an empty part"));
+    }
+    uint32_t number = 0;
+    pattern.parts_.push_back({.text = std::string(part),
+                              .number = absl::SimpleAtoi(part, &number)
+                                            ? std::optional(number)
+                                            : std::nullopt});
   }
-  if (!IsDomain(pattern.parts_.front())) {
+  if (!IsDomain(pattern.parts_.front().text)) {
     return absl::InvalidArgumentError(absl::StrCat(
         "\"", text,
         "\" does not begin with lighting, audio, video, motion, env or "
@@ -80,7 +83,7 @@ std::optional<AddressPattern::Indices> AddressPattern::Match(
   Indices indices;
   for (size_t i = 0; i < parts_.size(); ++i) {
     if (!Matches(parts_[i], address[i])) return std::nullopt;
-    if (parts_[i] == kIndex) indices.push_back(address[i].index);
+    if (parts_[i].text == kIndex) indices.push_back(address[i].index);
   }
   return indices;
 }
@@ -91,11 +94,11 @@ std::optional<AddressPattern::Indices> AddressPattern::MatchText(
   if (parts.size() != parts_.size()) return std::nullopt;
   Indices indices;
   for (size_t i = 0; i < parts.size(); ++i) {
-    if (parts_[i] == kIndex) {
+    if (parts_[i].text == kIndex) {
       const std::optional<uint16_t> index = ParseIndex(parts[i]);
       if (!index) return std::nullopt;
       indices.push_back(*index);
-    } else if (parts_[i] != parts[i]) {
+    } else if (parts_[i].text != parts[i]) {
       return std::nullopt;
     }
   }
@@ -104,20 +107,20 @@ std::optional<AddressPattern::Indices> AddressPattern::MatchText(
 
 std::string AddressPattern::Fill(std::span<const uint16_t> indices) const {
   std::string text;
-  for (const std::string& part : parts_) {
+  for (const Part& part : parts_) {
     if (!text.empty()) text += '.';
-    if (part == kIndex && !indices.empty()) {
+    if (part.text == kIndex && !indices.empty()) {
       absl::StrAppend(&text, indices.front());
       indices = indices.subspan(1);
     } else {
-      text += part;
+      text += part.text;
     }
   }
   return text;
 }
 
 size_t AddressPattern::index_count() const {
-  return static_cast<size_t>(std::ranges::count(parts_, kIndex));
+  return static_cast<size_t>(std::ranges::count(parts_, kIndex, &Part::text));
 }
 
 }  // namespace wsc_server
