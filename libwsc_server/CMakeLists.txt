@@ -17,6 +17,8 @@ endif()
 # Values that may change while the server runs.
 add_library(wsc_value INTERFACE value.h)
 
+add_library(wsc_utf8 INTERFACE utf8.h)
+
 # The hooks between the sessions and the application (docs/CODEC.org,
 # Sessions): no I/O, so the policy modules may implement them.
 add_library(wsc_session_api INTERFACE clock.h frame.h packet_handler.h)
@@ -34,7 +36,7 @@ target_link_libraries(wsc_sessions PUBLIC
   wsc_asio wsc_codec wsc_session_api wsc_value absl::flat_hash_map
   absl::status absl::statusor absl::synchronization absl::time
   LibDataChannel::LibDataChannel
-  PRIVATE nlohmann_json::nlohmann_json absl::algorithm_container absl::base
+  PRIVATE wsc_utf8 nlohmann_json::nlohmann_json absl::algorithm_container absl::base
   absl::flat_hash_set absl::log
   absl::no_destructor absl::strings)
 

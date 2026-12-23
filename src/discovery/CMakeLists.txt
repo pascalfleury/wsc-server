@@ -23,7 +23,7 @@ endif()
 wsc_target_defaults(wsc_discovery)
 target_link_libraries(wsc_discovery PUBLIC wsc_asio wsc_value absl::any_invocable
   absl::btree absl::status absl::statusor
-  PRIVATE wsc_platform absl::algorithm_container absl::log absl::strings
+  PRIVATE wsc_platform wsc_utf8 absl::algorithm_container absl::log absl::strings
   absl::synchronization absl::time)
 
 wsc_add_test(mdns_announcer_test wsc_discovery absl::synchronization)

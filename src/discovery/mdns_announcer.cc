@@ -16,6 +16,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "libwsc_server/asio.h"
+#include "libwsc_server/utf8.h"
 
 namespace wsc_server {
 namespace {
@@ -23,16 +24,6 @@ namespace {
 constexpr size_t kMaxLabel = 63;
 constexpr size_t kMaxTxtEntry = 255;
 constexpr std::chrono::seconds kRetryInterval{10};
-
-// `text` cut to at most `max` bytes, before a UTF-8 continuation byte.
-std::string_view CutUtf8(std::string_view text, size_t max) {
-  if (text.size() <= max) return text;
-  size_t end = max;
-  while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
-    --end;
-  }
-  return text.substr(0, end);
-}
 
 }  // namespace
 

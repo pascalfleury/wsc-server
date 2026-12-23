@@ -18,6 +18,7 @@
 #include "libwsc/wsc_constants.h"
 #include "libwsc_server/frame.h"
 #include "libwsc_server/packet_handler.h"
+#include "libwsc_server/utf8.h"
 
 namespace wsc_server {
 namespace {
@@ -174,7 +175,7 @@ void Session::SendData(const wsc::StateAnswer& answer) {
 void Session::SendError(uint32_t offending_id, const absl::Status& status) {
   const wsc::ErrorCode code =
       wsc::GetErrorCode(status).value_or(wsc::ErrorCode::kValidationFailed);
-  const std::string_view message = status.message().substr(0, kMaxErrorMessage);
+  const std::string_view message = CutUtf8(status.message(), kMaxErrorMessage);
   // Spec 07: the STATE_ERROR id is the offending packet's id when known.
   SendPacket({.flags = 0, .id = offending_id != 0 ? offending_id : NextId()},
              wsc::StateError{.code = code, .message = message, .context = "{}"},

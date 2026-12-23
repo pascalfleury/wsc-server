@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- A long error message to a console no longer ends in a broken character.
 - A client that keeps sending bad connections no longer fills the log.
 - The services on Windows and macOS no longer run with full rights, but as =LocalService= and as the new account =_wscserver=.
 - The Windows service writes its log to =%ProgramData%\wsc-server\wsc-server.log=, the macOS service to =/Library/Logs/wsc-server/wsc-server.log=, each limited to two files of 10 MB. The new flag =--log_file= does the same elsewhere.

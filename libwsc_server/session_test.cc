@@ -123,6 +123,17 @@ TEST_F(SessionTest, RepliesStateErrorWhenTheHandlerRejectsThePacketLater) {
   }
 }
 
+TEST_F(SessionTest, CutsALongErrorMessageBetweenCharacters) {
+  Receive(Channels(12, wsc::Protocol::kSacn));
+  session_.OnResult(handled_.packets.at(0).packet.header,
+                    wsc::Error(wsc::ErrorCode::kValidationFailed,
+                               std::string(199, 'x') + "\u00e9 and more"));
+  ASSERT_EQ(transport_.sent.size(), 1u);
+  const wsc::Packet reply = Sent(0);
+  EXPECT_EQ(std::get<wsc::StateError>(reply.body).message,
+            std::string(199, 'x'));
+}
+
 TEST_F(SessionTest, IgnoresResultsAfterClosing) {
   Receive(Channels(13, wsc::Protocol::kSacn, wsc::flags::kAck));
   clock_.Advance(absl::Seconds(6));
