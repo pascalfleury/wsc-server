@@ -4,6 +4,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+
+* 0.4.3 (2026-12-23)
 - A stale comment is gone; the server is unchanged.
 - Finding the target of an OSC, MIDI or feedback message takes less work.
 - A long error message to a console no longer ends in a broken character.
