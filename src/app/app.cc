@@ -15,7 +15,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/memory/memory.h"
 #include "absl/random/random.h"
@@ -235,15 +234,13 @@ bool App::RefreshNetwork() {
                               .get<std::vector<std::string>>());
 }
 
-App::Outcome App::WaitForStopOrRestart(absl::FunctionRef<void()> on_network) {
+App::Outcome App::WaitForStopOrRestart() {
   while (true) {
     if (const auto request = RequestWithin(options_.interfaces_check)) {
       return *request;
     }
-    if (!RefreshNetwork()) continue;
     // It may have brought what the settings asked for need.
-    if (fallback_) return Outcome::kAgain;
-    on_network();
+    if (RefreshNetwork() && fallback_) return Outcome::kAgain;
   }
 }
 
@@ -385,6 +382,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   absl::StatusOr<std::unique_ptr<UdpSender>> udp =
       UdpSender::Create(io, network->multicast);
   if (!udp.ok()) return udp.status();
+  // What uses the network follows its changes, for as long as it lives.
+  const NetworkInterfaces::Follower udp_follows =
+      network_.Follow([&udp](const NetworkInterfaces::Current& now) {
+        (*udp)->SetMulticastInterfaces(now.multicast);
+      });
   FeedbackRouter feedback(io.get_executor(), clock, settings_.feedback_routes,
                           {.events = live_->feedback_events,
                            .params = live_->feedback_params,
@@ -444,11 +446,18 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                        {.enabled = settings_.artnet_enabled,
                         .networks = &network_,
                         .devices = &artnet_devices});
+  const NetworkInterfaces::Follower artnet_follows =
+      network_.Follow([&artnet](const NetworkInterfaces::Current& now) {
+        artnet.Post([to = ArtNetBroadcasts(now.interfaces)](
+                        ArtNetStreams& streams, absl::Time) mutable {
+          streams.SetBroadcast(std::move(to));
+        });
+      });
   RETURN_IF_ERROR(router.Register(artnet));
-  // Art-Net output works without it, though strict mode then finds no
-  // nodes; another program may hold the port.
   // Made below, before the listener starts: it sends through the listener.
   std::optional<RdmAdapter> rdm;
+  // Art-Net output works without it, though strict mode then finds no
+  // nodes; another program may hold the port.
   absl::StatusOr<std::unique_ptr<ArtNetListener>> artnet_listener =
       ArtNetListener::Create(
           io.get_executor(),
@@ -475,6 +484,12 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                       const artnet::RdmPacket& packet) {
                  if (rdm) rdm->OnRdm(from, packet);
                }});
+  const NetworkInterfaces::Follower listener_follows = network_.Follow(
+      [&artnet_listener](const NetworkInterfaces::Current& now) {
+        if (artnet_listener.ok()) {
+          (*artnet_listener)->SetPollTo(ArtNetBroadcasts(now.interfaces));
+        }
+      });
   std::optional<usb_dmx::UsbRdm> usb_rdm;
   if (settings_.rdm_enabled) {
     usb_rdm = {.controller = ServerRdmUid(server_id_),
@@ -616,11 +631,12 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   }
 
   std::unique_ptr<SacnInput> sacn_input;
+  NetworkInterfaces::Follower input_follows;
   if (!settings_.sacn_input.empty()) {
     absl::StatusOr<std::unique_ptr<SacnInput>> input =
         SacnInput::Create(io.get_executor(), clock,
                           {.routes = settings_.sacn_input,
-                           .interface_address = settings_.sacn_input_interface,
+                           .interfaces = network->multicast,
                            .port = e131::kPort,
                            .own_cids = {sacn_cid},
                            .max_sources = live_->sacn_sources},
@@ -628,6 +644,10 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     if (!input.ok()) return input.status();
     sacn_input = *std::move(input);
     sacn_input->Start();
+    input_follows =
+        network_.Follow([&sacn_input](const NetworkInterfaces::Current& now) {
+          sacn_input->SetInterfaces(now.multicast);
+        });
     LOG(INFO) << "sACN input on UDP port " << sacn_input->port() << ", "
               << settings_.sacn_input.size() << " route(s)";
   }
@@ -648,6 +668,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   // After the sACN input: where a socket cannot bind to a group, the port's
   // unicast is the input's (SacnDiscovery::Create()).
   std::unique_ptr<SacnDiscovery> sacn_discovery;
+  NetworkInterfaces::Follower discovery_follows;
   std::optional<OscDevices> osc_finder;
   std::optional<MdnsBrowser> osc_browser;
   if (settings_.discovery_enabled) {
@@ -660,6 +681,10 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     if (discovery.ok()) {
       sacn_discovery = *std::move(discovery);
       sacn_discovery->Start();
+      discovery_follows = network_.Follow(
+          [&sacn_discovery](const NetworkInterfaces::Current& now) {
+            sacn_discovery->SetInterfaces(now.multicast);
+          });
     } else {
       LOG(WARNING) << "sACN sources are not listed: " << discovery.status();
     }
@@ -776,20 +801,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
             << server_id_.ToString() << " generation " << status_.generation()
             << " running, WebSocket on port " << (*ws)->port()
             << " /ws, JSON API on port " << api_->port() << " /api/v1";
-  const Outcome outcome = WaitForStopOrRestart([&] {
-    const std::shared_ptr<const NetworkInterfaces::Current> now =
-        network_.current();
-    std::vector<Ipv4Endpoint> broadcasts = ArtNetBroadcasts(now->interfaces);
-    (*udp)->SetMulticastInterfaces(now->multicast);
-    artnet.Post([broadcasts](ArtNetStreams& streams, absl::Time) mutable {
-      streams.SetBroadcast(std::move(broadcasts));
-    });
-    if (artnet_listener.ok()) {
-      (*artnet_listener)->SetPollTo(std::move(broadcasts));
-    }
-    if (sacn_discovery) sacn_discovery->SetInterfaces(now->multicast);
-    if (sacn_input) sacn_input->JoinAgain();
-  });
+  const Outcome outcome = WaitForStopOrRestart();
   locks_->locks().Pause(true);
   remove_info();
   ws->reset();  // closes the connections first

@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "absl/base/thread_annotations.h"
-#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/synchronization/mutex.h"
@@ -97,10 +96,9 @@ class App {
   void Announce(uint16_t port) ABSL_LOCKS_EXCLUDED(announce_mutex_);
   // Reads the network interfaces; returns whether those in use changed.
   bool RefreshNetwork();
-  // Until a stop or a restart request; meanwhile calls `on_network` after each
-  // change of the interfaces in use.
-  Outcome WaitForStopOrRestart(absl::FunctionRef<void()> on_network)
-      ABSL_LOCKS_EXCLUDED(mutex_);
+  // Until a stop or a restart request; meanwhile looks for changes of the
+  // network interfaces.
+  Outcome WaitForStopOrRestart() ABSL_LOCKS_EXCLUDED(mutex_);
 
   // The stop or restart request that is there or comes within `time`.
   std::optional<Outcome> RequestWithin(absl::Duration time)

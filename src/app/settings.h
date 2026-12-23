@@ -230,7 +230,6 @@ struct Settings {
   std::optional<rdmnet::BrokerHost> rdmnet_broker = std::nullopt;
   // E1.31 input (F-30..F-33); none: no sACN input socket.
   std::vector<SacnInputRoute> sacn_input;
-  std::array<uint8_t, 4> sacn_input_interface{};  // 0.0.0.0: OS default
   // USB DMX devices and their universes (D-36); none: devices are listed
   // but never written to.
   usb_dmx::UsbDmxConfig usb_dmx;

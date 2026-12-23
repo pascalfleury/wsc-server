@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -54,12 +55,29 @@ bool NetworkInterfaces::Refresh(const std::vector<std::string>& names) {
   if (!addresses.empty() || !names.empty()) {
     now.multicast = std::move(addresses);
   }
-  const absl::MutexLock lock(mutex_);
-  all_ = std::move(all);
-  if (now == *current_) return false;
+  const auto changed = std::make_shared<const Current>(std::move(now));
+  {
+    const absl::MutexLock lock(mutex_);
+    all_ = std::move(all);
+    if (*changed == *current_) return false;
+    current_ = changed;
+  }
   LOG(INFO) << "network interfaces:" << (text.empty() ? " none" : text);
-  current_ = std::make_shared<const Current>(std::move(now));
+  std::erase_if(followers_, [&changed](const auto& weak) {
+    const Follower follower = weak.lock();
+    if (follower == nullptr) return true;
+    (*follower)(*changed);
+    return false;
+  });
   return true;
+}
+
+NetworkInterfaces::Follower NetworkInterfaces::Follow(
+    std::function<void(const Current&)> tell) {
+  auto follower = std::make_shared<const std::function<void(const Current&)>>(
+      std::move(tell));
+  followers_.push_back(follower);
+  return follower;
 }
 
 std::shared_ptr<const NetworkInterfaces::Current> NetworkInterfaces::current()

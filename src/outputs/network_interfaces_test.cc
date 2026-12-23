@@ -54,6 +54,23 @@ TEST_F(NetworkInterfacesTest, IgnoresWhatIsNotNamed) {
   EXPECT_FALSE(network_.All()[1].used);
 }
 
+TEST_F(NetworkInterfacesTest, TellsItsFollowersOfEachChange) {
+  EXPECT_TRUE(network_.Refresh({}));
+  std::vector<size_t> counts;
+  NetworkInterfaces::Follower follower =
+      network_.Follow([&counts](const NetworkInterfaces::Current& now) {
+        counts.push_back(now.interfaces.size());
+      });
+  EXPECT_FALSE(network_.Refresh({}));
+  found_->push_back(kWifi);
+  EXPECT_TRUE(network_.Refresh({}));
+  EXPECT_THAT(counts, ElementsAre(2));
+  follower.reset();
+  found_->pop_back();
+  EXPECT_TRUE(network_.Refresh({}));
+  EXPECT_THAT(counts, ElementsAre(2));
+}
+
 // Levels for the lighting network must not go out on the Wi-Fi meanwhile.
 TEST_F(NetworkInterfacesTest, ANamedInterfaceMayBeMissing) {
   found_ = std::vector<Ipv4Interface>{kWifi};

@@ -289,14 +289,6 @@ std::vector<ValueError> CheckSacnInput(const Json& subtree) {
                       .message = std::string(route.message()),
                       .params = {{"value", text}}});
   }
-  const std::string interface = subtree["interface"].get<std::string>();
-  if (!interface.empty() && !ParseIpv4(interface)) {
-    errors.push_back(
-        {.path = "/inputs/sacn/interface",
-         .code = "bad_address",
-         .message = absl::StrCat("\"", interface, "\" is not a.b.c.d"),
-         .params = {{"value", interface}}});
-  }
   return errors;
 }
 
@@ -557,20 +549,14 @@ absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags,
                              "default: <in>:<out>), artnet or dmx512 (USB DMX "
                              "ports). sacn is sent multicast and artnet to "
                              "every node, or both unicast with "
-                             "@a.b.c.d[:port] at the end."}})},
-                  {"interface",
-                   Restart({{"type", "string"},
-                            {"maxLength", 15},
-                            {"description",
-                             "IPv4 address of the interface that joins the "
-                             "multicast groups; empty: chosen by the OS."}})}});
-             schema["x-error-codes"] = {{"bad_route", {"value"}},
-                                        {"bad_address", {"value"}}};
+                             "@a.b.c.d[:port] at the end."}})}});
+             schema["x-error-codes"] = {{"bad_route", {"value"}}};
              return schema;
            }(),
-       .defaults = {{"routes", Json::array()}, {"interface", ""}},
+       .defaults = {{"routes", Json::array()}},
        .check = CheckSacnInput,
-       .apply = nullptr},
+       .apply = nullptr,
+       .retired = {"interface"}},
       {.path = "/usb_dmx/devices",
        .schema = UsbDmxDevicesSchema(),
        .defaults = Json::object(),
@@ -746,7 +732,6 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
           cfg["outputs"]["rdm"]["exclude"].get<std::set<uint16_t>>(),
       .rdmnet_scope = cfg["outputs"]["rdm"]["rdmnet_scope"].get<std::string>(),
       .sacn_input = {},
-      .sacn_input_interface = {},
       .usb_dmx = {},
       .wsc_next = cfg["outputs"]["wsc"]["next"].get<std::string>(),
       .wsc_peers =
@@ -787,10 +772,6 @@ absl::StatusOr<Settings> ReadSettings(const Json& cfg) {
     if (!parsed.ok()) return parsed.status();
     settings.sacn_input.push_back(*parsed);
   }
-  // The node's check passed: empty, or an address.
-  settings.sacn_input_interface =
-      ParseIpv4(input["interface"].get<std::string>())
-          .value_or(std::array<uint8_t, 4>{});
   return settings;
 }
 

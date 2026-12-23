@@ -2,6 +2,7 @@
 # and one package per protocol.
 add_library(wsc_outputs
   datagram_sender.h device_table.cc device_table.h local_networks.cc local_networks.h
+  multicast_receiver.cc multicast_receiver.h
   network_interfaces.cc network_interfaces.h streams_adapter.h
   target_map.cc target_map.h udp_sender.cc udp_sender.h)
 wsc_target_defaults(wsc_outputs)
@@ -52,6 +53,7 @@ wsc_output(wsc wsc/wsc_link.cc wsc/wsc_link.h LINKS wsc_sessions)
 
 # <test> <library>: each test of a package, next to its code.
 foreach(pair device_table_test:wsc_outputs local_networks_test:wsc_outputs
+    multicast_receiver_test:wsc_outputs
     network_interfaces_test:wsc_outputs target_map_test:wsc_outputs
     streams_adapter_test:wsc_outputs
     artnet/artnet_streams_test:wsc_output_artnet

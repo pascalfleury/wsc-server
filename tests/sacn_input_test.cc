@@ -86,14 +86,14 @@ TEST(SacnInputTest, ConsoleUniverseComesOutAsTheRoutedUniverse) {
   ASSERT_TRUE(route.ok()) << route.status();
   auto input = SacnInput::Create(io.get_executor(), clock,
                                  {.routes = {*route},
-                                  .interface_address = {},
+                                  .interfaces = {},
                                   .port = 0,
                                   .own_cids = {kServerCid}},
                                  router, pool);
   ASSERT_TRUE(input.ok()) << input.status();
   (*input)->Start();
   io.run_for(std::chrono::milliseconds(10));  // receives
-  (*input)->JoinAgain();                      // the network changes
+  (*input)->SetInterfaces(std::nullopt);      // the network changes
   io.run_for(std::chrono::milliseconds(10));
   std::jthread runner([&io] { io.run(); });
 
@@ -146,8 +146,8 @@ TEST(SacnInputTest, LosesASilentConsoleByItsTimer) {
   ASSERT_TRUE(route.ok()) << route.status();
   auto input = SacnInput::Create(
       io.get_executor(), clock,
-      {.routes = {*route}, .interface_address = {}, .port = 0, .own_cids = {}},
-      router, pool);
+      {.routes = {*route}, .interfaces = {}, .port = 0, .own_cids = {}}, router,
+      pool);
   ASSERT_TRUE(input.ok()) << input.status();
   (*input)->Start();
   std::jthread runner([&io] { io.run(); });
@@ -182,29 +182,6 @@ TEST(SacnInputTest, LosesASilentConsoleByItsTimer) {
   runner.join();
   EXPECT_EQ(submitted, 1u);
   EXPECT_EQ(removed, 1u);
-}
-
-// Linux allows 20 groups per socket by default; more universes than that
-// are joined all the same.
-TEST(SacnInputTest, JoinsTheGroupsOfManyUniverses) {
-  asio::io_context io;
-  const SystemClock clock;
-  FramePool pool(clock);
-  Router router;
-  std::vector<SacnInputRoute> routes;
-  for (int universe = 1; universe <= 30; ++universe) {
-    auto route = ParseSacnInputRoute(absl::StrCat(universe, ":", universe));
-    ASSERT_TRUE(route.ok()) << route.status();
-    routes.push_back(*route);
-  }
-  auto input = SacnInput::Create(io.get_executor(), clock,
-                                 {.routes = routes,
-                                  .interface_address = {127, 0, 0, 1},
-                                  .port = 0,
-                                  .own_cids = {}},
-                                 router, pool);
-  ASSERT_TRUE(input.ok()) << input.status();
-  EXPECT_EQ((*input)->joined(), 30u);
 }
 
 }  // namespace

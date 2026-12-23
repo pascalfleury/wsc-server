@@ -317,9 +317,6 @@ TEST_F(AppTest, AddressesAreCheckedWhenSaved) {
   EXPECT_THAT(codes("/outputs/rdm/rdmnet_broker", "10.0.0.5:8888"), IsEmpty());
   EXPECT_THAT(codes("/outputs/rdm/rdmnet_broker", "[fe80::1]:8888"),
               ElementsAre("bad_address"));
-  EXPECT_THAT(codes("/inputs/sacn/interface", "10.0.0.5"), IsEmpty());
-  EXPECT_THAT(codes("/inputs/sacn/interface", "::1"),
-              ElementsAre("bad_address"));
 }
 
 TEST_F(AppTest, MidiSettingsAreCheckedWhenSaved) {

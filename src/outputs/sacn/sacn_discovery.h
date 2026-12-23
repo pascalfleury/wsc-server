@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "absl/status/statusor.h"
 #include "libwsc_server/asio.h"
@@ -15,6 +16,7 @@
 #include "src/core/uuid.h"
 #include "src/e131/e131.h"
 #include "src/outputs/device_table.h"
+#include "src/outputs/multicast_receiver.h"
 #include "src/outputs/network_interfaces.h"
 #include "src/outputs/sacn/sacn_sources.h"
 #include "src/platform/deadline_timer.h"
@@ -40,32 +42,27 @@ class SacnDiscovery final {
       const SacnDiscoveryOptions& options, DeviceTable& devices);
 
   // Starts receiving; call once.
-  void Start();
-  // Listens on these from now on, through a new socket: what a system does
-  // with the groups of an interface that goes and comes back differs.
-  // Thread-safe.
-  void SetInterfaces(MulticastInterfaces interfaces);
-  [[nodiscard]] uint16_t port() const { return port_; }
+  void Start() { receiver_->Start(); }
+  // Listens on these from now on. Thread-safe.
+  void SetInterfaces(MulticastInterfaces interfaces) {
+    receiver_->SetInterfaces(std::move(interfaces));
+  }
+  [[nodiscard]] uint16_t port() const { return receiver_->port(); }
 
  private:
-  SacnDiscovery(asio::strand<asio::any_io_executor> strand,
-                asio::ip::udp::socket socket, const Clock& clock,
+  SacnDiscovery(asio::strand<asio::any_io_executor> strand, const Clock& clock,
                 const SacnDiscoveryOptions& options, DeviceTable& devices);
 
-  void Receive();
-  void OnDatagram(std::span<const uint8_t> datagram, absl::Time now);
+  void OnDatagram(std::span<const uint8_t> datagram,
+                  const std::array<uint8_t, 4>& from, absl::Time now);
   void Tick(absl::Time now);
 
   asio::strand<asio::any_io_executor> strand_;
-  asio::ip::udp::socket socket_;
-  int opened_ = 0;  // counts the sockets
   DeadlineTimer timer_;
   const Clock& clock_;
-  uint16_t port_;
   const std::optional<Uuid> own_cid_;
   SacnSources sources_;
-  std::array<uint8_t, 1500> buffer_{};  // one Ethernet MTU
-  asio::ip::udp::endpoint from_;
+  std::unique_ptr<MulticastReceiver> receiver_;
 };
 
 }  // namespace wsc_server

@@ -81,9 +81,8 @@ ABSL_FLAG(std::vector<std::string>, usb_dmx, {},
           "USB DMX device and its universes, "
           "<serial|@location|key>=<kind|auto>:<universe>[+<universe>...], "
           "e.g. EN123456=auto:3+4; see tools/usb_dmx_list");
-ABSL_FLAG(std::string, sacn_input_interface, "",
-          "IPv4 address of the interface that joins the sACN input's "
-          "multicast groups. Default: chosen by the OS.");
+// The input follows /server/interfaces, as the outputs do.
+ABSL_RETIRED_FLAG(std::string, sacn_input_interface, "", "");
 
 namespace wsc_server {
 namespace {
@@ -122,8 +121,6 @@ config::Json CfgFlags() {
   set("artnet_strict", "/outputs/artnet/strict",
       absl::GetFlag(FLAGS_artnet_strict));
   set("sacn_input", "/inputs/sacn/routes", absl::GetFlag(FLAGS_sacn_input));
-  set("sacn_input_interface", "/inputs/sacn/interface",
-      absl::GetFlag(FLAGS_sacn_input_interface));
   return flags;
 }
 

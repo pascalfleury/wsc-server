@@ -23,7 +23,8 @@ using MulticastInterfaces = std::optional<std::vector<std::array<uint8_t, 4>>>;
 
 // The network interfaces that the server uses (D-47): those the operator
 // names, or all that can broadcast. Read again while the server runs.
-// Thread-safe, but for Refresh().
+// Thread-safe, but for Refresh()
+// and Follow().
 class NetworkInterfaces {
  public:
   using List = std::function<absl::StatusOr<std::vector<Ipv4Interface>>()>;
@@ -43,12 +44,19 @@ class NetworkInterfaces {
     bool used = false;
   };
 
+  // Until it is dropped, called with what is current after each change, by the
+  // thread that calls Refresh().
+  using Follower = std::shared_ptr<const std::function<void(const Current&)>>;
+
   explicit NetworkInterfaces(List list) : list_(std::move(list)) {}
 
   // Reads the interfaces; `names`: those to use, none: all. Returns whether
   // current() changed. When the OS does not answer, the last ones stay.
   bool Refresh(const std::vector<std::string>& names)
       ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // On the thread that calls Refresh().
+  [[nodiscard]] Follower Follow(std::function<void(const Current&)> tell);
 
   [[nodiscard]] std::shared_ptr<const Current> current() const
       ABSL_LOCKS_EXCLUDED(mutex_);
@@ -58,6 +66,8 @@ class NetworkInterfaces {
 
  private:
   const List list_;
+  std::vector<std::weak_ptr<const std::function<void(const Current&)>>>
+      followers_;
   mutable absl::Mutex mutex_;
   std::shared_ptr<const Current> current_ ABSL_GUARDED_BY(mutex_) =
       std::make_shared<const Current>();
