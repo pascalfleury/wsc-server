@@ -4,6 +4,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+
+* 0.4.4 (2026-12-24)
 - =wsc-send= no longer takes feedback from a device for the answer to its packet.
 - An RDM device that asks for more time is asked again a second later, not at once, which kept its DMX line busy.
 - When an sACN source sends fewer channels than before, the others go to 0 instead of staying at their last level.
