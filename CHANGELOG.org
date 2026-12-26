@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The plan has a phase for running the Gherkin specification on a developer's machine.
 - The documentation has a specification of the server in Gherkin, grouped by use case (=docs/gherkin/=).
 
 * 0.4.4 (2026-12-24)
