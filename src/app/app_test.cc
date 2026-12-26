@@ -35,6 +35,7 @@
 #include "src/app/settings.h"
 #include "src/common/config_error.h"
 #include "src/config/config_store.h"
+#include "src/config/param.h"
 #include "src/memory/frame_pool.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/usb_dmx_config.h"
@@ -298,7 +299,7 @@ TEST_F(AppTest, LiveSettingsAreInTheSchema) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
   const LiveSettings live;
-  EXPECT_EQ(live.all.size(), 20u);
+  EXPECT_EQ(live.all.size(), 28u);
   for (const config::LiveParam* param : live.all) {
     const std::string path = absl::StrCat(param->node(), "/", param->key());
     const auto schema = (*app)->store().Schema(path);
@@ -478,6 +479,46 @@ TEST_F(AppTest, RestartBuildsANewGenerationFromTheSavedSettings) {
   EXPECT_EQ((*app)->info().Get("/server/last_restart").value(), nullptr);
   EXPECT_TRUE((*app)->info().Get("/sessions").ok());  // the new generation's
   EXPECT_TRUE(running.Stop().ok());
+}
+
+TEST_F(AppTest, RatesAreCheckedWhenSavedAndNeedNoRestart) {
+  auto opened = config::ConfigStore::Open(options_.state_dir / "config.json");
+  ASSERT_TRUE(opened.ok()) << opened.status();
+  config::ConfigStore& store = **opened;
+  LiveSettings live;
+  ASSERT_TRUE(RegisterSettings(store, config::Json::object(), live).ok());
+  using testing::ElementsAre;
+  struct Rates {
+    std::string_view output;
+    const config::RateParam& max;
+    const config::RateParam& min;
+  };
+  for (const Rates& rates :
+       {Rates{"sacn", live.sacn_max_rate, live.sacn_min_rate},
+        Rates{"artnet", live.artnet_max_rate, live.artnet_min_rate},
+        Rates{"dmx512", live.dmx512_max_rate, live.dmx512_min_rate}}) {
+    const auto patch = [&](const config::Json& value) {
+      return store.Patch(absl::StrCat("/outputs/", rates.output), value)
+          .status();
+    };
+    EXPECT_EQ(rates.max.Get(), absl::Seconds(1) / 44);
+    EXPECT_EQ(rates.min.Get(), absl::Seconds(1));
+    EXPECT_THAT(Codes(patch({{"max_rate_hz", 45}})), ElementsAre("maximum"));
+    EXPECT_THAT(Codes(patch({{"min_rate_hz", 0}})), ElementsAre("minimum"));
+    EXPECT_THAT(Codes(patch({{"max_rate_hz", 10}, {"min_rate_hz", 11}})),
+                ElementsAre("min_above_max"));
+    EXPECT_TRUE(patch({{"max_rate_hz", 20}, {"min_rate_hz", 2}}).ok());
+    EXPECT_EQ(rates.max.Get(), absl::Milliseconds(50));
+    EXPECT_EQ(rates.min.Get(), absl::Milliseconds(500));
+  }
+  EXPECT_THAT(Codes(store.Patch("/outputs/osc/max_rate_hz", 1001).status()),
+              ElementsAre("maximum"));
+  EXPECT_EQ(live.osc_max_rate.Get(), absl::Milliseconds(10));
+  ASSERT_TRUE(store.Patch("/outputs/osc/max_rate_hz", 50).ok());
+  ASSERT_TRUE(store.Patch("/outputs/midi/max_rate_hz", 25).ok());
+  EXPECT_EQ(live.osc_max_rate.Get(), absl::Milliseconds(20));
+  EXPECT_EQ(live.midi_max_rate.Get(), absl::Milliseconds(40));
+  EXPECT_TRUE(store.PendingRestart().empty());
 }
 
 TEST_F(AppTest, RangeTablesApplyAtTheNextRestart) {

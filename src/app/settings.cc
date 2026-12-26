@@ -199,13 +199,23 @@ void CheckRanges(const Json& ranges, std::string_view at, Universes universes,
   }
 }
 
-// The checks of an output node that has `ranges` and `loss_action`.
+// The checks of a DMX-family output's node; DMX512 has no `loss_action`.
 std::function<std::vector<ValueError>(const Json&)> CheckOutput(
     std::string path, Universes universes) {
   return [path = std::move(path), universes](const Json& output) {
     std::vector<ValueError> errors;
     CheckRanges(output["ranges"], absl::StrCat(path, "/ranges"), universes,
-                output["loss_action"] == "release", errors);
+                output.value("loss_action", "hold") == "release", errors);
+    // Repeats faster than the maximum would break it.
+    const int min = output["min_rate_hz"].get<int>();
+    const int max = output["max_rate_hz"].get<int>();
+    if (min > max) {
+      errors.push_back({.path = absl::StrCat(path, "/min_rate_hz"),
+                        .code = "min_above_max",
+                        .message = absl::StrCat("min_rate_hz ", min,
+                                                " is above max_rate_hz ", max),
+                        .params = {{"min", min}, {"max", max}}});
+    }
     return errors;
   };
 }
@@ -467,6 +477,7 @@ std::vector<Node> Nodes() {
   const Settings defaults;
   const Json none = Json::object();
   const Json empty = Json::array();
+  const Json rate_errors = {{"min_above_max", {"min", "max"}}};
   return {
       {.path = "/server",
        .settings =
@@ -512,6 +523,7 @@ std::vector<Node> Nodes() {
                      Into(&Settings::sacn_loss_action, ToLossAction)},
                     {"ranges", none, RangesSchema(kSacnUniverses),
                      Into(&Settings::sacn_ranges, ToRanges)}},
+       .error_codes = rate_errors,
        .check = CheckOutput("/outputs/sacn", kSacnUniverses)},
       {.path = "/outputs/artnet",
        .settings = {{"enabled", defaults.artnet_enabled,
@@ -531,6 +543,7 @@ std::vector<Node> Nodes() {
                      Flag("Follow Art-Net 4 to the letter instead of doing as "
                           "QLC+ does (D-38)."),
                      Into(&Settings::artnet_strict)}},
+       .error_codes = rate_errors,
        .check = CheckOutput("/outputs/artnet", kPortAddresses)},
       {.path = "/outputs/wsc",
        .settings =
@@ -584,13 +597,8 @@ std::vector<Node> Nodes() {
       {.path = "/outputs/dmx512",
        .settings = {{"ranges", none, RangesSchema(kWscUniverses),
                      Into(&Settings::dmx512_ranges, ToRanges)}},
-       .check =
-           [](const Json& output) {
-             std::vector<ValueError> errors;
-             CheckRanges(output["ranges"], "/outputs/dmx512/ranges",
-                         kWscUniverses, false, errors);
-             return errors;
-           }},
+       .error_codes = rate_errors,
+       .check = CheckOutput("/outputs/dmx512", kWscUniverses)},
       {.path = "/outputs/osc",
        .settings = {{"map", empty, Restart(OscMapSchema()),
                      Into(&Settings::osc_map, ReadOscMap)}}},

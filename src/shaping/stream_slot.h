@@ -43,11 +43,12 @@ class StreamSlot {
   // When Poll() has something to send next; InfiniteFuture when nothing will
   // be due until the next Update().
   [[nodiscard]] absl::Time NextDeadline() const {
-    if (dirty_) return last_sent_ + limits_.min_send_interval;
+    if (dirty_) return last_sent_ + limits_.min_send_interval.Get();
     // A zero keepalive interval means no repeats at all: falls through to
     // InfiniteFuture() below.
-    if (has_front_ && limits_.keepalive_interval > absl::ZeroDuration()) {
-      return last_sent_ + limits_.keepalive_interval;
+    const absl::Duration keepalive = limits_.keepalive_interval.Get();
+    if (has_front_ && keepalive > absl::ZeroDuration()) {
+      return last_sent_ + keepalive;
     }
     return absl::InfiniteFuture();
   }

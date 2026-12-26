@@ -1,13 +1,18 @@
 #include "src/outputs/dmx512/dmx512_adapter.h"
 
 #include <array>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "libwsc/error.h"
@@ -87,10 +92,12 @@ class Dmx512AdapterTest : public testing::Test {
   std::shared_ptr<FakeDmxPort> pro_ = std::make_shared<FakeDmxPort>(1);
   std::shared_ptr<FakeDmxPort> max_ = std::make_shared<FakeDmxPort>(2);
   std::shared_ptr<FakeReplySink> sink_ = std::make_shared<FakeReplySink>();
-  UniverseStreamConfig config_{.limits = {},
-                               .merge = {},
-                               .loss_action = LossAction::kRelease,
-                               .ranges = {}};
+  UniverseStreamConfig config_{
+      .limits = {.min_send_interval = absl::ZeroDuration(),
+                 .keepalive_interval = absl::ZeroDuration()},
+      .merge = {},
+      .loss_action = LossAction::kRelease,
+      .ranges = {}};
   Metrics metrics_;
   Dmx512Adapter adapter_{io_.get_executor(), clock_, config_, directory_,
                          metrics_};
@@ -121,6 +128,33 @@ TEST_F(Dmx512AdapterTest, TheAddressNarrowsThePortsOfTheUniverse) {
                      "3", "sent"})
                 .value(),
             2u);
+}
+
+TEST_F(Dmx512AdapterTest, KeepsTheRatesOfDmxByDefault) {
+  Dmx512Adapter adapter(io_.get_executor(), clock_, UniverseStreamConfig(),
+                        directory_, metrics_);
+  const std::vector<uint8_t> first = {1};
+  const std::vector<uint8_t> second = {2};
+  for (const std::vector<uint8_t>& values : {first, second}) {
+    Message message = Channels(3, values, wsc::AddrType::kNone, {});
+    message.reply = sink_;
+    adapter.Submit(std::move(message));
+    Poll();
+  }
+  EXPECT_EQ(pro_->frames.size(), 1u);  // the second is too early
+  const auto run_until_sent = [this](size_t frames) {  // the adapter's timer
+    io_.restart();
+    const absl::Time end = absl::Now() + absl::Seconds(5);
+    while (pro_->frames.size() < frames && absl::Now() < end) {
+      io_.run_one_for(std::chrono::milliseconds(100));
+    }
+    return pro_->frames.size();
+  };
+  clock_.Advance(absl::Seconds(1) / 44);
+  ASSERT_EQ(run_until_sent(2), 2u);
+  EXPECT_EQ(pro_->frames[1][0], 2);
+  clock_.Advance(absl::Seconds(1));
+  EXPECT_EQ(run_until_sent(3), 3u);  // repeated
 }
 
 TEST_F(Dmx512AdapterTest, NoPortOrAnUnpluggedPortIsNoRoute) {

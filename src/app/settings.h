@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -31,6 +32,38 @@ namespace wsc_server {
 // what clients and devices on the network can make the server hold; a lowered
 // one refuses new things and drops nothing.
 struct LiveSettings {
+  // The rates of an output (F-24): of each universe of the DMX family, of each
+  // parameter of an event output, which repeats nothing.
+  static config::NumberParam::Spec UniverseMaxRate(std::string_view path) {
+    return {.path = path,
+            .initial = 44,  // the most that a full universe has on a DMX line
+            .min = 1,
+            .max = 44,
+            .description =
+                "Frames a second that a universe is sent at most; of updates "
+                "that come faster, only the latest is sent. An Open DMX "
+                "interface sends 30 at most."};
+  }
+  static config::NumberParam::Spec UniverseMinRate(std::string_view path) {
+    return {.path = path,
+            .initial = 1,  // sACN receivers give up after 2.5 s
+            .min = 1,
+            .max = 44,
+            .description =
+                "Frames a second that a universe is sent at least: without "
+                "news, its last levels are repeated. Not above max_rate_hz."};
+  }
+  static config::NumberParam::Spec ParamMaxRate(std::string_view path) {
+    return {.path = path,
+            .initial = 100,
+            .min = 1,
+            .max = 1000,
+            .description =
+                "Messages a second that each parameter is sent at most; of "
+                "updates that come faster, only the latest is sent. Cues are "
+                "not limited."};
+  }
+
   std::vector<config::LiveParam*> all;  // first: the others add themselves
   config::ValueParam<std::string> name{
       all,
@@ -181,6 +214,21 @@ struct LiveSettings {
        .max = 65536,
        .description = "RDM commands sent through RDMnet that wait for an "
                       "answer; past that, the oldest is forgotten."}};
+  config::RateParam sacn_max_rate{all,
+                                  UniverseMaxRate("/outputs/sacn/max_rate_hz")};
+  config::RateParam sacn_min_rate{all,
+                                  UniverseMinRate("/outputs/sacn/min_rate_hz")};
+  config::RateParam artnet_max_rate{
+      all, UniverseMaxRate("/outputs/artnet/max_rate_hz")};
+  config::RateParam artnet_min_rate{
+      all, UniverseMinRate("/outputs/artnet/min_rate_hz")};
+  config::RateParam dmx512_max_rate{
+      all, UniverseMaxRate("/outputs/dmx512/max_rate_hz")};
+  config::RateParam dmx512_min_rate{
+      all, UniverseMinRate("/outputs/dmx512/min_rate_hz")};
+  config::RateParam osc_max_rate{all, ParamMaxRate("/outputs/osc/max_rate_hz")};
+  config::RateParam midi_max_rate{all,
+                                  ParamMaxRate("/outputs/midi/max_rate_hz")};
   config::Param<absl::Duration> artnet_poll{
       all,
       absl::Milliseconds(1),

@@ -9,6 +9,7 @@
 
 #include "absl/base/thread_annotations.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/time.h"
 #include "libwsc_server/value.h"
 #include "src/config/json_pointer.h"
 
@@ -100,6 +101,16 @@ class Param final : public NumberParam, public Value<T> {
 
  private:
   const T unit_;
+};
+
+// Messages a second, read as the time between two of them.
+class RateParam final : public NumberParam, public Value<absl::Duration> {
+ public:
+  using NumberParam::NumberParam;
+
+  [[nodiscard]] absl::Duration Get() const override {
+    return absl::Seconds(1) / number();
+  }
 };
 
 // Any other value that a Json converts to, such as a text.

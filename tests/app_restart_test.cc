@@ -181,6 +181,76 @@ TEST_F(AppRestartTest, SendsACueAsTheMappedOscMessage) {
             std::string_view("/eos/cue/42/fire\0\0\0\0,\0\0\0", 24));
 }
 
+// A stream follows a new rate from its next frame on, without a restart: at 10
+// repeats a second, five frames take far less than the four seconds of the
+// default.
+TEST_F(AppRestartTest, AppliesARateToARunningStream) {
+  const auto app = App::Create(
+      {.state_dir = dir_,
+       .cfg_flags = {
+           {"server",
+            {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}}}});
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  std::thread runner([&] { (*app)->Run(stop.get_token()).IgnoreError(); });
+  const absl::Cleanup join = [&] {
+    stop.request_stop();
+    runner.join();
+  };
+  ASSERT_TRUE(WaitForGeneration(**app, 1));
+  const auto port = (*app)->info().Get("/server/port").value().get<int>();
+  Client client(absl::StrCat("ws://127.0.0.1:", port, "/ws"));
+  ASSERT_TRUE(client.WaitOpen());
+
+  asio::io_context io;
+  for (const auto protocol : {wsc::Protocol::kSacn, wsc::Protocol::kArtNet}) {
+    asio::ip::udp::socket device(io,
+                                 {asio::ip::make_address_v4("127.0.0.1"), 0});
+    device.non_blocking(true);
+    const uint16_t to_port = device.local_endpoint().port();
+    const std::array<uint8_t, 6> to = {127,
+                                       0,
+                                       0,
+                                       1,
+                                       static_cast<uint8_t>(to_port >> 8),
+                                       static_cast<uint8_t>(to_port & 0xFF)};
+    constexpr std::array<uint8_t, 1> kLevels = {255};
+    client.Send(EncodeOrDie(
+        {.header = {.flags = wsc::flags::kTransport | wsc::flags::kGateway,
+                    .id = 1},
+         .transport =
+             wsc::TransportDescriptor{.protocol = protocol,
+                                      .iface = wsc::Iface::kUdp,
+                                      .addr_type = wsc::AddrType::kIpv4,
+                                      .addr_data = to,
+                                      .params = {}},
+         .body = wsc::StreamChannels{
+             .universe = 1, .start_channel = 1, .values = kLevels}}));
+    std::array<char, 1024> buffer{};
+    int frames = 0;
+    const absl::Time end = absl::Now() + absl::Seconds(3);
+    while (frames < 5 && absl::Now() < end) {
+      asio::error_code ec;
+      device.receive(asio::buffer(buffer), 0, ec);
+      if (ec) {
+        absl::SleepFor(absl::Milliseconds(5));
+      } else {
+        ++frames;
+        if (frames == 1) {
+          const std::string_view output =
+              protocol == wsc::Protocol::kSacn ? "sacn" : "artnet";
+          ASSERT_TRUE((*app)
+                          ->store()
+                          .Patch(absl::StrCat("/outputs/", output),
+                                 {{"min_rate_hz", 10}})
+                          .ok());
+        }
+      }
+    }
+    EXPECT_EQ(frames, 5) << static_cast<int>(protocol);
+  }
+}
+
 // The way back: an OSC message arrives over UDP and reaches the client.
 // Waits up to 5 s for a STATE_ANSWER whose JSON data `matches`, among those of
 // `query_id`; null when none comes. (The computer's own devices also report.)

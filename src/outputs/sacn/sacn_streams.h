@@ -28,14 +28,7 @@ namespace wsc_server {
 struct SacnConfig {
   Uuid cid;  // SacnCid(); one per output (D-28)
   std::string source_name = "wsc-server";
-  // 44 Hz at most, repeated at least every second (ADAPTERS.org); priority +
-  // HTP merge, hold on loss (D-22, D-23).
-  UniverseStreamConfig stream = {
-      .limits = {.min_send_interval = absl::Seconds(1) / 44,
-                 .keepalive_interval = absl::Seconds(1)},
-      .merge = {},
-      .loss_action = LossAction::kHold,
-      .ranges = {}};
+  UniverseStreamConfig stream = {};
   // Streams at once; a held stream lives until a user ends it.
   Live<size_t> max_streams = 1024;
 };

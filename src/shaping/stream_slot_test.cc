@@ -2,19 +2,41 @@
 
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
+#include "libwsc_server/value.h"
 #include "src/metrics/metrics.h"
 #include "src/shaping/policy.h"
 
 namespace wsc_server {
 namespace {
 
-constexpr RateLimits kLimits = {.min_send_interval = absl::Milliseconds(25),
-                                .keepalive_interval = absl::Seconds(1)};
+const RateLimits kLimits = {.min_send_interval = absl::Milliseconds(25),
+                            .keepalive_interval = absl::Seconds(1)};
 const absl::Time kStart = absl::UnixEpoch();
 
 int Sent(StreamSlot<int>& slot, absl::Time now) {
   const int* value = slot.Poll(now);
   return value != nullptr ? *value : -1;  // -1: nothing sent
+}
+
+struct Setting : Value<absl::Duration> {
+  explicit Setting(absl::Duration initial) : value(initial) {}
+  [[nodiscard]] absl::Duration Get() const override { return value; }
+  absl::Duration value;
+};
+
+TEST(StreamSlotTest, FollowsItsRatesWhileItRuns) {
+  Setting shortest(absl::Milliseconds(25));
+  Setting longest(absl::Seconds(1));
+  StreamSlot<int> slot(
+      {.min_send_interval = shortest, .keepalive_interval = longest});
+  slot.Update(1);
+  ASSERT_EQ(Sent(slot, kStart), 1);
+  longest.value = absl::Milliseconds(100);
+  EXPECT_EQ(slot.NextDeadline(), kStart + absl::Milliseconds(100));
+  slot.Update(2);
+  shortest.value = absl::Milliseconds(50);
+  EXPECT_EQ(Sent(slot, kStart + absl::Milliseconds(49)), -1);
+  EXPECT_EQ(Sent(slot, kStart + absl::Milliseconds(50)), 2);
 }
 
 TEST(StreamSlotTest, SendsNothingBeforeTheFirstUpdate) {

@@ -37,7 +37,7 @@ Feature: Rates of the outputs
       And no update waits in a queue
 
     @F-22 @F-24
-    Scenario Outline: Maximum rates
+    Scenario Outline: Maximum rates without settings
       Then <stream> sends at most <rate>
 
       Examples:
@@ -50,6 +50,24 @@ Feature: Rates of the outputs
         | a MIDI parameter               | one message each 10 milliseconds   |
         | a feedback value of a session  | one message each 10 milliseconds   |
 
+    @F-22 @F-24
+    Scenario Outline: The maximum rate of an output can be set
+      When a client sets "<path>" to <value>
+      Then without a restart, <stream> sends at most <value> times a second
+
+      Examples:
+        | path                        | value | stream                   |
+        | /outputs/sacn/max_rate_hz   | 30    | each sACN universe       |
+        | /outputs/artnet/max_rate_hz | 20    | each Art-Net universe    |
+        | /outputs/dmx512/max_rate_hz | 25    | each universe of a port  |
+        | /outputs/osc/max_rate_hz    | 50    | each OSC parameter       |
+        | /outputs/midi/max_rate_hz   | 50    | each MIDI parameter      |
+
+    @F-22
+    Scenario: An Open DMX port keeps its own limit
+      Given "/outputs/dmx512/max_rate_hz" is 44
+      Then an Enttec Open DMX port still sends at most 30 frames a second
+
   Rule: Minimum rate
 
     @F-20 @F-21
@@ -58,6 +76,30 @@ Feature: Rates of the outputs
       When nothing changes any more
       Then the last levels are sent again once a second as long as the stream lives
       And "repeats" in the metrics counts them
+
+    @F-21 @F-24
+    Scenario Outline: The minimum rate of an output can be set
+      Given levels that do not change any more
+      When a client sets "/outputs/<output>/min_rate_hz" to 5
+      Then from its next frame on, each universe of <output> is sent 5 times a second, without a restart
+
+      Examples:
+        | output |
+        | sacn   |
+        | artnet |
+        | dmx512 |
+
+    @F-24 @F-71
+    Scenario Outline: Rates that are refused
+      When a client saves <values> for the output <output>
+      Then the change is refused with the code <code>
+
+      Examples:
+        | output | values                              | code          |
+        | sacn   | max_rate_hz 45                      | maximum       |
+        | artnet | min_rate_hz 0                       | minimum       |
+        | dmx512 | max_rate_hz 10 and min_rate_hz 11   | min_above_max |
+        | osc    | max_rate_hz 1001                    | maximum       |
 
     @F-21 @F-23
     Scenario Outline: What is never repeated
@@ -125,9 +167,9 @@ Feature: Rates of the outputs
         | the OSC output     | parameters |
 
     @F-24 @doc_differs
-    Scenario: Rates cannot be set
-      # F-24 wants them overridable per adapter and per stream.
-      Then no setting changes the rates of an output or a stream
+    Scenario: Rates of one universe cannot be set
+      # F-24 wants them overridable per stream too; planned in PLAN.org.
+      Then no setting changes the rates of a single universe or parameter
 
     @N-03
     Scenario: Many universes at full rate

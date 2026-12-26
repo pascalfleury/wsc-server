@@ -103,6 +103,7 @@ Feature: Settings
         | /server/name                        | at once                             |
         | /server/interfaces                  | at once, within 5 seconds           |
         | /outputs/artnet/poll_ms             | at once                             |
+        | /outputs/sacn/max_rate_hz           | at once                             |
         | /discovery/osc_refresh_s            | at once                             |
         | /discovery/osc_timeout_ms           | at once                             |
         | /limits/streams                     | at once                             |
@@ -139,12 +140,20 @@ Feature: Settings
         | /server/interfaces            | up to 64 names, empty for all            | empty         |
         | /outputs/sacn/merge           | "htp" or "ltp"                           | "htp"         |
         | /outputs/sacn/loss_action     | "hold" or "release"                      | "hold"        |
+        | /outputs/sacn/max_rate_hz     | 1 to 44                                  | 44            |
+        | /outputs/sacn/min_rate_hz     | 1 to 44, not above max_rate_hz           | 1             |
         | /outputs/artnet/enabled       | true or false                            | true          |
         | /outputs/artnet/merge         | "htp" or "ltp"                           | "htp"         |
         | /outputs/artnet/loss_action   | "hold" or "release"                      | "hold"        |
         | /outputs/artnet/sync          | true or false                            | false         |
         | /outputs/artnet/strict        | true or false                            | false         |
         | /outputs/artnet/poll_ms       | 1000 to 10000                            | 2500          |
+        | /outputs/artnet/max_rate_hz   | 1 to 44                                  | 44            |
+        | /outputs/artnet/min_rate_hz   | 1 to 44, not above max_rate_hz           | 1             |
+        | /outputs/dmx512/max_rate_hz   | 1 to 44                                  | 44            |
+        | /outputs/dmx512/min_rate_hz   | 1 to 44, not above max_rate_hz           | 1             |
+        | /outputs/osc/max_rate_hz      | 1 to 1000                                | 100           |
+        | /outputs/midi/max_rate_hz     | 1 to 1000                                | 100           |
         | /outputs/rdm/enabled          | true or false                            | false         |
         | /outputs/rdm/exclude          | Port-Addresses, 0 to 32767               | empty         |
         | /outputs/rdm/rdmnet_scope     | 1 to 62 bytes                            | "default"     |
@@ -210,7 +219,7 @@ Feature: Settings
 
       Examples:
         | what                                                  |
-        | the rates of an output or a stream (F-24)             |
+        | the rates of one universe or parameter (F-24)         |
         | the network interface of one protocol (F-52)          |
         | universes of fewer than 512 channels (F-27)           |
         | the sizes and times of the frame pool (D-26)          |

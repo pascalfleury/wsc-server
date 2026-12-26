@@ -33,14 +33,7 @@ constexpr absl::Duration NodeTimeout(absl::Duration poll_interval) {
 }
 
 struct ArtNetConfig {
-  // 44 Hz at most, repeated at least every second (ADAPTERS.org); priority +
-  // HTP merge, hold on loss (D-22, D-23).
-  UniverseStreamConfig stream = {
-      .limits = {.min_send_interval = absl::Seconds(1) / 44,
-                 .keepalive_interval = absl::Seconds(1)},
-      .merge = {},
-      .loss_action = LossAction::kHold,
-      .ranges = {}};
+  UniverseStreamConfig stream = {};
   // Broadcast an ArtSync after each round of ArtDmx, so that nodes in sync
   // mode output all universes of the round together.
   bool sync = false;

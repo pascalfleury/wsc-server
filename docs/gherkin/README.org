@@ -8,35 +8,35 @@ There is no program that runs these files; the tests of the server are in =src/=
 * Organisation
 One folder for each use case. The use cases are the chapters of [[file:../FUNCTIONAL.org][FUNCTIONAL.org]]; linked servers come from D-46, the tools from [[file:../PLAN.org][PLAN.org]].
 
-| Folder                            | Use case                                                             | Requirements                             |
-|-----------------------------------+----------------------------------------------------------------------+------------------------------------------|
-| 01-find-and-identify-a-server     | A console finds the server on the network and knows it again         | F-01..F-03, F-60, F-61                   |
-| 02-control-from-a-wsc-console     | A console connects and sends packets; the server checks and routes   | F-10..F-19                               |
-| 03-send-only-changes              | Senders send only changes; the server keeps the devices fed          | F-20..F-25, N-01..N-03                   |
-| 04-share-a-target-safely          | Several consoles control one target, and what happens when one is lost | F-26..F-29                             |
-| 05-drive-devices                  | sACN, Art-Net, USB DMX, OSC, MIDI and timecode outputs               | F-50, F-51, F-56                         |
-| 06-keep-a-legacy-sacn-console     | A console that only knows sACN drives the outputs                    | F-30..F-33                               |
-| 07-get-feedback-at-the-console    | MIDI and OSC messages of the devices reach the consoles              | F-40, F-41, F-44                         |
-| 08-manage-rdm-devices             | A console finds, reads and sets RDM devices                          | F-42, F-43, F-45, F-46                   |
-| 09-see-the-downstream-devices     | Lists of the devices behind the server                               | F-53..F-55                               |
-| 10-reach-outputs-on-other-servers | A next hop and peers output what this server cannot                  | D-46                                     |
-| 11-configure-the-server           | Settings, the JSON API, restarts, limits and network interfaces      | F-52, F-70..F-72                         |
-| 12-install-and-operate            | Packages, the service, the command line, logs and counters           | F-80..F-83, N-01..N-06                   |
-| 13-test-with-the-tools            | =wsc-send=, =wsc-load= and =usb_dmx_list=                            | N-03                                     |
+| Folder                            | Use case                                                               | Requirements           |
+|-----------------------------------+------------------------------------------------------------------------+------------------------|
+| 01-find-and-identify-a-server     | A console finds the server on the network and knows it again           | F-01..F-03, F-60, F-61 |
+| 02-control-from-a-wsc-console     | A console connects and sends packets; the server checks and routes     | F-10..F-19             |
+| 03-send-only-changes              | Senders send only changes; the server keeps the devices fed            | F-20..F-25, N-01..N-03 |
+| 04-share-a-target-safely          | Several consoles control one target, and what happens when one is lost | F-26..F-29             |
+| 05-drive-devices                  | sACN, Art-Net, USB DMX, OSC, MIDI and timecode outputs                 | F-50, F-51, F-56       |
+| 06-keep-a-legacy-sacn-console     | A console that only knows sACN drives the outputs                      | F-30..F-33             |
+| 07-get-feedback-at-the-console    | MIDI and OSC messages of the devices reach the consoles                | F-40, F-41, F-44       |
+| 08-manage-rdm-devices             | A console finds, reads and sets RDM devices                            | F-42, F-43, F-45, F-46 |
+| 09-see-the-downstream-devices     | Lists of the devices behind the server                                 | F-53..F-55             |
+| 10-reach-outputs-on-other-servers | A next hop and peers output what this server cannot                    | D-46                   |
+| 11-configure-the-server           | Settings, the JSON API, restarts, limits and network interfaces        | F-52, F-70..F-72       |
+| 12-install-and-operate            | Packages, the service, the command line, logs and counters             | F-80..F-83, N-01..N-06 |
+| 13-test-with-the-tools            | =wsc-send=, =wsc-load= and =usb_dmx_list=                                    | N-03                   |
 
 * Tags
-| Tag            | Meaning                                                                       |
-|----------------+-------------------------------------------------------------------------------|
-| =@F-xx=, =@N-xx= | requirement in FUNCTIONAL.org                                               |
-| =@D-xx=        | decision in [[file:../DECISIONS.org][DECISIONS.org]]                                                     |
-| =@doc_differs= | the documents say something else; a comment in the scenario says what          |
-| =@not_built=   | planned or left out on purpose; the scenario says what happens without it     |
+| Tag          | Meaning                                                                   |
+|--------------+---------------------------------------------------------------------------|
+| =@F-xx=, =@N-xx= | requirement in FUNCTIONAL.org                                             |
+| =@D-xx=        | decision in [[file:../DECISIONS.org][DECISIONS.org]]                                                 |
+| =@doc_differs= | the documents say something else; a comment in the scenario says what     |
+| =@not_built=   | planned or left out on purpose; the scenario says what happens without it |
 
 The first lines of each file name its sources. To find the scenarios of a requirement: =grep -rn '@F-26' docs/gherkin=.
 
 * Where the documents and the server differ
 Settings that are described but do not exist:
-1. F-24: the rates of an output or a stream cannot be set.
+1. F-24: the rates can be set for each output, not for each stream.
 2. F-27, D-27, DATAPATH.org: there is no option =partial_dmx=.
 3. DATAPATH.org: =max_sources= of an output stream is fixed at 8.
 4. DATAPATH.org: =max_slot_waste=, =slot_idle_timeout= and =max_pool_bytes= of the frame pool are fixed. (Its open points name this.)

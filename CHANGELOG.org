@@ -4,6 +4,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- New settings for the rates of each output: =max_rate_hz= and =min_rate_hz= for sACN, Art-Net and USB DMX, =max_rate_hz= per parameter for OSC and MIDI. They apply at once, without a restart.
+- The USB DMX output keeps to 44 frames a second, and repeats the levels once a second; it did neither, and left it to the interface.
 - The plan has a phase for running the Gherkin specification on a developer's machine.
 - The documentation has a specification of the server in Gherkin, grouped by use case (=docs/gherkin/=).
 

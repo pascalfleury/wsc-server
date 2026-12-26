@@ -30,7 +30,7 @@ namespace wsc_server {
 struct OscConfig {
   std::vector<OscMapping> map;  // the first entry that matches is used
   // Per parameter; the updates between two sends are coalesced.
-  absl::Duration min_send_interval = absl::Milliseconds(10);
+  Live<absl::Duration> min_send_interval = absl::Milliseconds(10);
   Live<size_t> max_streams = 1024;  // parameters at once
 };
 

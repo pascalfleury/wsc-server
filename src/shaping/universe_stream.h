@@ -31,7 +31,7 @@ enum class LossAction : uint8_t {
 using RangeTables = absl::flat_hash_map<uint16_t, RangeTable>;
 
 struct UniverseStreamConfig {
-  RateLimits limits;
+  RateLimits limits = DmxRates();
   UniverseMerge::Config merge;
   // kHold: each channel range applies its own loss action (D-23).
   LossAction loss_action = LossAction::kHold;

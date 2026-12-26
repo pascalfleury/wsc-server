@@ -137,6 +137,8 @@ CLOSED: [2026-12-22 Tue 00:17]
 
 * WIP Phase 12 — Hardening
 - [X] Load test: many universes at 44 Hz (N-03): =wsc-load= (=tools/wsc_load/=), and a small run of it in CTest; 1000 universes through a release build on a PC: every one at 43.5 Hz or more, 99% of the packets within 24 ms, about 0.75 of a core
+- [X] Rates per output (F-24): =max_rate_hz= and =min_rate_hz= in the cfg of the sACN, Art-Net and DMX512 outputs, =max_rate_hz= per parameter for OSC and MIDI
+- [ ] Rates per universe (F-24), for one device that cannot keep up: =/outputs/{sacn,artnet,dmx512}/rates=, keyed by the universe as =ranges= is: ={"3": {"max_rate_hz": 20, "min_rate_hz": 2}}=. A missing value is the output's; the same limits and =min_above_max= check, on the values that result. =UniverseStream= picks its =RateLimits= by universe where it picks its range table. OSC and MIDI: per map entry, only if somebody needs it
 - [ ] API authentication (F-72): the access rules (ACL) are still to be decided
 - [X] Packaging per OS (D-41): deb and rpm, a macOS =.pkg=, MSI, built with CPack from the =WSC_*= metadata (=assets/=)
 

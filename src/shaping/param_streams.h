@@ -36,7 +36,7 @@ class ParamStreams {
  public:
   using Loss = ParamLoss<Value>;
 
-  ParamStreams(absl::Duration min_send_interval, StreamCounters counters,
+  ParamStreams(Live<absl::Duration> min_send_interval, StreamCounters counters,
                Live<size_t> max_streams = std::numeric_limits<size_t>::max())
       : limits_{.min_send_interval = min_send_interval,
                 .keepalive_interval = absl::ZeroDuration()},
@@ -122,16 +122,21 @@ class ParamStreams {
         next = std::min(next, deadline);
       }
     }
+    // Not by deadline: the interval may change while this sorts.
     std::ranges::stable_sort(due_, {}, [](const auto* entry) {
-      return entry->second.slot.NextDeadline();
+      return entry->second.slot.last_sent();
     });
     for (auto* entry : due_) {
       const absl::Time ready = ready_at(entry->first);
       if (ready > now) {
         next = std::min(next, ready);
-      } else if (const Value* value = entry->second.slot.Poll(now)) {
+        continue;
+      }
+      if (const Value* value = entry->second.slot.Poll(now)) {
         send(entry->first, *value);
       }
+      // Still waits when the interval has just grown.
+      next = std::min(next, entry->second.slot.NextDeadline());
     }
     return next;
   }

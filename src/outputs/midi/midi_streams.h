@@ -15,6 +15,7 @@
 #include "libwsc/address.h"
 #include "libwsc/packet.h"
 #include "libwsc/types.h"
+#include "libwsc_server/value.h"
 #include "src/metrics/metrics.h"
 #include "src/midi/midi.h"
 #include "src/midi/midi_sender.h"
@@ -28,7 +29,7 @@ namespace wsc_server {
 struct MidiConfig {
   std::vector<MidiMapping> map;  // the first entry that matches is used
   // Per parameter; the updates between two sends are coalesced.
-  absl::Duration min_send_interval = absl::Milliseconds(10);
+  Live<absl::Duration> min_send_interval = absl::Milliseconds(10);
 };
 
 // The logic of the MIDI output (ADAPTERS.org "MIDI"), run by a

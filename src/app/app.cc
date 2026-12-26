@@ -408,6 +408,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
 
   const Uuid sacn_cid = SacnCid(server_id_, "default");
   SacnConfig sacn_config{.cid = sacn_cid};
+  sacn_config.stream.limits = {.min_send_interval = live_->sacn_max_rate,
+                               .keepalive_interval = live_->sacn_min_rate};
   sacn_config.stream.merge.arbitration = settings_.sacn_arbitration;
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
   sacn_config.stream.ranges = settings_.sacn_ranges;
@@ -446,6 +448,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
           (*artnet_listener)->SetActive(active);
         }
       }};
+  artnet_config.stream.limits = {.min_send_interval = live_->artnet_max_rate,
+                                 .keepalive_interval = live_->artnet_min_rate};
   artnet_config.stream.merge.arbitration = settings_.artnet_arbitration;
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   artnet_config.stream.ranges = settings_.artnet_ranges;
@@ -562,6 +566,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   // Before what its callbacks use goes.
   const absl::Cleanup stop_usb_dmx = [&usb_dmx] { usb_dmx.Stop(); };
   UniverseStreamConfig dmx512_config;
+  dmx512_config.limits = {.min_send_interval = live_->dmx512_max_rate,
+                          .keepalive_interval = live_->dmx512_min_rate};
   dmx512_config.ranges = settings_.dmx512_ranges;
   dmx512_config.locks = &locks_->locks();
   Dmx512Adapter dmx512(io.get_executor(), clock, std::move(dmx512_config),
@@ -569,8 +575,10 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   RETURN_IF_ERROR(router.Register(dmx512));
   OscAdapter osc(
       io.get_executor(), clock,
-      {.map = settings_.osc_map, .max_streams = live_->streams}, **udp,
-      metrics_,
+      {.map = settings_.osc_map,
+       .min_send_interval = live_->osc_max_rate,
+       .max_streams = live_->streams},
+      **udp, metrics_,
       {.enabled = true, .networks = &network_, .devices = &osc_devices});
   RETURN_IF_ERROR(router.Register(osc));
   MidiPorts midi_ports(
@@ -585,8 +593,10 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     midi_devices.Replace(
         MidiDevices(midi_ports.Outputs(), midi_ports.Inputs()));
   });
-  MidiAdapter midi(io.get_executor(), clock, {.map = settings_.midi_map},
-                   midi_ports, metrics_, {.devices = &midi_devices});
+  MidiAdapter midi(
+      io.get_executor(), clock,
+      {.map = settings_.midi_map, .min_send_interval = live_->midi_max_rate},
+      midi_ports, metrics_, {.devices = &midi_devices});
   RETURN_IF_ERROR(router.Register(midi));
 
   std::optional<WscLink> next_hop;
