@@ -60,13 +60,15 @@ struct LockedRange {
   friend bool operator==(const LockedRange&, const LockedRange&) = default;
 };
 
-// The channels of a DMX-family universe to send, from channel 1.
+// The levels of a DMX-family universe.
 struct UniverseFrame {
   std::array<uint8_t, UniverseBuffer::kChannels> data{};
-  size_t size = 0;
+  // The highest channel that a source wrote or a range holds; 0 above it.
+  size_t extent = 0;
 
-  [[nodiscard]] std::span<const uint8_t> channels() const {
-    return std::span(data).first(size);
+  // Channels 1 up to extent.
+  [[nodiscard]] std::span<const uint8_t> written() const {
+    return std::span(data).first(extent);
   }
   friend bool operator==(const UniverseFrame&, const UniverseFrame&) = default;
 };
@@ -81,8 +83,7 @@ class UniverseMerge {
   struct Config {
     Arbitration arbitration = Arbitration::kPriorityHtp;  // outside ranges
     Live<size_t> max_sources = 8;
-    bool partial_dmx = false;  // F-27
-    RangeTable ranges;         // checked when saved (F-29)
+    RangeTable ranges;  // checked when saved (F-29)
     // Locked from the start, also where `ranges` has no exclusive range: the
     // settings that run may lack the table (a fallback).
     std::vector<LockedRange> locks = {};
@@ -114,8 +115,7 @@ class UniverseMerge {
   // The highest source priority; 0 when empty.
   [[nodiscard]] uint8_t priority() const;
 
-  // The merge of the winning sources: all channels, or with partial_dmx
-  // channels 1 up to the largest extent among them.
+  // The merge of the winning sources; its extent is the largest among them.
   [[nodiscard]] UniverseFrame Merged() const;
 
  private:

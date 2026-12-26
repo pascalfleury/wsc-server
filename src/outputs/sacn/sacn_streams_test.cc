@@ -19,6 +19,8 @@
 #include "src/e131/e131.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/shaping/policy.h"
+#include "src/shaping/universe_stream.h"
 #include "testing/fake_datagram_sender.h"
 
 namespace wsc_server {
@@ -170,7 +172,9 @@ TEST_F(SacnStreamsTest, RefusesStreamsOverTheLimit) {
 
 TEST_F(SacnStreamsTest, PartialDmxSendsUpToTheHighestChannel) {
   SacnConfig config{.cid = SacnCid(kServerId, "main")};
-  config.stream.merge.partial_dmx = true;
+  config.stream.policy = [](uint16_t /*universe*/) {
+    return UniversePolicy{.rates = DmxRates(), .partial_dmx = true};
+  };
   SacnStreams partial(config, sender_, metrics_);
   const std::vector<uint8_t> values(75, 9);
   ASSERT_TRUE(partial.Apply(kSource, Channels(1, 50, values)).ok());

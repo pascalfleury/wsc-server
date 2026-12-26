@@ -351,7 +351,7 @@ Vendor-class devices (after phase 5) add a =UsbLink= interface (control and bulk
 =0x7E label len_lsb len_msb data... 0xE7=. Our labels:
 | Label  | Name                   | Data                                                  |
 |--------+------------------------+-------------------------------------------------------|
-| =0x06= | send DMX, port 1       | start code =0x00= + slots; length = slots + 1         |
+| =0x06= | send DMX, port 1       | start code =0x00= + 24 to 512 slots; length = slots + 1 |
 | =0xA9= | send DMX, port 2 (Mk2) | as =0x06=                                             |
 | =0x64+n= | DMXKing send DMX, physical port n (from 0) | as =0x06=                       |
 | =0x0D= | Mk2: set API key       | =AD 88 D0 C8= (QLC+ sends it before port assignment)  |

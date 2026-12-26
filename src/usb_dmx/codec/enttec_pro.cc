@@ -46,16 +46,18 @@ absl::StatusOr<size_t> EncodeDmx(uint8_t label, std::span<const uint8_t> slots,
     return absl::InvalidArgumentError(
         absl::StrCat("DMX frame of ", slots.size(), " slots"));
   }
-  const size_t size = kOverhead + 1 + slots.size();
+  const size_t length = 1 + std::max(slots.size(), kMinSlots);
+  const size_t size = kOverhead + length;
   if (out.size() < size) {
     return absl::InvalidArgumentError("Pro message buffer too small");
   }
   out[0] = kStartOfMessage;
   out[1] = label;
-  out[2] = static_cast<uint8_t>((slots.size() + 1) & 0xFF);
-  out[3] = static_cast<uint8_t>((slots.size() + 1) >> 8);
+  out[2] = static_cast<uint8_t>(length & 0xFF);
+  out[3] = static_cast<uint8_t>(length >> 8);
   out[4] = 0x00;  // START code
   std::ranges::copy(slots, out.begin() + 5);
+  std::ranges::fill(out.first(size - 1).subspan(5 + slots.size()), 0);
   out[size - 1] = kEndOfMessage;
   return size;
 }

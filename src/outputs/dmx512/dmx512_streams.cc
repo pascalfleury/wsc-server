@@ -99,11 +99,11 @@ absl::Status Dmx512Streams::Apply(SourceId source, const wsc::Packet& packet) {
 absl::Time Dmx512Streams::Tick(absl::Time now) {
   return streams_.Poll(
       now,
-      [](uint32_t /*id*/, const UniverseStream& /*universe*/,
+      [](uint32_t /*id*/, const UniverseStream& universe,
          const std::shared_ptr<usb_dmx::DmxPort>& port,
          const UniverseFrame& frame) {
         // An unplugged port keeps its frame for the replug.
-        (void)port->Send(frame.channels());
+        (void)port->Send(universe.ChannelsOf(frame));
       },
       kGiveBack);
 }

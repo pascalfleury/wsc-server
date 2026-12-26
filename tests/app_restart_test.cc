@@ -185,8 +185,9 @@ TEST_F(AppRestartTest, SendsACueAsTheMappedOscMessage) {
 // A stream follows a new rate from its next frame on, without a restart: at 10
 // repeats a second, five frames take far less than the four seconds of the
 // default. First the rate of the universe, then that of the output, once the
-// universe has none of its own.
-TEST_F(AppRestartTest, AppliesARateToARunningStream) {
+// universe has none of its own. With each comes partial_dmx, which shortens the
+// repeats of channel 3 to three channels.
+TEST_F(AppRestartTest, AppliesSettingsToARunningStream) {
   const auto app = App::Create(
       {.state_dir = dir_,
        .cfg_flags = {
@@ -205,9 +206,11 @@ TEST_F(AppRestartTest, AppliesARateToARunningStream) {
   ASSERT_TRUE(client.WaitOpen());
 
   asio::io_context io;
-  const config::Json of_universe = {{"rates", {{"1", {{"min_rate_hz", 10}}}}}};
-  const config::Json of_output = {{"rates", {{"1", nullptr}}},
-                                  {"min_rate_hz", 10}};
+  const config::Json of_universe = {
+      {"universes", {{"1", {{"min_rate_hz", 10}, {"partial_dmx", true}}}}}};
+  const config::Json of_output = {{"universes", {{"1", nullptr}}},
+                                  {"min_rate_hz", 10},
+                                  {"partial_dmx", true}};
   for (const auto& [protocol, rate] :
        {std::pair(wsc::Protocol::kSacn, of_universe),
         std::pair(wsc::Protocol::kSacn, of_output),
@@ -234,17 +237,19 @@ TEST_F(AppRestartTest, AppliesARateToARunningStream) {
                                       .addr_data = to,
                                       .params = {}},
          .body = wsc::StreamChannels{
-             .universe = 1, .start_channel = 1, .values = kLevels}}));
+             .universe = 1, .start_channel = 3, .values = kLevels}}));
     std::array<char, 1024> buffer{};
     int frames = 0;
+    size_t size = 0;
     const absl::Time end = absl::Now() + absl::Seconds(3);
     while (frames < 5 && absl::Now() < end) {
       asio::error_code ec;
-      device.receive(asio::buffer(buffer), 0, ec);
+      const size_t received = device.receive(asio::buffer(buffer), 0, ec);
       if (ec) {
         absl::SleepFor(absl::Milliseconds(5));
       } else {
         ++frames;
+        size = received;
         if (frames == 1) {
           const std::string_view output =
               protocol == wsc::Protocol::kSacn ? "sacn" : "artnet";
@@ -256,6 +261,8 @@ TEST_F(AppRestartTest, AppliesARateToARunningStream) {
       }
     }
     EXPECT_EQ(frames, 5) << static_cast<int>(protocol) << " " << rate;
+    // The header; Art-Net sends an even number of channels.
+    EXPECT_EQ(size, protocol == wsc::Protocol::kSacn ? 126u + 3u : 18u + 4u);
   }
   EXPECT_TRUE((*app)->store().PendingRestart().empty());
 }

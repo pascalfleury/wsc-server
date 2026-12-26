@@ -163,9 +163,9 @@ absl::Time ArtNetStreams::Tick(absl::Time now) {
   const absl::Time forget = ForgetSilentNodes(now);
   const absl::Time send = streams_.Poll(
       now,
-      [&](const Key& key, const UniverseStream& /*universe*/,
-          Sequence& sequence, const UniverseFrame& frame) {
-        sent |= SendFrame(key, sequence, frame);
+      [&](const Key& key, const UniverseStream& universe, Sequence& sequence,
+          const UniverseFrame& frame) {
+        sent |= SendFrame(key, sequence, universe.ChannelsOf(frame));
       },
       kNothing);
   UpdateActive();
@@ -179,14 +179,12 @@ absl::Time ArtNetStreams::Tick(absl::Time now) {
 }
 
 bool ArtNetStreams::SendFrame(const Key& key, Sequence& sequence,
-                              const UniverseFrame& frame) {
+                              std::span<const uint8_t> slots) {
   // 1-255; 0 would turn the receiver's reordering off.
   sequence = static_cast<uint8_t>(sequence % 255 + 1);
-  const absl::StatusOr<size_t> size =
-      artnet::EncodeDmx({.sequence = sequence,
-                         .port_address = key.port_address,
-                         .slots = frame.channels()},
-                        packet_);
+  const absl::StatusOr<size_t> size = artnet::EncodeDmx(
+      {.sequence = sequence, .port_address = key.port_address, .slots = slots},
+      packet_);
   if (!size.ok()) {
     send_errors_.Add();
     LOG_EVERY_N_SEC(WARNING, 5)

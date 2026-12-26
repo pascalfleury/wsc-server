@@ -103,6 +103,34 @@ class Param final : public NumberParam, public Value<T> {
   const T unit_;
 };
 
+// On or off.
+class FlagParam final : public LiveParam, public Value<bool> {
+ public:
+  struct Spec {
+    std::string_view path;
+    bool initial;
+    std::string_view description;
+  };
+
+  FlagParam(std::vector<LiveParam*>& all, const Spec& spec)
+      : LiveParam(all, spec.path), spec_(spec), on_(spec.initial) {}
+
+  [[nodiscard]] Json Schema() const override {
+    return {{"type", "boolean"}, {"description", spec_.description}};
+  }
+  [[nodiscard]] Json Initial() const override { return spec_.initial; }
+  void Set(const Json& value) override {
+    on_.store(value.get<bool>(), std::memory_order_relaxed);
+  }
+  [[nodiscard]] bool Get() const override {
+    return on_.load(std::memory_order_relaxed);
+  }
+
+ private:
+  const Spec spec_;
+  std::atomic<bool> on_;
+};
+
 // Messages a second, read as the time between two of them.
 class RateParam final : public NumberParam, public Value<absl::Duration> {
  public:

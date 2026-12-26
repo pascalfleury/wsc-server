@@ -3,7 +3,7 @@ add_library(wsc_app app.cc app.h feedback_settings.cc feedback_settings.h
   info.cc info.h lock_file.cc lock_file.h midi_settings.cc midi_settings.h
   osc_settings.cc osc_settings.h
   settings.cc settings.h target_map_settings.cc target_map_settings.h
-  universe_rates.cc universe_rates.h)
+  universe_settings.cc universe_settings.h)
 wsc_target_defaults(wsc_app)
 target_link_libraries(wsc_app PUBLIC wsc_api wsc_config wsc_core wsc_discovery wsc_outputs
   wsc_feedback wsc_midi_ports wsc_peers
@@ -19,4 +19,4 @@ target_link_libraries(wsc_app PUBLIC wsc_api wsc_config wsc_core wsc_discovery w
 wsc_add_test(app_test wsc_app wsc_asio wsc_codec wsc_testing absl::synchronization)
 wsc_add_test(info_test wsc_app)
 wsc_add_test(lock_file_test wsc_app)
-wsc_add_test(universe_rates_test wsc_app)
+wsc_add_test(universe_settings_test wsc_app)

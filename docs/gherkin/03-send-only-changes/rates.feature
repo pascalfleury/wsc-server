@@ -92,7 +92,7 @@ Feature: Rates of the outputs
     @F-24
     Scenario Outline: One universe has rates of its own
       Given universes 3 and 4 of <output>, with levels that change 44 times a second
-      When a client sets "/outputs/<output>/rates" to {"3": {"max_rate_hz": 20}}
+      When a client sets "/outputs/<output>/universes" to {"3": {"max_rate_hz": 20}}
       Then without a restart, universe 3 is sent at most 20 times a second
       And universe 4 keeps the rates of the output
       And the minimum rate of universe 3 is still that of the output
@@ -108,7 +108,7 @@ Feature: Rates of the outputs
     @F-24 @F-71
     Scenario Outline: Rates of a universe that are refused
       Given the output <output> has max_rate_hz 44 and min_rate_hz 5
-      When a client saves the entry <entry> in its "rates"
+      When a client saves the entry <entry> in its "universes"
       Then the change is refused with the code <code>
 
       Examples:
@@ -194,11 +194,6 @@ Feature: Rates of the outputs
         | the sACN output    | streams    |
         | the Art-Net output | streams    |
         | the OSC output     | parameters |
-
-    @F-24 @doc_differs
-    Scenario: Rates of one parameter cannot be set
-      # F-24 wants them overridable for each stream of every output.
-      Then no setting changes the rate of a single OSC or MIDI parameter
 
     @N-03
     Scenario: Many universes at full rate

@@ -9,6 +9,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
 #include "absl/time/time.h"
+#include "libwsc_server/value.h"
 #include "src/metrics/metrics.h"
 #include "src/shaping/policy.h"
 #include "src/shaping/range_locks.h"
@@ -31,10 +32,16 @@ enum class LossAction : uint8_t {
 // Channel range tables by universe (D-23).
 using RangeTables = absl::flat_hash_map<uint16_t, RangeTable>;
 
+// How the streams of a universe send.
+struct UniversePolicy {
+  RateLimits rates = DmxRates();
+  // Sends channels 1 up to the highest that was written, not all (F-27).
+  Live<bool> partial_dmx = false;
+};
+
 struct UniverseStreamConfig {
-  // The rates of the streams of a universe.
-  std::function<RateLimits(uint16_t universe)> limits =
-      [](uint16_t /*universe*/) { return DmxRates(); };
+  std::function<UniversePolicy(uint16_t universe)> policy =
+      [](uint16_t /*universe*/) { return UniversePolicy(); };
   UniverseMerge::Config merge;
   // kHold: each channel range applies its own loss action (D-23).
   LossAction loss_action = LossAction::kHold;
@@ -86,6 +93,11 @@ class UniverseStream {
 
   // The frame to send now, or nullptr; see StreamSlot::Poll().
   const UniverseFrame* Poll(absl::Time now) { return slot_.Poll(now); }
+  // What to send of `frame`.
+  [[nodiscard]] std::span<const uint8_t> ChannelsOf(
+      const UniverseFrame& frame) const {
+    return policy_.partial_dmx.Get() ? frame.written() : frame.data;
+  }
   [[nodiscard]] absl::Time NextDeadline() const { return slot_.NextDeadline(); }
   // The priority of the last merge, kept while the loss action holds.
   [[nodiscard]] uint8_t priority() const { return priority_; }
@@ -94,6 +106,7 @@ class UniverseStream {
   void Publish();
 
   StreamName name_;
+  UniversePolicy policy_;
   RangeLocks* locks_;
   LossAction loss_action_;
   UniverseMerge merge_;

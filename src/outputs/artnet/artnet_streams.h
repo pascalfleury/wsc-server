@@ -146,7 +146,7 @@ class ArtNetStreams {
   absl::Time ForgetSilentNodes(absl::Time now);
   // Returns whether anything was sent.
   bool SendFrame(const Key& key, Sequence& sequence,
-                 const UniverseFrame& frame);
+                 std::span<const uint8_t> slots);
   // An MC packet: to the subscribers of `port_address` when strict, else to
   // every broadcast address. Returns whether anything was sent.
   bool SendToAll(std::span<const uint8_t> datagram, uint16_t port_address);

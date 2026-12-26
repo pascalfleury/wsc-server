@@ -43,7 +43,7 @@ A WSC gateway server that:
 - F-21 :: Per cyclic output stream (DMX family, cyclic fieldbus data), a *minimum rate*: the last value is repeated to keep the stream alive. Event and transactional protocols have no repeats.
 - F-22 :: Per output stream, a *maximum rate*: excess updates are coalesced (only the latest is sent), never queued.
 - F-23 :: Discrete events (cues, notes, tunnels) are rate-limited in FIFO order and are never dropped by coalescing nor repeated.
-- F-24 :: Each output protocol supplies default rates; the config API can override them per adapter and per stream.
+- F-24 :: Each output protocol supplies default rates. For the DMX family (sACN, Art-Net, DMX512) the config API can override them per output and per universe. OSC and MIDI do not need settable rates.
 - F-25 :: Shaping follows the protocol's delivery model: cyclic, event or transactional (details in [[file:DATAPATH.org][DATAPATH.org]], D-21). Transactional targets get one request in flight, retries and timeouts.
 
 * Several sources on one target

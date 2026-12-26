@@ -102,7 +102,7 @@ absl::Status UniverseMerge::Apply(SourceId source, uint8_t priority,
 bool UniverseMerge::Remove(SourceId source) {
   const auto it = std::ranges::find(sources_, source, &Source::id);
   if (it == sources_.end()) return false;
-  const std::span<const uint8_t> last = it->buffer.Frame(false);
+  const std::span<const uint8_t> last = it->buffer.channels();
   for (Exclusive& range : exclusives_) {
     if (range.owner != source) continue;
     for (size_t i = range.first - 1; i < range.last; ++i) {
@@ -123,7 +123,7 @@ bool UniverseMerge::Remove(SourceId source) {
 
 UniverseFrame UniverseMerge::LossFrame(const UniverseFrame& last) const {
   UniverseFrame frame = last;
-  size_t extent = last.size;
+  size_t extent = last.extent;
   for (size_t i = 0; i < frame.data.size(); ++i) {
     if (merge_[i] == ChannelRange::Merge::kExclusive || Locked(i + 1, i + 1)) {
       frame.data[i] = held_[i];
@@ -134,7 +134,7 @@ UniverseFrame UniverseMerge::LossFrame(const UniverseFrame& last) const {
     }
     extent = std::max(extent, i + 1);
   }
-  frame.size = config_.partial_dmx ? extent : frame.data.size();
+  frame.extent = extent;
   return frame;
 }
 
@@ -174,7 +174,7 @@ UniverseFrame UniverseMerge::Merged() const {
   for (const Source& s : sources_) {
     if (s.priority != top) continue;
     extent = std::max(extent, s.buffer.extent());
-    const std::span<const uint8_t> channels = s.buffer.Frame(false);
+    const std::span<const uint8_t> channels = s.buffer.channels();
     for (size_t i = 0; i < channels.size(); ++i) {
       switch (merge_[i]) {
         case ChannelRange::Merge::kHtp:
@@ -196,7 +196,7 @@ UniverseFrame UniverseMerge::Merged() const {
   for (const Exclusive& range : exclusives_) {
     const Source* owner = range.owner ? Find(*range.owner) : nullptr;
     const std::span<const uint8_t> values =
-        owner != nullptr ? owner->buffer.Frame(false)
+        owner != nullptr ? owner->buffer.channels()
                          : std::span<const uint8_t>(held_);
     for (size_t i = range.first - 1; i < range.last; ++i) {
       frame.data[i] = values[i];
@@ -213,7 +213,7 @@ UniverseFrame UniverseMerge::Merged() const {
               frame.data.begin() + (lock.first - 1));
     extent = std::max<size_t>(extent, lock.last);
   }
-  frame.size = config_.partial_dmx ? extent : frame.data.size();
+  frame.extent = extent;
   return frame;
 }
 

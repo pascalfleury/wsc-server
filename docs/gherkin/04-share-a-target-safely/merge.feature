@@ -52,10 +52,68 @@ Feature: Several sources on one universe
       When a client sends STREAM_CHANNELS with the count 0
       Then it is accepted and changes no level
 
-    @F-27 @doc_differs
-    Scenario: Shorter universes cannot be asked for
-      # F-27 names an option "partial_dmx".
-      Then no setting makes an output send fewer than 512 channels
+    @F-27 @D-27
+    Scenario Outline: An output that sends only what was written
+      Given "/outputs/<output>/partial_dmx" is true
+      When a source sends the channels 50 to 124 at 200
+      Then the output sends the channels 1 to 124
+      And the channels 1 to 49 are 0
+
+      Examples:
+        | output |
+        | sacn   |
+        | artnet |
+        | dmx512 |
+
+    @F-27 @D-27
+    Scenario: The length follows the sources that count
+      Given "/outputs/sacn/partial_dmx" is true
+      And source A sends the channels 1 to 124, and source B the channels 1 to 10, with the same priority
+      Then the output sends 124 channels
+      When source A is lost
+      Then the output sends 10 channels
+
+    @F-27 @D-27
+    Scenario: When the last source is lost, its channels stay
+      Given "/outputs/sacn/partial_dmx" is true and the loss action is "hold"
+      And one source that sends the channels 1 to 124
+      When that source is lost
+      Then the output goes on with 124 channels
+
+    @F-27 @F-29
+    Scenario: A locked range counts for the length
+      Given "/outputs/sacn/partial_dmx" is true
+      And the exclusive range 200 to 210 of the universe is locked
+      When a source sends the channels 1 to 10
+      Then the output sends 210 channels
+
+    @F-27 @D-27
+    Scenario: Shorter frames without a restart
+      Given a universe of 512 channels that nobody changes any more, of which 1 to 10 were written
+      When a client sets "partial_dmx" of its output to true
+      Then its next repeat has 10 channels, without a restart
+      When a client sets it to false
+      Then its next repeat has 512 channels again
+
+    @F-24 @F-27
+    Scenario: Shorter frames for one universe
+      Given "/outputs/artnet/partial_dmx" is false
+      When a client sets "/outputs/artnet/universes" to {"3": {"partial_dmx": true}}
+      Then universe 3 is sent up to its highest written channel
+      And every other universe is sent with 512 channels
+
+    @F-27 @D-27
+    Scenario Outline: The fewest channels that a protocol takes
+      Given "partial_dmx" of the output is true
+      When a source sends only the channels 1 to 3
+      Then <output> gets <count> channels, and the added ones are 0
+
+      Examples:
+        | output                           | count |
+        | a sACN receiver                  | 3     |
+        | an Art-Net node                  | 4     |
+        | an Enttec DMX USB Pro            | 24    |
+        | an Enttec Open DMX               | 3     |
 
   Rule: Priority comes first
 

@@ -95,10 +95,12 @@ class Dmx512AdapterTest : public testing::Test {
   std::shared_ptr<FakeDmxPort> max_ = std::make_shared<FakeDmxPort>(2);
   std::shared_ptr<FakeReplySink> sink_ = std::make_shared<FakeReplySink>();
   UniverseStreamConfig config_{
-      .limits =
+      .policy =
           [](uint16_t /*universe*/) {
-            return RateLimits{.min_send_interval = absl::ZeroDuration(),
-                              .keepalive_interval = absl::ZeroDuration()};
+            return UniversePolicy{
+                .rates = {.min_send_interval = absl::ZeroDuration(),
+                          .keepalive_interval = absl::ZeroDuration()},
+                .partial_dmx = false};
           },
       .merge = {},
       .loss_action = LossAction::kRelease,
@@ -164,9 +166,10 @@ TEST_F(Dmx512AdapterTest, KeepsTheRatesOfDmxByDefault) {
 
 TEST_F(Dmx512AdapterTest, FollowsARateThatChanges) {
   FakeValue<absl::Duration> shortest(absl::Seconds(1));
-  config_.limits = [&](uint16_t /*universe*/) {
-    return RateLimits{.min_send_interval = shortest,
-                      .keepalive_interval = absl::ZeroDuration()};
+  config_.policy = [&](uint16_t /*universe*/) {
+    return UniversePolicy{.rates = {.min_send_interval = shortest,
+                                    .keepalive_interval = absl::ZeroDuration()},
+                          .partial_dmx = true};
   };
   Dmx512Adapter adapter(io_.get_executor(), clock_, config_, directory_,
                         metrics_);
@@ -179,6 +182,7 @@ TEST_F(Dmx512AdapterTest, FollowsARateThatChanges) {
     return pro_->frames.size();
   };
   EXPECT_EQ(submit(), 1u);
+  EXPECT_THAT(pro_->frames[0], ElementsAre(1));  // partial_dmx
   clock_.Advance(absl::Milliseconds(100));
   EXPECT_EQ(submit(), 1u);  // waits
   shortest.value = absl::Milliseconds(100);

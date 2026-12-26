@@ -29,12 +29,8 @@ class UniverseBuffer {
   // The highest channel written so far; 0 when nothing was written.
   [[nodiscard]] size_t extent() const { return extent_; }
 
-  // The channels to send: all kChannels by default, or with `partial_dmx`
-  // channels 1 up to extent() (sACN, Art-Net and DMX512 accept short frames
-  // but no start offset).
-  [[nodiscard]] std::span<const uint8_t> Frame(bool partial_dmx) const {
-    return std::span(channels_).first(partial_dmx ? extent_ : kChannels);
-  }
+  // All kChannels.
+  [[nodiscard]] std::span<const uint8_t> channels() const { return channels_; }
 
  private:
   std::array<uint8_t, kChannels> channels_{};

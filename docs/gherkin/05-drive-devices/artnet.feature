@@ -53,7 +53,7 @@ Feature: Art-Net 4 output
 
     @F-50 @D-27
     Scenario: Fields
-      Then ArtDmx has the protocol version 14, Physical 0 and 512 channels
+      Then ArtDmx has the protocol version 14, Physical 0 and 512 channels, or an even number from 2 on with "partial_dmx"
       And its sequence counts from 1 to 255 and then from 1 again
 
     @F-50

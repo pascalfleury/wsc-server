@@ -186,7 +186,7 @@ Feature: DMX512 through USB interfaces
     @F-24
     Scenario: Enttec Open DMX, timed by the server
       Given an "open-dmx" port with levels
-      Then each frame is a break of 110 microseconds, a mark of 16 microseconds, the START code 0 and 512 slots
+      Then each frame is a break of 110 microseconds, a mark of 16 microseconds, the START code 0 and 512 slots, or fewer with "partial_dmx"
       And the line runs at 250000 baud with 8 data bits, no parity and 2 stop bits
       And frames follow each other at 30 a second at most, also when nothing changes
       And the next break never cuts the end of a frame

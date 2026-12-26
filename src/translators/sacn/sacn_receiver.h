@@ -65,7 +65,6 @@ class SacnReceiver {
     explicit Universe(Live<size_t> max_sources)
         : merge({.arbitration = Arbitration::kPriorityHtp,
                  .max_sources = max_sources,
-                 .partial_dmx = true,
                  .ranges = {}}) {}
 
     absl::flat_hash_map<Uuid, Source> sources;

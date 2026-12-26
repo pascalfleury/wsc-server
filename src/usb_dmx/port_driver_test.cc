@@ -47,16 +47,17 @@ class PortDriverTest : public testing::Test {
 };
 
 TEST_F(PortDriverTest, AProWritesOneMessagePerNewFrame) {
+  std::vector<uint8_t> message = {0x7E, 0x06, 25, 0x00, 0x00, 10, 20};
+  message.resize(5 + 24);  // the fewest slots that a widget takes
+  message.push_back(0xE7);
   auto driver = Start(DefaultShape(WidgetKind::kEnttecPro));
   driver->Send(0, kSlots);
   ASSERT_TRUE(line_->AwaitEvents(3));
   driver.reset();
-  EXPECT_THAT(
-      line_->events(),
-      ElementsAre(Field(&SerialEvent::kind, Kind::kConfigure),
-                  Field(&SerialEvent::kind, Kind::kPurge),
-                  SerialEvent{Kind::kWrite,
-                              {0x7E, 0x06, 0x03, 0x00, 0x00, 10, 20, 0xE7}}));
+  EXPECT_THAT(line_->events(),
+              ElementsAre(Field(&SerialEvent::kind, Kind::kConfigure),
+                          Field(&SerialEvent::kind, Kind::kPurge),
+                          SerialEvent{Kind::kWrite, message}));
   EXPECT_EQ(line_->settings().baud, 250'000u);
   EXPECT_FALSE(line_->settings().rts);
 }

@@ -21,6 +21,8 @@ inline constexpr uint8_t kEndOfMessage = 0xE7;
 inline constexpr size_t kOverhead = 5;   // start, label, length (2), end
 inline constexpr size_t kMaxData = 600;  // longer lengths are taken as garbage
 inline constexpr size_t kMaxMessageSize = kOverhead + kMaxData;
+// Enttec's API: label 6 takes 25 to 513 bytes, with the START code.
+inline constexpr size_t kMinSlots = 24;
 
 // Labels.
 inline constexpr uint8_t kGetParameters = 0x03;
@@ -56,7 +58,8 @@ absl::StatusOr<size_t> EncodeMessage(uint8_t label,
                                      std::span<const uint8_t> data,
                                      std::span<uint8_t> out);
 
-// A DMX message: START code 0x00, then the slots (at most 512).
+// A DMX message: START code 0x00, then the slots (at most 512), filled up
+// with 0 to the kMinSlots that a widget takes.
 absl::StatusOr<size_t> EncodeDmx(uint8_t label, std::span<const uint8_t> slots,
                                  std::span<uint8_t> out);
 

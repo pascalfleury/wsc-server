@@ -1,5 +1,6 @@
 #include "src/shaping/universe_merge.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -23,19 +24,24 @@ constexpr SourceId kC{3};
 
 std::vector<uint8_t> Values(std::initializer_list<uint8_t> v) { return v; }
 
+// The levels of channels 1 to `count`.
+std::vector<uint8_t> First(size_t count, const UniverseFrame& frame) {
+  return {frame.data.begin(), frame.data.begin() + count};
+}
+
 TEST(UniverseMergeTest, StartsEmpty) {
   const UniverseMerge merge({});
   EXPECT_TRUE(merge.empty());
   EXPECT_EQ(merge.priority(), 0);
-  EXPECT_EQ(merge.Merged().size, 512u);
-  EXPECT_THAT(merge.Merged().channels(), Each(0));
+  EXPECT_EQ(merge.Merged().extent, 0u);
+  EXPECT_THAT(merge.Merged().data, Each(0));
 }
 
 TEST(UniverseMergeTest, EqualPrioritiesMergeHighestValuePerChannel) {
   UniverseMerge merge({});
   ASSERT_TRUE(merge.Apply(kA, 100, 1, Values({10, 200, 0})).ok());
   ASSERT_TRUE(merge.Apply(kB, 100, 1, Values({50, 20, 7})).ok());
-  EXPECT_THAT(merge.Merged().channels().first(4), ElementsAre(50, 200, 7, 0));
+  EXPECT_THAT(First(4, merge.Merged()), ElementsAre(50, 200, 7, 0));
 }
 
 TEST(UniverseMergeTest, HigherPriorityWinsOutright) {
@@ -44,7 +50,7 @@ TEST(UniverseMergeTest, HigherPriorityWinsOutright) {
   ASSERT_TRUE(merge.Apply(kB, 150, 1, Values({1})).ok());
   EXPECT_EQ(merge.priority(), 150);
   // kA's channel 2 is not merged in: kB alone owns the universe.
-  EXPECT_THAT(merge.Merged().channels().first(2), ElementsAre(1, 0));
+  EXPECT_THAT(First(2, merge.Merged()), ElementsAre(1, 0));
 }
 
 TEST(UniverseMergeTest, SourceKeepsItsLatestPriority) {
@@ -53,7 +59,7 @@ TEST(UniverseMergeTest, SourceKeepsItsLatestPriority) {
   ASSERT_TRUE(merge.Apply(kB, 100, 1, Values({2})).ok());
   ASSERT_TRUE(merge.Apply(kA, 50, 1, Values({3})).ok());
   EXPECT_EQ(merge.priority(), 100);
-  EXPECT_THAT(merge.Merged().channels().first(1), ElementsAre(2));
+  EXPECT_THAT(First(1, merge.Merged()), ElementsAre(2));
 }
 
 TEST(UniverseMergeTest, LtpTakesTheLatestWritePerChannel) {
@@ -62,7 +68,7 @@ TEST(UniverseMergeTest, LtpTakesTheLatestWritePerChannel) {
   ASSERT_TRUE(merge.Apply(kB, 100, 2, Values({5})).ok());
   ASSERT_TRUE(merge.Apply(kC, 100, 3, Values({9})).ok());
   ASSERT_TRUE(merge.Apply(kA, 100, 3, Values({100})).ok());
-  EXPECT_THAT(merge.Merged().channels().first(3), ElementsAre(200, 5, 100));
+  EXPECT_THAT(First(3, merge.Merged()), ElementsAre(200, 5, 100));
 }
 
 TEST(UniverseMergeTest, RemovedSourceLeavesTheMergeAtOnce) {
@@ -71,18 +77,18 @@ TEST(UniverseMergeTest, RemovedSourceLeavesTheMergeAtOnce) {
   ASSERT_TRUE(merge.Apply(kB, 100, 1, Values({10})).ok());
   EXPECT_TRUE(merge.Remove(kA));
   EXPECT_FALSE(merge.Remove(kA));
-  EXPECT_THAT(merge.Merged().channels().first(1), ElementsAre(10));
+  EXPECT_THAT(First(1, merge.Merged()), ElementsAre(10));
   EXPECT_TRUE(merge.Remove(kB));
   EXPECT_TRUE(merge.empty());
 }
 
-TEST(UniverseMergeTest, PartialFramesEndAtTheLargestWinningExtent) {
-  UniverseMerge merge({.partial_dmx = true, .ranges = {}});
+TEST(UniverseMergeTest, TheExtentIsTheLargestOfTheWinners) {
+  UniverseMerge merge({.ranges = {}});
   ASSERT_TRUE(merge.Apply(kA, 100, 50, std::vector<uint8_t>(75, 9)).ok());
   ASSERT_TRUE(merge.Apply(kB, 100, 1, Values({1, 2})).ok());
-  EXPECT_EQ(merge.Merged().size, 124u);
+  EXPECT_EQ(merge.Merged().extent, 124u);
   ASSERT_TRUE(merge.Remove(kA));
-  EXPECT_EQ(merge.Merged().size, 2u);  // shrinks with the lost source
+  EXPECT_EQ(merge.Merged().extent, 2u);  // shrinks with the lost source
 }
 
 TEST(UniverseMergeTest, RefusesASourceBeyondTheLimit) {
@@ -124,7 +130,7 @@ TEST(UniverseMergeTest, RangesMergeEachByTheirOwnMode) {
   UniverseMerge merge(WithRanges({Range(2, 2, ChannelRange::Merge::kLtp)}));
   ASSERT_TRUE(merge.Apply(kA, 100, 1, Values({200, 200})).ok());
   ASSERT_TRUE(merge.Apply(kB, 100, 1, Values({10, 10})).ok());
-  EXPECT_THAT(merge.Merged().channels().first(2), ElementsAre(200, 10));
+  EXPECT_THAT(First(2, merge.Merged()), ElementsAre(200, 10));
 }
 
 TEST(UniverseMergeTest, ExclusiveRangePlaysOnlyItsOwner) {
@@ -133,10 +139,10 @@ TEST(UniverseMergeTest, ExclusiveRangePlaysOnlyItsOwner) {
   ASSERT_TRUE(merge.Apply(kA, 100, 1, Values({1, 10, 10})).ok());
   // Equal priority: the first writer keeps the range; channel 1 merges.
   ASSERT_TRUE(merge.Apply(kB, 100, 1, Values({50, 99, 99})).ok());
-  EXPECT_THAT(merge.Merged().channels().first(3), ElementsAre(50, 10, 10));
+  EXPECT_THAT(First(3, merge.Merged()), ElementsAre(50, 10, 10));
   // A higher priority takes it over.
   ASSERT_TRUE(merge.Apply(kC, 150, 2, Values({70})).ok());
-  EXPECT_THAT(merge.Merged().channels().first(3), ElementsAre(0, 70, 0));
+  EXPECT_THAT(First(3, merge.Merged()), ElementsAre(0, 70, 0));
 }
 
 TEST(UniverseMergeTest, LostOwnerLocksTheRangeUntilReleased) {
@@ -149,13 +155,13 @@ TEST(UniverseMergeTest, LostOwnerLocksTheRangeUntilReleased) {
   EXPECT_THAT(merge.Locks(),
               ElementsAre(LockedRange{1, 2, RangeLoss::kSafeValue, {5, 6}}));
   ASSERT_TRUE(merge.Apply(kB, 100, 1, Values({7, 7, 9})).ok());  // ignored
-  EXPECT_THAT(merge.Merged().channels().first(3), ElementsAre(5, 6, 9));
+  EXPECT_THAT(First(3, merge.Merged()), ElementsAre(5, 6, 9));
 
   EXPECT_FALSE(merge.Release(1, 3));
   ASSERT_TRUE(merge.Release(1, 2));
-  EXPECT_THAT(merge.Merged().channels().first(3), ElementsAre(5, 6, 9));
+  EXPECT_THAT(First(3, merge.Merged()), ElementsAre(5, 6, 9));
   ASSERT_TRUE(merge.Apply(kB, 100, 1, Values({7, 7})).ok());
-  EXPECT_THAT(merge.Merged().channels().first(3), ElementsAre(7, 7, 9));
+  EXPECT_THAT(First(3, merge.Merged()), ElementsAre(7, 7, 9));
   EXPECT_TRUE(merge.Locks().empty());
 }
 
@@ -168,7 +174,7 @@ TEST(UniverseMergeTest, AWriteToLockedChannelsOnlyIsNoSource) {
   ASSERT_TRUE(merge.Apply(kB, 100, 3, Values({9, 9})).ok());
   ASSERT_TRUE(merge.Remove(kA));
   ASSERT_TRUE(merge.Apply(kC, 150, 1, Values({7, 7})).ok());  // ignored
-  EXPECT_THAT(merge.Merged().channels().first(4), ElementsAre(5, 6, 9, 9));
+  EXPECT_THAT(First(4, merge.Merged()), ElementsAre(5, 6, 9, 9));
   EXPECT_EQ(merge.priority(), 100);
 }
 
@@ -179,7 +185,7 @@ TEST(UniverseMergeTest, LossFrameAppliesEachRangesLossAction) {
   ASSERT_TRUE(merge.Apply(kA, 100, 1, Values({1, 2, 3})).ok());
   const UniverseFrame last = merge.Merged();
   ASSERT_TRUE(merge.Remove(kA));
-  EXPECT_THAT(merge.LossFrame(last).channels().first(3), ElementsAre(40, 2, 3));
+  EXPECT_THAT(First(3, merge.LossFrame(last)), ElementsAre(40, 2, 3));
 }
 
 // The table changed at a restart: channel 2 is locked still, 3 is new.
@@ -189,10 +195,10 @@ TEST(UniverseMergeTest, ALockCoversPartOfAnExclusiveRange) {
   config.locks = {{1, 2, RangeLoss::kHold, {5, 6}}};
   UniverseMerge merge(std::move(config));
   ASSERT_TRUE(merge.Apply(kA, 100, 1, Values({9, 9, 9})).ok());
-  EXPECT_THAT(merge.Merged().channels().first(3), ElementsAre(5, 6, 9));
+  EXPECT_THAT(First(3, merge.Merged()), ElementsAre(5, 6, 9));
   const UniverseFrame last = merge.Merged();
   ASSERT_TRUE(merge.Remove(kA));
-  EXPECT_THAT(merge.LossFrame(last).channels().first(3), ElementsAre(5, 6, 9));
+  EXPECT_THAT(First(3, merge.LossFrame(last)), ElementsAre(5, 6, 9));
   EXPECT_THAT(merge.Locks(),
               ElementsAre(LockedRange{1, 2, RangeLoss::kHold, {5, 6}},
                           LockedRange{2, 3, RangeLoss::kHold, {6, 9}}));

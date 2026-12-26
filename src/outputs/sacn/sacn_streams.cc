@@ -142,7 +142,7 @@ void SacnStreams::Send(const Key& key, const UniverseStream& universe,
                     .sequence = state.sequence++,
                     .options = options,
                     .universe = key.universe,
-                    .slots = frame.channels()},
+                    .slots = universe.ChannelsOf(frame)},
                    packet_);
   SendDatagram(key.destination, key.universe, size);
 }

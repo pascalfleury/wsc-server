@@ -156,7 +156,7 @@ void SacnReceiver::Changed(uint16_t number, Universe& universe) {
 
 void SacnReceiver::Emit(uint16_t number, Universe& universe) {
   const UniverseFrame frame = universe.merge.Merged();
-  sink_.OnUniverse(number, universe.merge.priority(), frame.channels());
+  sink_.OnUniverse(number, universe.merge.priority(), frame.written());
 }
 
 }  // namespace wsc_server

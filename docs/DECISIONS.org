@@ -174,7 +174,7 @@ The pool keeps a vector of =shared_ptr<Frame>=; a frame owns its buffer as =uniq
 :PROPERTIES:
 :DATE: 2026-11-17
 :END:
-DMX-family outputs send all 512 channels by default, as most consoles and receivers do. sACN, Art-Net and DMX512 can also send fewer than 512 slots, but always from slot 1; none can start at an offset. With the =partial_dmx= option (per output, overridable per stream), a =STREAM_CHANNELS= slice is merged into the per-source universe buffer (D-22) and the output frame covers channels 1 to the highest channel written by any contributing source. A slice for 50-124 sends 1-124. Shorter frames cost less bandwidth and wire time. Adapters apply protocol limits (Art-Net even length, DMX512 minimum break-to-break time).
+DMX-family outputs send all 512 channels by default, as most consoles and receivers do. sACN, Art-Net and DMX512 can also send fewer than 512 slots, but always from slot 1; none can start at an offset. With the =partial_dmx= option (per output, overridable per universe), a =STREAM_CHANNELS= slice is merged into the per-source universe buffer (D-22) and the output frame covers channels 1 to the highest channel written by any contributing source. A slice for 50-124 sends 1-124. Shorter frames cost less bandwidth and wire time. Adapters apply protocol limits (Art-Net even length, DMX512 minimum break-to-break time).
 
 * D-28 sACN CIDs derived from the server ID
 :PROPERTIES:

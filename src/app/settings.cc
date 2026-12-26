@@ -227,12 +227,12 @@ std::function<std::vector<ValueError>(const Json&)> CheckOutput(
     const int min = output["min_rate_hz"].get<int>();
     const int max = output["max_rate_hz"].get<int>();
     CheckRates(min, max, absl::StrCat(path, "/min_rate_hz"), errors);
-    for (const auto& [key, rates] : output["rates"].items()) {
+    for (const auto& [key, own] : output["universes"].items()) {
       const std::string at = absl::StrCat(
           path, "/rates", config::FormatPointer(std::vector<std::string>{key}));
       if (!CheckUniverse(key, at, universes, errors)) continue;
-      CheckRates(rates.value("min_rate_hz", min),
-                 rates.value("max_rate_hz", max), at, errors);
+      CheckRates(own.value("min_rate_hz", min), own.value("max_rate_hz", max),
+                 at, errors);
     }
     return errors;
   };

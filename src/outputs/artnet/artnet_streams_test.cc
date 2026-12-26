@@ -15,6 +15,8 @@
 #include "libwsc_server/value.h"
 #include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
+#include "src/shaping/policy.h"
+#include "src/shaping/universe_stream.h"
 #include "testing/fake_datagram_sender.h"
 
 namespace wsc_server {
@@ -269,7 +271,9 @@ TEST_F(ArtNetStreamsTest, SequenceRunsFrom1To255AndSkips0) {
 
 TEST_F(ArtNetStreamsTest, PartialDmxPadsAnOddLength) {
   ArtNetConfig config;
-  config.stream.merge.partial_dmx = true;
+  config.stream.policy = [](uint16_t /*universe*/) {
+    return UniversePolicy{.rates = DmxRates(), .partial_dmx = true};
+  };
   ArtNetStreams partial(config, sender_, metrics_);
   const std::vector<uint8_t> values(3, 9);
   ASSERT_TRUE(partial.Apply(kSource, Channels(1, 1, values)).ok());

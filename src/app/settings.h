@@ -14,7 +14,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
-#include "src/app/universe_rates.h"
+#include "src/app/universe_settings.h"
 #include "src/config/config_store.h"
 #include "src/config/param.h"
 #include "src/feedback/feedback_router.h"
@@ -53,6 +53,14 @@ struct LiveSettings {
             .description =
                 "Frames a second that a universe is sent at least: without "
                 "news, its last levels are repeated. Not above max_rate_hz."};
+  }
+  static config::FlagParam::Spec PartialDmx(std::string_view path) {
+    return {.path = path,
+            .initial = false,  // what most receivers expect (D-27)
+            .description =
+                "Send channels 1 up to the highest that was written instead "
+                "of all 512; what a receiver does with the others is up to "
+                "it. Art-Net sends an even number, a USB widget 24 at least."};
   }
   static config::NumberParam::Spec ParamMaxRate(std::string_view path) {
     return {.path = path,
@@ -219,20 +227,27 @@ struct LiveSettings {
                                   UniverseMaxRate("/outputs/sacn/max_rate_hz")};
   config::RateParam sacn_min_rate{all,
                                   UniverseMinRate("/outputs/sacn/min_rate_hz")};
-  UniverseRates sacn_rates{all, "/outputs/sacn/rates", sacn_max_rate,
-                           sacn_min_rate};
+  config::FlagParam sacn_partial{all, PartialDmx("/outputs/sacn/partial_dmx")};
+  UniverseSettings sacn_universes{all, "/outputs/sacn/universes", sacn_max_rate,
+                                  sacn_min_rate, sacn_partial};
   config::RateParam artnet_max_rate{
       all, UniverseMaxRate("/outputs/artnet/max_rate_hz")};
   config::RateParam artnet_min_rate{
       all, UniverseMinRate("/outputs/artnet/min_rate_hz")};
-  UniverseRates artnet_rates{all, "/outputs/artnet/rates", artnet_max_rate,
-                             artnet_min_rate};
+  config::FlagParam artnet_partial{all,
+                                   PartialDmx("/outputs/artnet/partial_dmx")};
+  UniverseSettings artnet_universes{all, "/outputs/artnet/universes",
+                                    artnet_max_rate, artnet_min_rate,
+                                    artnet_partial};
   config::RateParam dmx512_max_rate{
       all, UniverseMaxRate("/outputs/dmx512/max_rate_hz")};
   config::RateParam dmx512_min_rate{
       all, UniverseMinRate("/outputs/dmx512/min_rate_hz")};
-  UniverseRates dmx512_rates{all, "/outputs/dmx512/rates", dmx512_max_rate,
-                             dmx512_min_rate};
+  config::FlagParam dmx512_partial{all,
+                                   PartialDmx("/outputs/dmx512/partial_dmx")};
+  UniverseSettings dmx512_universes{all, "/outputs/dmx512/universes",
+                                    dmx512_max_rate, dmx512_min_rate,
+                                    dmx512_partial};
   config::RateParam osc_max_rate{all, ParamMaxRate("/outputs/osc/max_rate_hz")};
   config::RateParam midi_max_rate{all,
                                   ParamMaxRate("/outputs/midi/max_rate_hz")};

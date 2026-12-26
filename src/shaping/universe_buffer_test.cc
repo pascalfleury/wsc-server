@@ -21,9 +21,8 @@ std::vector<uint8_t> Filled(size_t n, uint8_t value) {
 TEST(UniverseBufferTest, StartsEmpty) {
   const UniverseBuffer buffer;
   EXPECT_EQ(buffer.extent(), 0u);
-  EXPECT_TRUE(buffer.Frame(/*partial_dmx=*/true).empty());
-  EXPECT_EQ(buffer.Frame(/*partial_dmx=*/false).size(), 512u);
-  EXPECT_THAT(buffer.Frame(/*partial_dmx=*/false), Each(0));
+  EXPECT_EQ(buffer.channels().size(), 512u);
+  EXPECT_THAT(buffer.channels(), Each(0));
 }
 
 TEST(UniverseBufferTest, SliceIsWrittenAtItsStartChannel) {
@@ -32,13 +31,9 @@ TEST(UniverseBufferTest, SliceIsWrittenAtItsStartChannel) {
   ASSERT_TRUE(buffer.Apply(50, Filled(75, 7)).ok());
   EXPECT_EQ(buffer.extent(), 124u);
 
-  const auto partial = buffer.Frame(/*partial_dmx=*/true);
-  ASSERT_EQ(partial.size(), 124u);
-  EXPECT_THAT(partial.first(49), Each(0));
-  EXPECT_THAT(partial.subspan(49), Each(7));
-
-  const auto full = buffer.Frame(/*partial_dmx=*/false);
+  const auto full = buffer.channels();
   ASSERT_EQ(full.size(), 512u);
+  EXPECT_THAT(full.first(49), Each(0));
   EXPECT_THAT(full.subspan(49, 75), Each(7));
   EXPECT_THAT(full.subspan(124), Each(0));
 }
@@ -48,8 +43,8 @@ TEST(UniverseBufferTest, LaterSlicesOverwriteAndExtentOnlyGrows) {
   ASSERT_TRUE(buffer.Apply(1, Filled(200, 1)).ok());
   ASSERT_TRUE(buffer.Apply(10, Filled(5, 2)).ok());
   EXPECT_EQ(buffer.extent(), 200u);
-  EXPECT_EQ(buffer.Frame(true)[9], 2);
-  EXPECT_EQ(buffer.Frame(true)[14], 1);
+  EXPECT_EQ(buffer.channels()[9], 2);
+  EXPECT_EQ(buffer.channels()[14], 1);
   ASSERT_TRUE(buffer.Apply(512, Filled(1, 3)).ok());
   EXPECT_EQ(buffer.extent(), 512u);
 }

@@ -16,6 +16,7 @@ using ::testing::ElementsAreArray;
 
 std::vector<uint8_t> Encoded(uint8_t label, std::span<const uint8_t> data) {
   std::array<uint8_t, kMaxMessageSize> out{};
+  out.fill(0xAA);
   const size_t size = EncodeMessage(label, data, out).value();
   return {out.begin(), out.begin() + static_cast<ptrdiff_t>(size)};
 }
@@ -32,8 +33,11 @@ TEST(EnttecProTest, EncodesDmxWithTheStartCode) {
   std::array<uint8_t, kMaxMessageSize> out{};
   constexpr std::array<uint8_t, 2> kSlots = {1, 2};
   const size_t size = EncodeDmx(kSendDmx, kSlots, out).value();
-  EXPECT_THAT(std::span(out).first(size),
-              ElementsAre(0x7E, 0x06, 0x03, 0x00, 0x00, 1, 2, 0xE7));
+  // Filled up to 24 slots.
+  std::vector<uint8_t> expected = {0x7E, 0x06, 25, 0x00, 0x00, 1, 2};
+  expected.resize(5 + 24);
+  expected.push_back(0xE7);
+  EXPECT_THAT(std::span(out).first(size), ElementsAreArray(expected));
   EXPECT_EQ(EncodeDmx(kSendDmxPort2, kSlots, out).value(), size);
   EXPECT_EQ(out[1], 0xA9);
   EXPECT_EQ(EncodeDmx(kDmxKingSendDmx + 1, kSlots, out).value(), size);

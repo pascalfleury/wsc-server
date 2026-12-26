@@ -34,7 +34,7 @@
 #include "libwsc_server/ws_client.h"
 #include "libwsc_server/ws_server.h"
 #include "src/app/settings.h"
-#include "src/app/universe_rates.h"
+#include "src/app/universe_settings.h"
 #include "src/common/config_error.h"
 #include "src/config/config_store.h"
 #include "src/config/param.h"
@@ -301,7 +301,7 @@ TEST_F(AppTest, LiveSettingsAreInTheSchema) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
   const LiveSettings live;
-  EXPECT_EQ(live.all.size(), 31u);
+  EXPECT_EQ(live.all.size(), 34u);
   for (const config::LiveParam* param : live.all) {
     const std::string path = absl::StrCat(param->node(), "/", param->key());
     const auto schema = (*app)->store().Schema(path);
@@ -523,7 +523,7 @@ TEST_F(AppTest, RatesAreCheckedWhenSavedAndNeedNoRestart) {
   EXPECT_TRUE(store.PendingRestart().empty());
 }
 
-TEST_F(AppTest, RatesOfAUniverseAreCheckedWhenSavedAndNeedNoRestart) {
+TEST_F(AppTest, SettingsOfAUniverseAreCheckedWhenSavedAndNeedNoRestart) {
   auto opened = config::ConfigStore::Open(options_.state_dir / "config.json");
   ASSERT_TRUE(opened.ok()) << opened.status();
   config::ConfigStore& store = **opened;
@@ -533,16 +533,16 @@ TEST_F(AppTest, RatesOfAUniverseAreCheckedWhenSavedAndNeedNoRestart) {
   const auto patch = [&](std::string_view path, const config::Json& value) {
     return store.Patch(path, value).status();
   };
-  const auto max = [](UniverseRates& rates, uint16_t universe) {
-    return rates.Of(universe).min_send_interval.Get();
+  const auto max = [](UniverseSettings& rates, uint16_t universe) {
+    return rates.Of(universe).rates.min_send_interval.Get();
   };
   for (const auto& [output, rates, beyond] :
-       {std::tuple<std::string_view, UniverseRates*, std::string_view>{
-            "sacn", &live.sacn_rates, "64000"},
-        {"artnet", &live.artnet_rates, "32768"},
-        {"dmx512", &live.dmx512_rates, "65536"}}) {
+       {std::tuple<std::string_view, UniverseSettings*, std::string_view>{
+            "sacn", &live.sacn_universes, "64000"},
+        {"artnet", &live.artnet_universes, "32768"},
+        {"dmx512", &live.dmx512_universes, "65536"}}) {
     const std::string node = absl::StrCat("/outputs/", output);
-    const std::string at = absl::StrCat(node, "/rates");
+    const std::string at = absl::StrCat(node, "/universes");
     EXPECT_THAT(Codes(patch(at, {{std::string(beyond), {{"max_rate_hz", 9}}}})),
                 ElementsAre("bad_universe"));
     EXPECT_THAT(Codes(patch(at, {{"3", {{"max_rate_hz", 45}}}})),
@@ -558,6 +558,11 @@ TEST_F(AppTest, RatesOfAUniverseAreCheckedWhenSavedAndNeedNoRestart) {
     ASSERT_TRUE(patch(at, {{"3", {{"max_rate_hz", 20}}}}).ok());
     EXPECT_EQ(max(*rates, 3), absl::Milliseconds(50));
     EXPECT_EQ(max(*rates, 4), absl::Seconds(1) / 44);
+    ASSERT_TRUE(patch(at, {{"3", {{"partial_dmx", true}}}}).ok());
+    EXPECT_TRUE(rates->Of(3).partial_dmx.Get());
+    EXPECT_FALSE(rates->Of(4).partial_dmx.Get());
+    ASSERT_TRUE(patch(node, {{"partial_dmx", true}}).ok());
+    EXPECT_TRUE(rates->Of(4).partial_dmx.Get());
     ASSERT_TRUE(patch(at, {{"3", nullptr}}).ok());
     EXPECT_EQ(max(*rates, 3), absl::Seconds(1) / 44);
   }

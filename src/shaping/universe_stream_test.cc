@@ -1,6 +1,7 @@
 #include "src/shaping/universe_stream.h"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "absl/time/time.h"
@@ -10,6 +11,7 @@
 #include "src/shaping/range_locks.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_merge.h"
+#include "testing/fake_value.h"
 
 namespace wsc_server {
 namespace {
@@ -25,16 +27,14 @@ const absl::Time kStart = absl::UnixEpoch();
 const std::vector<uint8_t> kFull = {255};
 
 UniverseStreamConfig Config(LossAction action) {
-  UniverseStreamConfig config{.limits =
-                                  [](uint16_t universe) {
-                                    return RateLimits{
-                                        .min_send_interval = absl::Milliseconds(
-                                            universe == kUniverse ? 25 : 50),
-                                        .keepalive_interval = absl::Seconds(1)};
-                                  },
-                              .merge = {},
-                              .loss_action = action,
-                              .ranges = {}};
+  UniverseStreamConfig config;
+  config.policy = [](uint16_t universe) {
+    const int ms = universe == kUniverse ? 25 : 50;
+    return UniversePolicy{.rates = {.min_send_interval = absl::Milliseconds(ms),
+                                    .keepalive_interval = absl::Seconds(1)},
+                          .partial_dmx = false};
+  };
+  config.loss_action = action;
   return config;
 }
 
@@ -53,6 +53,24 @@ TEST(UniverseStreamTest, HasTheRatesOfItsUniverse) {
     ASSERT_TRUE(stream.Apply(kA, 100, 1, kFull).ok());
     EXPECT_EQ(stream.NextDeadline(), kStart + absl::Milliseconds(ms));
   }
+}
+
+// Also for the repeats of a stream that nobody writes any more.
+TEST(UniverseStreamTest, SendsAllChannelsOrThoseThatWereWritten) {
+  FakeValue<bool> partial(false);
+  UniverseStreamConfig config = Config(LossAction::kHold);
+  config.policy = [&](uint16_t /*universe*/) {
+    return UniversePolicy{.rates = DmxRates(), .partial_dmx = partial};
+  };
+  UniverseStream stream(config, kName);
+  ASSERT_TRUE(stream.Apply(kA, 100, 3, kFull).ok());
+  const UniverseFrame* frame = stream.Poll(kStart);
+  ASSERT_NE(frame, nullptr);
+  EXPECT_EQ(stream.ChannelsOf(*frame).size(), 512u);
+  partial.value = true;
+  frame = stream.Poll(kStart + absl::Seconds(1));
+  ASSERT_NE(frame, nullptr);
+  EXPECT_THAT(stream.ChannelsOf(*frame), ElementsAre(0, 0, 255));
 }
 
 TEST(UniverseStreamTest, LostSourceIsDroppedFromTheNextFrame) {
@@ -97,7 +115,7 @@ TEST(UniverseStreamTest, SafeValueRangeReplacesTheLastFrame) {
   EXPECT_EQ(stream.Remove(kA), UniverseStream::Removal::kRemaining);
   const UniverseFrame* frame = stream.Poll(kStart + absl::Milliseconds(25));
   ASSERT_NE(frame, nullptr);
-  EXPECT_THAT(frame->channels().first(2), ElementsAre(7, 9));  // 2 holds
+  EXPECT_THAT(std::span(frame->data).first(2), ElementsAre(7, 9));  // 2 holds
 }
 
 TEST(UniverseStreamTest, ReleaseWaitsForLockedRanges) {
@@ -133,7 +151,7 @@ TEST(UniverseStreamTest, AnIgnoredWriteKeepsTheHeldFrame) {
   ASSERT_TRUE(stream.Apply(kB, 100, 1, std::vector<uint8_t>{9}).ok());
   const UniverseFrame* frame = stream.Poll(kStart + absl::Seconds(1));
   ASSERT_NE(frame, nullptr);
-  EXPECT_THAT(frame->channels().first(2), ElementsAre(5, 200));
+  EXPECT_THAT(std::span(frame->data).first(2), ElementsAre(5, 200));
   EXPECT_EQ(stream.priority(), 100);
 }
 
@@ -157,7 +175,7 @@ TEST(UniverseStreamTest, StartsWithTheLocksOfItsName) {
   ASSERT_TRUE(stream.Apply(kA, 100, 1, std::vector<uint8_t>{9, 9, 9}).ok());
   const UniverseFrame* frame = stream.Poll(kStart);
   ASSERT_NE(frame, nullptr);
-  EXPECT_THAT(frame->channels().first(3), ElementsAre(5, 6, 9));
+  EXPECT_THAT(std::span(frame->data).first(3), ElementsAre(5, 6, 9));
 
   EXPECT_TRUE(stream.Release(1, 2));
   EXPECT_TRUE(locks.All().empty());

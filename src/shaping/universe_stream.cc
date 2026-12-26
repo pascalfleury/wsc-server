@@ -28,10 +28,11 @@ UniverseMerge::Config MergeConfig(const UniverseStreamConfig& config,
 UniverseStream::UniverseStream(const UniverseStreamConfig& config,
                                StreamName name, StreamCounters counters)
     : name_(std::move(name)),
+      policy_(config.policy(name_.universe)),
       locks_(config.locks),
       loss_action_(config.loss_action),
       merge_(MergeConfig(config, name_)),
-      slot_(config.limits(name_.universe), counters) {}
+      slot_(policy_.rates, counters) {}
 
 absl::Status UniverseStream::Apply(SourceId source, uint8_t priority,
                                    uint16_t start_channel,
