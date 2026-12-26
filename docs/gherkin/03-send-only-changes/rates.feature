@@ -1,0 +1,137 @@
+# Sources: FUNCTIONAL.org F-20..F-25, DATAPATH.org, D-08, D-16, D-21;
+# src/shaping/stream_slot.cc, param_streams.h, src/outputs/*
+Feature: Rates of the outputs
+  A client may send only what changed, and as fast as it likes. The server
+  keeps slow devices from being flooded and keeps cyclic protocols alive.
+
+  Rule: Each kind of message has its delivery model
+
+    @F-11 @F-25 @D-21
+    Scenario Outline: Delivery models
+      Then <message> is delivered as <model>
+
+      Examples:
+        | message                                | model                                                     |
+        | STREAM_CHANNELS to sACN and Art-Net    | cyclic: latest value, limited rate, repeated              |
+        | STREAM_CHANNELS to a USB DMX port      | cyclic: latest value, limited rate, the dongle repeats it |
+        | CONTROL_PARAM                          | latest value for each address, never repeated             |
+        | CONTROL_CUE                            | event: in order, never dropped and never repeated         |
+        | STREAM_TIMECODE                        | latest time, sent as the MIDI timecode needs it           |
+        | an RDM request                         | transactional: one at a time, with retries and timeouts   |
+
+  Rule: Maximum rate
+
+    @F-22 @D-08
+    Scenario: The first update goes out at once
+      Given a stream that sent nothing in the last period
+      When an update arrives
+      Then it is sent without waiting
+
+    @F-22 @D-08
+    Scenario: Updates that come too fast are merged into the latest
+      Given a sACN stream with a limit of 44 frames a second
+      When a client sends 200 different updates in one second
+      Then at most 44 frames are sent in that second, at equal distances
+      And each frame has the latest levels
+      And the last update is always sent
+      And no update waits in a queue
+
+    @F-22 @F-24
+    Scenario Outline: Maximum rates
+      Then <stream> sends at most <rate>
+
+      Examples:
+        | stream                         | rate                               |
+        | a sACN universe                | 44 frames a second                 |
+        | an Art-Net universe            | 44 frames a second                 |
+        | a DMXKing or Enttec Pro port   | 44 frames a second                 |
+        | an Enttec Open DMX port        | 30 frames a second                 |
+        | an OSC parameter               | one message each 10 milliseconds   |
+        | a MIDI parameter               | one message each 10 milliseconds   |
+        | a feedback value of a session  | one message each 10 milliseconds   |
+
+  Rule: Minimum rate
+
+    @F-20 @F-21
+    Scenario: A stream without news stays alive
+      Given a client that sent the levels of a sACN universe once
+      When nothing changes any more
+      Then the last levels are sent again once a second as long as the stream lives
+      And "repeats" in the metrics counts them
+
+    @F-21 @F-23
+    Scenario Outline: What is never repeated
+      When a client sends <message> once
+      Then the device gets it once
+
+      Examples:
+        | message                    |
+        | a cue to OSC               |
+        | a parameter to OSC         |
+        | a note to MIDI             |
+        | a parameter to MIDI        |
+
+    @F-21
+    Scenario Outline: USB DMX keeps its own time
+      Given a USB DMX port of the kind <kind> with levels
+      Then <who> repeats the last frame
+
+      Examples:
+        | kind            | who                             |
+        | open-dmx        | the server's thread of the port |
+        | enttec-pro      | the dongle itself               |
+        | enttec-pro-mk2  | the dongle itself               |
+        | dmxking-ultra   | the dongle itself               |
+        | dmxis           | the dongle itself               |
+
+  Rule: Events and values keep their order
+
+    @F-23
+    Scenario: Cues stay in order
+      When a client sends the cues 1, 2 and 3 quickly to one device
+      Then the device gets 1, 2 and 3 in this order, each once
+
+    @F-23 @D-16
+    Scenario: A cue does not overtake the parameters before it
+      Given a parameter to an OSC destination or a MIDI port waits for its next sending time
+      When a cue for the same destination or port arrives
+      Then the waiting parameter is sent first, and then the cue
+
+    @F-22 @D-16
+    Scenario: Parameters are independent of each other
+      Given two parameters with different addresses
+      When both change quickly
+      Then each is limited on its own and none replaces the other
+
+    Scenario: Parameters that are no longer used are forgotten
+      Given a parameter whose sources have all gone
+      When it was not used for 1 minute
+      Then the server frees its state
+
+  Rule: Limits
+
+    @D-48
+    Scenario Outline: Too many streams
+      Given "/limits/streams" is 1024
+      And <output> has 1024 <what>
+      When a client addresses one more
+      Then the server answers STATE_ERROR(CONFIG_ERROR)
+      And the others go on
+
+      Examples:
+        | output             | what       |
+        | the sACN output    | streams    |
+        | the Art-Net output | streams    |
+        | the OSC output     | parameters |
+
+    @F-24 @doc_differs
+    Scenario: Rates cannot be set
+      # F-24 wants them overridable per adapter and per stream.
+      Then no setting changes the rates of an output or a stream
+
+    @N-03
+    Scenario: Many universes at full rate
+      Given 1000 universes of 512 channels at 44 updates a second
+      When the server runs as a release build on a PC
+      Then each universe keeps its rate
+      And a packet is late by at most one period of the rate limit and the time to send it

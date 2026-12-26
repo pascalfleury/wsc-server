@@ -1,0 +1,62 @@
+#+TITLE: WSC-server — Specification in Gherkin
+#+STARTUP: overview
+
+What the server does, as scenarios. They come from the code and from the documents in =docs/=. Where the two differ, the scenario says what the code does.
+
+There is no program that runs these files; the tests of the server are in =src/=, =tests/= and =tools/=.
+
+* Organisation
+One folder for each use case. The use cases are the chapters of [[file:../FUNCTIONAL.org][FUNCTIONAL.org]]; linked servers come from D-46, the tools from [[file:../PLAN.org][PLAN.org]].
+
+| Folder                            | Use case                                                             | Requirements                             |
+|-----------------------------------+----------------------------------------------------------------------+------------------------------------------|
+| 01-find-and-identify-a-server     | A console finds the server on the network and knows it again         | F-01..F-03, F-60, F-61                   |
+| 02-control-from-a-wsc-console     | A console connects and sends packets; the server checks and routes   | F-10..F-19                               |
+| 03-send-only-changes              | Senders send only changes; the server keeps the devices fed          | F-20..F-25, N-01..N-03                   |
+| 04-share-a-target-safely          | Several consoles control one target, and what happens when one is lost | F-26..F-29                             |
+| 05-drive-devices                  | sACN, Art-Net, USB DMX, OSC, MIDI and timecode outputs               | F-50, F-51, F-56                         |
+| 06-keep-a-legacy-sacn-console     | A console that only knows sACN drives the outputs                    | F-30..F-33                               |
+| 07-get-feedback-at-the-console    | MIDI and OSC messages of the devices reach the consoles              | F-40, F-41, F-44                         |
+| 08-manage-rdm-devices             | A console finds, reads and sets RDM devices                          | F-42, F-43, F-45, F-46                   |
+| 09-see-the-downstream-devices     | Lists of the devices behind the server                               | F-53..F-55                               |
+| 10-reach-outputs-on-other-servers | A next hop and peers output what this server cannot                  | D-46                                     |
+| 11-configure-the-server           | Settings, the JSON API, restarts, limits and network interfaces      | F-52, F-70..F-72                         |
+| 12-install-and-operate            | Packages, the service, the command line, logs and counters           | F-80..F-83, N-01..N-06                   |
+| 13-test-with-the-tools            | =wsc-send=, =wsc-load= and =usb_dmx_list=                            | N-03                                     |
+
+* Tags
+| Tag            | Meaning                                                                       |
+|----------------+-------------------------------------------------------------------------------|
+| =@F-xx=, =@N-xx= | requirement in FUNCTIONAL.org                                               |
+| =@D-xx=        | decision in [[file:../DECISIONS.org][DECISIONS.org]]                                                     |
+| =@doc_differs= | the documents say something else; a comment in the scenario says what          |
+| =@not_built=   | planned or left out on purpose; the scenario says what happens without it     |
+
+The first lines of each file name its sources. To find the scenarios of a requirement: =grep -rn '@F-26' docs/gherkin=.
+
+* Where the documents and the server differ
+Settings that are described but do not exist:
+1. F-24: the rates of an output or a stream cannot be set.
+2. F-27, D-27, DATAPATH.org: there is no option =partial_dmx=.
+3. DATAPATH.org: =max_sources= of an output stream is fixed at 8.
+4. DATAPATH.org: =max_slot_waste=, =slot_idle_timeout= and =max_pool_bytes= of the frame pool are fixed. (Its open points name this.)
+5. F-52: =/server/interfaces= counts for all protocols, not for each one.
+
+Behaviour that differs:
+6. F-02: the answer to a keepalive has no data; it does not name the server ID.
+7. F-17: only the OSC output logs a warning for =MC=; MIDI, DMX512 and RDM ignore it without one.
+8. F-11: =TUNNEL_RAW= has no output here. It goes to a next hop or gets =NO_ROUTE=. The adapter table in ADAPTERS.org lists RAW too.
+9. =STREAM_TIMECODE= to Art-Net or OSC passes the matrix, and the output then refuses it with =VALIDATION_FAILED=.
+10. CONFIG.org: "Each tree has a revision number, returned as the ETag". Only =cfg= has one.
+11. USB_DMX.org: "A configured device that is not plugged in is logged once". It is not logged, and it is in no list until it was plugged in once.
+
+Texts that describe an older design or a plan:
+12. ADAPTERS.org, "Interfaces": =AdapterRegistry=, =caps()=, =Emit()= and =InputTranslator= do not exist in this form.
+13. ADAPTERS.org, Art-Net: the broadcast addresses are "listed once at startup". They follow the network interfaces (D-47).
+14. ADAPTERS.org, "Building blocks": =GET /outputs/{id}= does not exist.
+15. PLATFORM.org, "Config API": the endpoints are the first plan; the real ones are in CONFIG.org.
+16. PLATFORM.org, platform layer: the systemd unit does not use =sd_notify=.
+17. USB_DMX.org: =default_outputs= is 1 for the ultraDMX Pro; the device itself reports 2.
+
+* Not built
+Scenarios with =@not_built= cover: the protocols of F-51, USB DMX interfaces without a driver or without a serial port, DMX input, MIDI 2.0, MMC and MIDI-CI, MTC and pitch bend as feedback, RDM parameters as JSON, an RDMnet Broker or gateway of its own, LLRP, RDM devices and MIDI ports of peers, and access rules for the API (F-72).

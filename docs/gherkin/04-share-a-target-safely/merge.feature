@@ -1,0 +1,128 @@
+# Sources: FUNCTIONAL.org F-26, F-27, DATAPATH.org, D-22, D-27;
+# src/shaping/universe_buffer.cc, universe_merge.cc, universe_stream.cc
+Feature: Several sources on one universe
+  Several consoles, and the sACN input, can send levels for the same universe.
+  The server merges them for the sACN, Art-Net and DMX512 outputs. WSC does
+  not define this, so the rules are the server's own.
+
+  Rule: A stream is one universe to one receiver
+
+    @F-26
+    Scenario Outline: What is merged together
+      Given two sources that send to <first> and <second>
+      Then their levels are <result>
+
+      Examples:
+        | first                          | second                          | result       |
+        | sACN universe 1 multicast      | sACN universe 1 multicast       | merged       |
+        | sACN universe 1 multicast      | sACN universe 1 to 10.0.0.5     | not merged   |
+        | sACN universe 1 multicast      | sACN universe 2 multicast       | not merged   |
+        | sACN universe 1 multicast      | Art-Net Port-Address 1          | not merged   |
+        | the same port of a USB dongle  | the same port of a USB dongle   | merged       |
+
+  Rule: Parts of a universe
+
+    @F-27 @D-27
+    Scenario: A partial update keeps the other channels of its source
+      Given a source that sent channels 1 to 10 at 100
+      When it sends channel 5 at 200
+      Then channel 5 is 200 and channels 1 to 4 and 6 to 10 stay at 100
+
+    @F-27 @D-27
+    Scenario: The output sends the full universe
+      When a source sends only channel 5
+      Then the output sends 512 channels
+      And the channels that no source wrote are 0
+
+    @F-27
+    Scenario Outline: Channels outside of the universe
+      When a client sends <count> values from channel <start>
+      Then the result is <result>
+
+      Examples:
+        | start | count | result                         |
+        | 1     | 512   | accepted                       |
+        | 512   | 1     | accepted                       |
+        | 0     | 1     | STATE_ERROR(VALIDATION_FAILED) |
+        | 512   | 2     | STATE_ERROR(VALIDATION_FAILED) |
+        | 1     | 513   | STATE_ERROR(VALIDATION_FAILED) |
+
+    @F-27
+    Scenario: An update without values
+      When a client sends STREAM_CHANNELS with the count 0
+      Then it is accepted and changes no level
+
+    @F-27 @doc_differs
+    Scenario: Shorter universes cannot be asked for
+      # F-27 names an option "partial_dmx".
+      Then no setting makes an output send fewer than 512 channels
+
+  Rule: Priority comes first
+
+    @F-26 @D-22
+    Scenario: Only the sources of the highest priority count
+      Given source A sends channel 1 at 100 with the priority 100
+      And source B sends channel 1 at 20 with the priority 150
+      Then channel 1 is 20
+
+    @F-26 @D-22
+    Scenario: The next priority takes over
+      Given source A with the priority 100 and source B with the priority 150
+      When source B leaves
+      Then the levels are those of source A
+
+    @D-22
+    Scenario Outline: Priority of a packet
+      When a client sends levels with <parameter>
+      Then the source has the priority <priority>
+
+      Examples:
+        | parameter                 | priority |
+        | no parameter PRIORITY     | 100      |
+        | PRIORITY 0                | 0        |
+        | PRIORITY 200              | 200      |
+
+    @D-22
+    Scenario: The priority can change at any time
+      Given a source with the priority 100
+      When it sends levels with the priority 50
+      Then all of its channels have the priority 50
+
+  Rule: HTP or LTP among sources of the same priority
+
+    @F-26 @D-22
+    Scenario: HTP is the default
+      Given "/outputs/sacn/merge" is "htp"
+      And two sources of the same priority with channel 1 at 100 and 180
+      Then channel 1 is 180
+
+    @F-26 @D-22
+    Scenario: LTP takes the latest write of each channel
+      Given "/outputs/sacn/merge" is "ltp"
+      When source A sends channels 1 and 2 at 100
+      And then source B sends channel 1 at 50
+      Then channel 1 is 50 and channel 2 is 100
+
+    @F-26 @D-23
+    Scenario Outline: Where the mode is set
+      Then the merge mode of <output> is set by <setting>
+
+      Examples:
+        | output  | setting                                                       |
+        | sACN    | "/outputs/sacn/merge", or per channel range                   |
+        | Art-Net | "/outputs/artnet/merge", or per channel range                 |
+        | DMX512  | HTP, or per channel range                                     |
+
+  Rule: The number of sources is limited
+
+    @D-22
+    Scenario: A ninth source
+      Given an output universe with 8 sources
+      When one more source sends levels
+      Then it gets STATE_ERROR(CONFIG_ERROR) with "universe already has 8 sources"
+      And the 8 sources go on
+
+    @doc_differs
+    Scenario: The limit of an output universe is fixed
+      # The limit of an input universe is the setting /limits/sacn_sources.
+      Then no setting changes the limit of 8 sources
