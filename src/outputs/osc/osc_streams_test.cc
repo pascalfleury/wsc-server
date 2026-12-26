@@ -33,6 +33,7 @@
 #include "src/routing/message.h"
 #include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
+#include "testing/captured_log.h"
 #include "testing/fake_datagram_sender.h"
 #include "testing/fake_value.h"
 
@@ -40,6 +41,7 @@ namespace wsc_server {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using wsc::Segment;
 
@@ -160,6 +162,17 @@ TEST_F(OscStreamsTest, FallsBackToTheAddressWithSlashes) {
       TakeSent(),
       ElementsAre(Osc("/lighting/cue/42/START"), Osc("/lighting/cue/42/STOP"),
                   Osc("/lighting/layer/2/intensity", int32_t{128})));
+}
+
+// F-17
+TEST_F(OscStreamsTest, IgnoresMulticastWithAWarning) {
+  OscStreams streams({}, sender_, metrics_);
+  const auto cue = Cue(kCue42);
+  cue->packet.header.flags |= wsc::flags::kMulticast;
+  const CapturedLog log;
+  ASSERT_TRUE(Apply(streams, cue).ok());
+  EXPECT_THAT(TakeSent(), ElementsAre(Osc("/lighting/cue/42/START")));
+  EXPECT_THAT(log.messages(), ElementsAre(HasSubstr("OSC has no multicast")));
 }
 
 TEST_F(OscStreamsTest, UsesTheFirstEntryThatMatches) {

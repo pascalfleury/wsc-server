@@ -70,6 +70,10 @@ absl::Status MidiStreams::Apply(SourceId source, const wsc::Packet& packet) {
   }
   const uint8_t port = td.addr_data[0];
   RETURN_IF_ERROR(sender_.Check(port));
+  if ((packet.header.flags & wsc::flags::kMulticast) != 0) {  // F-17
+    LOG_EVERY_N_SEC(WARNING, 5)
+        << "MIDI has no multicast, sent to port " << int{port} << " only";
+  }
   if (const auto* time = std::get_if<wsc::StreamTimecode>(&packet.body);
       time != nullptr && td.protocol != wsc::Protocol::kMsc) {
     return ApplyTimecode(source, port, *time);

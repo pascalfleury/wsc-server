@@ -32,6 +32,7 @@
 #include "src/routing/message.h"
 #include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
+#include "testing/captured_log.h"
 #include "testing/fake_midi_sender.h"
 #include "testing/fake_value.h"
 
@@ -196,6 +197,22 @@ TEST_F(MidiStreamsTest, SendsMscCuesWithoutAnEntry) {
   EXPECT_EQ(Code(Apply(streams, Cue(Protocol::kMidi, kCue42))),
             wsc::ErrorCode::kNoRoute);
   EXPECT_EQ(Code(Apply(streams, Param(Level(3), 1))), wsc::ErrorCode::kNoRoute);
+}
+
+// F-17
+TEST_F(MidiStreamsTest, IgnoresMulticastWithAWarning) {
+  MidiStreams streams({}, sender_, metrics_);
+  const CapturedLog log;
+  for (int i = 0; i < 2; ++i) {
+    const auto cue = Cue(Protocol::kMsc, kCue42);
+    cue->packet.header.flags |= wsc::flags::kMulticast;
+    ASSERT_TRUE(Apply(streams, cue).ok());
+  }
+  Settle(streams);
+  EXPECT_THAT(TakeSent(), SizeIs(2));
+  // Once: a console may set the flag on every packet.
+  EXPECT_THAT(log.messages(),
+              ElementsAre("MIDI has no multicast, sent to port 2 only"));
 }
 
 TEST_F(MidiStreamsTest, UsesTheFirstEntryThatMatches) {

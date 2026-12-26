@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -63,6 +64,10 @@ void Dmx512Streams::Remove(SourceId source) {
 absl::Status Dmx512Streams::Apply(SourceId source, const wsc::Packet& packet) {
   const absl::StatusOr<Target> target = TargetOf(packet);
   if (!target.ok()) return target.status();
+  if ((packet.header.flags & wsc::flags::kMulticast) != 0) {  // F-17
+    LOG_EVERY_N_SEC(WARNING, 5) << "DMX512 has no multicast, sent to the USB "
+                                   "ports of the universe instead";
+  }
   const auto& channels = std::get<wsc::StreamChannels>(packet.body);
 
   const std::vector<std::shared_ptr<usb_dmx::DmxPort>> ports =

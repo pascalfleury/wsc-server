@@ -28,6 +28,7 @@
 #include "src/rdmnet/controller.h"
 #include "src/rdmnet/link.h"
 #include "src/routing/message.h"
+#include "testing/captured_log.h"
 #include "testing/fake_dmx_ports.h"
 
 namespace wsc_server {
@@ -82,23 +83,26 @@ class RdmAdapterTest : public ::testing::Test {
                                         std::string_view target,
                                         wsc::Iface iface,
                                         wsc::AddrType addr_type,
-                                        std::span<const uint8_t> address) {
+                                        std::span<const uint8_t> address,
+                                        uint16_t more_flags = 0) {
     auto sink = std::make_shared<FakeReplySink>();
-    adapter_.Submit({.frame = std::make_shared<Frame>(1),
-                     .packet = {.header = {.flags = wsc::flags::kTransport |
-                                                    wsc::flags::kGateway,
-                                           .id = 1},
-                                .transport =
-                                    wsc::TransportDescriptor{
-                                        .protocol = wsc::Protocol::kRdm,
-                                        .iface = iface,
-                                        .addr_type = addr_type,
-                                        .addr_data = address,
-                                        .params = {}},
-                                .body = wsc::StateQuery{.type = type,
-                                                        .target_id = target,
-                                                        .extra = {}}},
-                     .reply = sink});
+    adapter_.Submit(
+        {.frame = std::make_shared<Frame>(1),
+         .packet = {.header = {.flags = static_cast<uint16_t>(
+                                   wsc::flags::kTransport |
+                                   wsc::flags::kGateway | more_flags),
+                               .id = 1},
+                    .transport =
+                        wsc::TransportDescriptor{
+                            .protocol = wsc::Protocol::kRdm,
+                            .iface = iface,
+                            .addr_type = addr_type,
+                            .addr_data = address,
+                            .params = {}},
+                    .body =
+                        wsc::StateQuery{
+                            .type = type, .target_id = target, .extra = {}}},
+         .reply = sink});
     Run();
     return sink;
   }
@@ -159,6 +163,15 @@ TEST_F(RdmAdapterTest, SendsAGetToThePortOfTheDevice) {
   ASSERT_THAT(ports_.rdm, SizeIs(1));
   EXPECT_EQ(ports_.rdm[0].first, 3u);
   EXPECT_THAT(sink->answers, SizeIs(0));  // the device has not answered yet
+}
+
+// F-17
+TEST_F(RdmAdapterTest, IgnoresMulticastWithAWarning) {
+  const CapturedLog log;
+  Submit(wsc::QueryType::kRdmGet, "6574:00000003/0060", wsc::Iface::kUsb,
+         wsc::AddrType::kNone, {}, wsc::flags::kMulticast);
+  EXPECT_THAT(ports_.rdm, SizeIs(1));
+  EXPECT_THAT(log.messages(), ElementsAre(HasSubstr("RDM has no multicast")));
 }
 
 // The sink that joins the replies of several servers lives only in the reply.

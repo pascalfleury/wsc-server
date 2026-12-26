@@ -28,6 +28,7 @@
 #include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_stream.h"
+#include "testing/captured_log.h"
 #include "testing/fake_dmx_ports.h"
 #include "testing/fake_value.h"
 
@@ -35,6 +36,7 @@ namespace wsc_server {
 namespace {
 
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using usb_dmx::FakeDmxPort;
 using usb_dmx::FakeDmxPortDirectory;
 
@@ -135,6 +137,19 @@ TEST_F(Dmx512AdapterTest, TheAddressNarrowsThePortsOfTheUniverse) {
                      "3", "sent"})
                 .value(),
             2u);
+}
+
+// F-17
+TEST_F(Dmx512AdapterTest, IgnoresMulticastWithAWarning) {
+  const std::vector<uint8_t> values = {7};
+  Message message = Channels(3, values, wsc::AddrType::kUsb, kEnttecPro);
+  message.packet.header.flags |= wsc::flags::kMulticast;
+  const CapturedLog log;
+  EXPECT_EQ(Submit(std::move(message)), std::nullopt);
+  EXPECT_EQ(pro_->frames.size(), 1u);
+  EXPECT_TRUE(max_->frames.empty());
+  EXPECT_THAT(log.messages(),
+              ElementsAre(HasSubstr("DMX512 has no multicast")));
 }
 
 TEST_F(Dmx512AdapterTest, KeepsTheRatesOfDmxByDefault) {

@@ -8,10 +8,12 @@
 #include <utility>
 #include <vector>
 
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "libwsc/error.h"
+#include "libwsc/types.h"
 #include "libwsc_server/packet_handler.h"
 #include "src/outputs/rdm/rdm_query.h"
 
@@ -98,6 +100,10 @@ void RdmAdapter::Handle(const Message& message) {
     rejected_.Add();
     Report(message, status);
     return;
+  }
+  if ((message.packet.header.flags & wsc::flags::kMulticast) != 0) {  // F-17
+    LOG_EVERY_N_SEC(WARNING, 5)
+        << "RDM has no multicast, the MC flag is ignored";
   }
   RdmTransport& transport = **found;
   applied_.Add();

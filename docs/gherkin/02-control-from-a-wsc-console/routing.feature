@@ -132,13 +132,15 @@ Feature: Routing of packets to outputs
       Then <effect>
 
       Examples:
-        | protocol | effect                                                                     |
-        | SACN     | it goes to the multicast group of its universe                             |
-        | ARTNET   | it goes to the broadcast addresses, or in strict mode to the subscribers    |
-        | OSC      | it goes to the IPv4 address of the descriptor, and the log warns           |
+        | protocol       | effect                                                                   |
+        | SACN           | it goes to the multicast group of its universe                           |
+        | ARTNET         | it goes to the broadcast addresses, or in strict mode to the subscribers |
+        | OSC            | it goes to the IPv4 address of the descriptor, and the log warns         |
+        | MIDI, MSC, MTC | it goes to the port of the descriptor, and the log warns                 |
+        | DMX512         | it goes to the USB ports of its universe, and the log warns              |
+        | RDM            | it is answered as without MC, and the log warns                          |
 
-    @F-17 @doc_differs
-    Scenario: MC on MIDI, DMX512 and RDM
-      # F-17 asks for a warning in the log; only the OSC output writes one.
-      When a client sends a packet with MC = 1 for MIDI, DMX512 or RDM
-      Then the flag is ignored without a log entry
+    @F-17
+    Scenario: The warning does not fill the log
+      When a client sets MC = 1 on every packet for one of MIDI, DMX512, RDM or OSC
+      Then the log warns at most once every 5 seconds for that output
