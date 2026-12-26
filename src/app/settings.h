@@ -95,6 +95,15 @@ struct LiveSettings {
                   {"description",
                    "Display name of the server; clients identify servers by "
                    "ID, not by name."}}}};
+  // On, as in the reference server; the spec leaves it open ("MAY").
+  config::FlagParam keepalive_id{
+      all,
+      {.path = "/server/keepalive_id",
+       .initial = true,
+       .description =
+           "Name the server ID in the answers to the keepalives of WSC "
+           "clients. Off: they carry no data; mDNS and the JSON API name the "
+           "ID all the same."}};
   config::ValueParam<std::vector<std::string>> interfaces{
       all,
       {.path = "/server/interfaces",

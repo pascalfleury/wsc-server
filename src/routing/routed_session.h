@@ -4,14 +4,15 @@
 #include <cstddef>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
+#include "absl/strings/str_cat.h"
 #include "libwsc/error.h"
 #include "libwsc_server/packet_handler.h"
+#include "libwsc_server/value.h"
 #include "src/routing/router.h"
 #include "src/shaping/source_id.h"
 
@@ -22,20 +23,23 @@ namespace wsc_server {
 // ends (F-28). A session from another server (D-46) names the servers its
 // packets passed through; one that names this server, `self`, or more than
 // kMaxVia servers, is a loop, and its packets are refused. Packets from a
-// peer are output here and not passed on (Message::from_peer).
+// peer are output here and not passed on (Message::from_peer). The answers to
+// its keepalives name `self` while `tell_id` is on (F-02).
 class RoutedSession final : public PacketHandler {
  public:
   static constexpr size_t kMaxVia = 16;
 
   explicit RoutedSession(const Router& router, SessionOrigin origin = {},
-                         std::string_view self = {})
+                         std::string self = {}, Live<bool> tell_id = false)
       : router_(router),
         source_(router.AddSource()),
         loop_(origin.via.size() > kMaxVia ||
               (!self.empty() && absl::c_linear_search(origin.via, self))),
         from_peer_(origin.from_peer),
         via_(std::make_shared<const std::vector<std::string>>(
-            std::move(origin.via))) {}
+            std::move(origin.via))),
+        self_(std::move(self)),
+        tell_id_(tell_id) {}
   ~RoutedSession() override { router_.RemoveSource(source_); }
   RoutedSession(const RoutedSession&) = delete;
   RoutedSession& operator=(const RoutedSession&) = delete;
@@ -54,6 +58,11 @@ class RoutedSession final : public PacketHandler {
                           .from_peer = from_peer_});
   }
 
+  [[nodiscard]] std::string KeepaliveInfo() const override {
+    return tell_id_.Get() ? absl::StrCat(R"({"server_id":")", self_, R"("})")
+                          : "";
+  }
+
   [[nodiscard]] SourceId source() const { return source_; }
 
  private:
@@ -62,6 +71,8 @@ class RoutedSession final : public PacketHandler {
   const bool loop_;
   const bool from_peer_;
   const std::shared_ptr<const std::vector<std::string>> via_;
+  const std::string self_;  // a UUID: needs no escapes in JSON
+  const Live<bool> tell_id_;
 };
 
 }  // namespace wsc_server

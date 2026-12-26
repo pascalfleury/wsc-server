@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -54,12 +55,7 @@ void Session::Start(const std::weak_ptr<FeedbackSink>& feedback) {
 }
 
 void Session::SendFeedback(std::string_view json) {
-  if (!handler_) return;
-  SendData({.query_id = 0,
-            .status = wsc::AnswerStatus::kSuccess,
-            .format = wsc::AnswerFormat::kJson,
-            .data = std::span(reinterpret_cast<const uint8_t*>(json.data()),
-                              json.size())});
+  if (handler_) SendJson(0, json);
 }
 
 void Session::OnFrame(std::shared_ptr<const Frame> frame,
@@ -114,9 +110,14 @@ void Session::Handle(ReceivedPacket received) {
   const uint32_t id = packet.header.id;
   if (const auto* query = std::get_if<wsc::StateQuery>(&packet.body);
       query != nullptr && !GoesToHandler(packet.header, query->type)) {
-    SendAnswer(id, query->type == wsc::QueryType::kKeepalive
-                       ? wsc::AnswerStatus::kSuccess
-                       : wsc::AnswerStatus::kNotSupported);
+    if (query->type != wsc::QueryType::kKeepalive) {
+      SendAnswer(id, wsc::AnswerStatus::kNotSupported);
+    } else if (const std::string info = handler_->KeepaliveInfo();
+               info.empty()) {
+      SendAnswer(id, wsc::AnswerStatus::kSuccess);
+    } else {
+      SendJson(id, info);
+    }
     return;
   }
   if (std::holds_alternative<wsc::StateAnswer>(packet.body) ||
@@ -163,6 +164,14 @@ void Session::SendAnswer(uint32_t query_id, wsc::AnswerStatus status) {
                               .format = wsc::AnswerFormat::kRaw,
                               .data = {}},
              out_);
+}
+
+void Session::SendJson(uint32_t query_id, std::string_view json) {
+  SendData({.query_id = query_id,
+            .status = wsc::AnswerStatus::kSuccess,
+            .format = wsc::AnswerFormat::kJson,
+            .data = std::span(reinterpret_cast<const uint8_t*>(json.data()),
+                              json.size())});
 }
 
 void Session::SendData(const wsc::StateAnswer& answer) {

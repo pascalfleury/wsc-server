@@ -122,9 +122,17 @@ Feature: Identity of a server
         | GET /api/v1/info/placement                 | the ID                                       |
         | the header X-WSC-Server-Id of an API reply | the ID                                       |
 
-    @F-02 @doc_differs
-    Scenario: The keepalive answer has no system information
-      # FUNCTIONAL.org F-02 says that the answer's JSON data holds the ID.
+    @F-02
+    Scenario: The keepalive answer names the server
       Given a WSC session
       When the client sends STATE_QUERY(KEEPALIVE)
+      Then the STATE_ANSWER has the format JSON and the data {"server_id": "<the ID>"}
+
+    @F-02 @D-48
+    Scenario: The keepalive answer without the ID
+      # WSC spec 04: the gateway MAY include system information.
+      Given a WSC session
+      When a client sets "/server/keepalive_id" to false
+      And the client sends STATE_QUERY(KEEPALIVE)
       Then the STATE_ANSWER has the format RAW and empty data
+      And the mDNS TXT record and the config API still name the ID

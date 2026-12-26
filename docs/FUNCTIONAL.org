@@ -12,7 +12,7 @@ A WSC gateway server that:
 
 * Identity
 - F-01 :: Each server has a unique ID (UUID), generated on first start and persisted. It never changes unless the state directory is wiped. Other stable identifiers, such as sACN CIDs, are derived from it (D-28).
-- F-02 :: The ID is exposed via mDNS TXT record, the config API, and the JSON =data= of the =STATE_ANSWER(SUCCESS)= that answers =STATE_QUERY(KEEPALIVE)= (spec 04 lets the gateway include system information there).
+- F-02 :: The ID is exposed via mDNS TXT record, the config API, and the JSON =data= of the =STATE_ANSWER(SUCCESS)= that answers =STATE_QUERY(KEEPALIVE)= (={"server_id": "..."}=; spec 04 lets the gateway include system information there, but does not ask for it). The operator can switch the last one off; it is on by default.
 - F-03 :: Each server has a configurable display name (default: the host name), set through the config API and persisted. It is exposed in the same places as the ID and is the DNS-SD service instance name. Unlike the ID it is not unique; clients identify servers by ID.
 
 * WSC protocol (forward path)

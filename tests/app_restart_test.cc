@@ -496,6 +496,46 @@ TEST_F(AppRestartTest, AppliesALimitWithoutARestart) {
   EXPECT_TRUE((*app)->store().PendingRestart().empty());
 }
 
+// F-02, on by default; switched off, it counts for open sessions too.
+TEST_F(AppRestartTest, NamesItsIdInTheAnswerToAKeepalive) {
+  const auto app = App::Create(
+      {.state_dir = dir_,
+       .cfg_flags = {
+           {"server",
+            {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}}}});
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  std::thread runner([&] { (*app)->Run(stop.get_token()).IgnoreError(); });
+  const absl::Cleanup join = [&] {
+    stop.request_stop();
+    runner.join();
+  };
+  ASSERT_TRUE(WaitForGeneration(**app, 1));
+  const auto port = (*app)->info().Get("/server/port").value().get<int>();
+  Client client(absl::StrCat("ws://127.0.0.1:", port, "/ws"));
+  ASSERT_TRUE(client.WaitOpen());
+
+  client.Send(Keepalive(1));
+  ASSERT_TRUE(client.WaitReceived(1));
+  const wsc::Packet named = client.Received(0);
+  const auto& answer = std::get<wsc::StateAnswer>(named.body);
+  EXPECT_EQ(answer.query_id, 1u);
+  EXPECT_EQ(answer.format, wsc::AnswerFormat::kJson);
+  EXPECT_EQ(
+      config::Json::parse(answer.data.begin(), answer.data.end()),
+      config::Json({{"server_id", (*app)->info().Get("/server/id").value()}}));
+
+  ASSERT_TRUE((*app)->store().Patch("/server/keepalive_id", false).ok());
+  client.Send(Keepalive(2));
+  ASSERT_TRUE(client.WaitReceived(2));
+  const wsc::Packet silent = client.Received(1);
+  const auto& bare = std::get<wsc::StateAnswer>(silent.body);
+  EXPECT_EQ(bare.status, wsc::AnswerStatus::kSuccess);
+  EXPECT_EQ(bare.format, wsc::AnswerFormat::kRaw);
+  EXPECT_TRUE(bare.data.empty());
+  EXPECT_TRUE((*app)->store().PendingRestart().empty());
+}
+
 // Consoles on one universe, up to the limit (D-22).
 TEST_F(AppRestartTest, LimitsTheSourcesOfAUniverse) {
   const auto app = App::Create(

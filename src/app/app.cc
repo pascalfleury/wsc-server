@@ -734,11 +734,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
        .max_connections = live_->connections,
        .idle_timeout = live_->idle},
       io.get_executor(),
-      [&router, &feedback,
+      [&router, &feedback, &tell_id = live_->keepalive_id,
        self = server_id_.ToString()](const SessionOrigin& origin) {
         return std::make_unique<FeedbackSession>(
-            std::make_unique<RoutedSession>(router, origin, self), feedback,
-            origin.peer);
+            std::make_unique<RoutedSession>(router, origin, self, tell_id),
+            feedback, origin.peer);
       },
       pool, clock);
   if (!ws.ok()) return ws.status();

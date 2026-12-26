@@ -71,6 +71,9 @@ class PacketHandler {
   // `packet.reply`. Otherwise the status, with its WSC error code,
   // goes back at once as STATE_ERROR.
   virtual absl::Status OnPacket(ReceivedPacket packet) = 0;
+  // System information for the answer to a keepalive (spec 04), as JSON text;
+  // empty: none.
+  [[nodiscard]] virtual std::string KeepaliveInfo() const { return {}; }
 };
 
 // Where a session comes from.

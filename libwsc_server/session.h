@@ -86,6 +86,8 @@ class Session {
  private:
   void Handle(ReceivedPacket received);
   void SendAnswer(uint32_t query_id, wsc::AnswerStatus status);
+  // STATE_ANSWER(SUCCESS) with the JSON text.
+  void SendJson(uint32_t query_id, std::string_view json);
   // A STATE_ANSWER of any size.
   void SendData(const wsc::StateAnswer& answer);
   // STATE_ERROR for a failed status that carries a WSC error code.

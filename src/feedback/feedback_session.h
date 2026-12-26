@@ -34,6 +34,9 @@ class FeedbackSession final : public PacketHandler {
   absl::Status OnPacket(ReceivedPacket packet) override {
     return packets_->OnPacket(std::move(packet));
   }
+  [[nodiscard]] std::string KeepaliveInfo() const override {
+    return packets_->KeepaliveInfo();
+  }
 
  private:
   const std::unique_ptr<PacketHandler> packets_;

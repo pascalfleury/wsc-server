@@ -101,6 +101,7 @@ Feature: Settings
       Examples:
         | path                                | when                                |
         | /server/name                        | at once                             |
+        | /server/keepalive_id                | at once                             |
         | /server/interfaces                  | at once, within 5 seconds           |
         | /outputs/artnet/poll_ms             | at once                             |
         | /outputs/sacn/max_rate_hz           | at once                             |
@@ -134,6 +135,7 @@ Feature: Settings
       Examples:
         | path                          | values                                   | default       |
         | /server/name                  | 1 to 63 characters                       | the host name |
+        | /server/keepalive_id          | true or false                            | true          |
         | /server/port                  | 0 to 65535, 0 for any free port          | 4515          |
         | /server/api_port              | 0 to 65535, 0 for any free port          | 4516          |
         | /server/bind_address          | an IP address, or empty for all          | empty         |
