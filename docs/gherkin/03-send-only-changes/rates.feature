@@ -179,6 +179,114 @@ Feature: Rates of the outputs
       When it was not used for 1 minute
       Then the server frees its state
 
+  Rule: OSC and MIDI treat values and commands differently
+
+    @F-24 @not_built
+    Scenario Outline: Rates of OSC and MIDI without settings
+      Then <what> is sent <rate>
+
+      Examples:
+        | what                                 | rate                         |
+        | each OSC parameter                   | at most 250 times a second   |
+        | each MIDI parameter                  | at most 250 times a second   |
+        | the commands of one OSC device       | at most 250 times a second   |
+        | the commands of one MIDI port        | at most 250 times a second   |
+        | a parameter that does not change     | once, without repeats        |
+
+    @F-22 @F-24 @not_built
+    Scenario Outline: Values are decimated
+      Given "/outputs/<output>/max_rate_hz" is 50
+      When a client moves a slider and sends 200 values in one second
+      Then at most 50 of them are sent, each the latest at that time
+      And the last position is always sent
+
+      Examples:
+        | output |
+        | osc    |
+        | midi   |
+
+    @F-23 @F-24 @not_built
+    Scenario Outline: Commands are delayed
+      Given "/outputs/<output>/max_rate_hz" is 50
+      When a client sends 10 cues for one destination at the same time
+      Then all 10 are sent, in their order, 20 milliseconds apart
+      And none is dropped, merged or repeated
+
+      Examples:
+        | output |
+        | osc    |
+        | midi   |
+
+    @F-23 @F-24 @not_built
+    Scenario: Commands that wait keep their place among the values
+      Given commands for an OSC device wait
+      When a client sets a parameter of that device and then sends one more cue
+      Then the device gets the value before that cue
+
+    @F-24 @not_built
+    Scenario Outline: No maximum rate
+      When a client sets "/outputs/<output>/max_rate_hz" to 0
+      Then every value and every command is sent at once, without a restart
+
+      Examples:
+        | output |
+        | osc    |
+        | midi   |
+
+    @F-24 @not_built
+    Scenario: MIDI without a maximum rate keeps to the speed of its line
+      Given "/outputs/midi/max_rate_hz" is 0
+      When a client sends more than the line can carry
+      Then values are decimated and commands wait until the line is free
+
+    @F-21 @F-24 @not_built
+    Scenario Outline: Repeats can be asked for
+      When a client sets "/outputs/<output>/min_rate_hz" to 2
+      Then the last value of each parameter is sent at least twice a second, without a restart
+      And commands are not repeated
+      When a client sets it to 0
+      Then no value is repeated
+
+      Examples:
+        | output |
+        | osc    |
+        | midi   |
+
+    @F-24 @not_built
+    Scenario: Bundles are an option of each OSC target
+      Given "/outputs/osc/targets" is {"10.0.0.5:8000": {"bundle": true}}
+      When 20 parameters change quickly for 10.0.0.5:8000 and for 10.0.0.6:8000
+      Then 10.0.0.5:8000 gets the values that wait together in one bundle, at most 250 times a second
+      And 10.0.0.6:8000 gets a datagram for each message
+
+    @F-23 @F-24 @not_built
+    Scenario: A cue and the values before it share a bundle
+      Given a target with "bundle" on, for which values wait
+      When a cue for it arrives
+      Then one bundle has the values and then the cue, and it does not wait for the next bundle
+
+    @F-24 @not_built
+    Scenario: A bundle is no larger than an Ethernet packet
+      Given a target with "bundle" on
+      When more waits for it than fits into 1472 bytes
+      Then it gets several bundles, in their order
+
+    @F-24 @not_built
+    Scenario: A single message needs no bundle
+      Given a target with "bundle" on
+      When only one message is due for it
+      Then it gets a plain OSC message
+
+    @F-24 @not_built
+    Scenario: No bundles unless asked for
+      Given a target that "/outputs/osc/targets" does not name
+      Then each OSC message to it has a datagram of its own
+
+    @F-24 @not_built
+    Scenario: Bundles are switched without a restart
+      When a client sets "bundle" of a target to true or to false
+      Then its next messages follow it, without a restart
+
   Rule: Limits
 
     @D-48

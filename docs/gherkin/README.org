@@ -36,25 +36,27 @@ The first lines of each file name its sources. To find the scenarios of a requir
 
 * Where the documents and the server differ
 Settings that are described but do not exist:
-1. DATAPATH.org: =max_sources= of an output stream is fixed at 8.
-2. DATAPATH.org: =max_slot_waste=, =slot_idle_timeout= and =max_pool_bytes= of the frame pool are fixed. (Its open points name this.)
-3. F-52: =/server/interfaces= counts for all protocols, not for each one.
+1. F-24, rates of OSC and MIDI: the default is 100 a second, not 250; 0 for "no limit", =min_rate_hz= and OSC bundles do not exist.
+2. DATAPATH.org: =max_sources= of an output stream is fixed at 8.
+3. DATAPATH.org: =max_slot_waste=, =slot_idle_timeout= and =max_pool_bytes= of the frame pool are fixed. (Its open points name this.)
+4. F-52: =/server/interfaces= counts for all protocols, not for each one.
 
 Behaviour that differs:
-4. F-02: the answer to a keepalive has no data; it does not name the server ID.
-5. F-17: only the OSC output logs a warning for =MC=; MIDI, DMX512 and RDM ignore it without one.
-6. F-11: =TUNNEL_RAW= has no output here. It goes to a next hop or gets =NO_ROUTE=. The adapter table in ADAPTERS.org lists RAW too.
-7. =STREAM_TIMECODE= to Art-Net or OSC passes the matrix, and the output then refuses it with =VALIDATION_FAILED=.
-8. CONFIG.org: "Each tree has a revision number, returned as the ETag". Only =cfg= has one.
-9. USB_DMX.org: "A configured device that is not plugged in is logged once". It is not logged, and it is in no list until it was plugged in once.
+5. F-23, F-24: OSC and MIDI commands have no maximum rate. They leave at once instead of waiting.
+6. F-02: the answer to a keepalive has no data; it does not name the server ID.
+7. F-17: only the OSC output logs a warning for =MC=; MIDI, DMX512 and RDM ignore it without one.
+8. F-11: =TUNNEL_RAW= has no output here. It goes to a next hop or gets =NO_ROUTE=. The adapter table in ADAPTERS.org lists RAW too.
+9. =STREAM_TIMECODE= to Art-Net or OSC passes the matrix, and the output then refuses it with =VALIDATION_FAILED=.
+10. CONFIG.org: "Each tree has a revision number, returned as the ETag". Only =cfg= has one.
+11. USB_DMX.org: "A configured device that is not plugged in is logged once". It is not logged, and it is in no list until it was plugged in once.
 
 Texts that describe an older design or a plan:
-10. ADAPTERS.org, "Interfaces": =AdapterRegistry=, =caps()=, =Emit()= and =InputTranslator= do not exist in this form.
-11. ADAPTERS.org, Art-Net: the broadcast addresses are "listed once at startup". They follow the network interfaces (D-47).
-12. ADAPTERS.org, "Building blocks": =GET /outputs/{id}= does not exist.
-13. PLATFORM.org, "Config API": the endpoints are the first plan; the real ones are in CONFIG.org.
-14. PLATFORM.org, platform layer: the systemd unit does not use =sd_notify=.
-15. USB_DMX.org: =default_outputs= is 1 for the ultraDMX Pro; the device itself reports 2.
+12. ADAPTERS.org, "Interfaces": =AdapterRegistry=, =caps()=, =Emit()= and =InputTranslator= do not exist in this form.
+13. ADAPTERS.org, Art-Net: the broadcast addresses are "listed once at startup". They follow the network interfaces (D-47).
+14. ADAPTERS.org, "Building blocks": =GET /outputs/{id}= does not exist.
+15. PLATFORM.org, "Config API": the endpoints are the first plan; the real ones are in CONFIG.org.
+16. PLATFORM.org, platform layer: the systemd unit does not use =sd_notify=.
+17. USB_DMX.org: =default_outputs= is 1 for the ultraDMX Pro; the device itself reports 2.
 
 * Not built
-Scenarios with =@not_built= cover: the protocols of F-51, USB DMX interfaces without a driver or without a serial port, DMX input, MIDI 2.0, MMC and MIDI-CI, MTC and pitch bend as feedback, RDM parameters as JSON, an RDMnet Broker or gateway of its own, LLRP, RDM devices and MIDI ports of peers, and access rules for the API (F-72).
+Scenarios with =@not_built= cover: the rates and bundles of OSC and MIDI after F-24, the protocols of F-51, USB DMX interfaces without a driver or without a serial port, DMX input, MIDI 2.0, MMC and MIDI-CI, MTC and pitch bend as feedback, RDM parameters as JSON, an RDMnet Broker or gateway of its own, LLRP, RDM devices and MIDI ports of peers, and access rules for the API (F-72).

@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The specification says how OSC and MIDI limit their rates: values are reduced to the latest, commands wait in order, and OSC bundles are an option of each target. The server does not do this yet.
 - New setting =partial_dmx= of the sACN, Art-Net and USB DMX outputs, off by default: send a universe only up to the highest channel that was written. It applies at once, without a restart.
 - New setting =universes= of the sACN, Art-Net and USB DMX outputs: rates and =partial_dmx= of single universes, for example for a device that cannot keep up. It applies at once, without a restart.
 - New settings for the rates of each output: =max_rate_hz= and =min_rate_hz= for sACN, Art-Net and USB DMX, =max_rate_hz= per parameter for OSC and MIDI. They apply at once, without a restart.

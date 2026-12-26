@@ -40,10 +40,15 @@ A WSC gateway server that:
 
 * Change-only senders and rate adaptation
 - F-20 :: Clients may send only on change; the server guarantees downstream protocol liveness.
-- F-21 :: Per cyclic output stream (DMX family, cyclic fieldbus data), a *minimum rate*: the last value is repeated to keep the stream alive. Event and transactional protocols have no repeats.
+- F-21 :: Per cyclic output stream (DMX family, cyclic fieldbus data), a *minimum rate*: the last value is repeated to keep the stream alive. Event protocols have no repeats unless asked for (F-24), transactional ones none at all.
 - F-22 :: Per output stream, a *maximum rate*: excess updates are coalesced (only the latest is sent), never queued.
 - F-23 :: Discrete events (cues, notes, tunnels) are rate-limited in FIFO order and are never dropped by coalescing nor repeated.
-- F-24 :: Each output protocol supplies default rates. For the DMX family (sACN, Art-Net, DMX512) the config API can override them per output and per universe. OSC and MIDI do not need settable rates.
+- F-24 :: Each output protocol supplies default rates. For the DMX family (sACN, Art-Net, DMX512) the config API can override them per output and per universe. OSC and MIDI follow the kind of message, with rates settable per output:
+  - Stream messages (gauges: slider positions, levels, other parameters) are decimated: of the updates that come faster than the maximum rate, only the latest is sent (latest takes precedence, LTP). The rate counts for each parameter.
+  - Command messages (cues, whatever they become: an OSC message, a note, a program change, MSC) are delayed, never dropped, merged or repeated: what comes faster than the maximum rate waits in order (F-23). The rate counts for each destination (OSC device, MIDI port). A command never overtakes a value that was set before it.
+  - The maximum rate is 250 Hz by default; 0 means no limit: every message goes out at once. MIDI's line speed still applies.
+  - The minimum rate is 0 by default: no repeats. Above 0, the last value of each parameter is repeated at that rate while the source that set it is connected; commands never are.
+  - OSC bundles are an on/off option per target (=address:port=), off by default, since not every device reads them. When on, what waits for that target is sent together in one bundle (OSC 1.0), in its order, at most at the maximum rate, so that it gets fewer datagrams. Commands keep their own rate and do not wait for the next bundle.
 - F-25 :: Shaping follows the protocol's delivery model: cyclic, event or transactional (details in [[file:DATAPATH.org][DATAPATH.org]], D-21). Transactional targets get one request in flight, retries and timeouts.
 
 * Several sources on one target
