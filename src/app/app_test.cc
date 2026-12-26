@@ -301,7 +301,7 @@ TEST_F(AppTest, LiveSettingsAreInTheSchema) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
   const LiveSettings live;
-  EXPECT_EQ(live.all.size(), 37u);
+  EXPECT_EQ(live.all.size(), 38u);
   for (const config::LiveParam* param : live.all) {
     const std::string path = absl::StrCat(param->node(), "/", param->key());
     const auto schema = (*app)->store().Schema(path);

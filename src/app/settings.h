@@ -186,6 +186,15 @@ struct LiveSettings {
        .description =
            "Services each mDNS search keeps: peers, RDMnet Brokers and OSC "
            "devices; one more is left out until another goes."}};
+  config::Param<size_t> universe_sources{
+      all,
+      {.path = "/limits/universe_sources",
+       .initial = 8,
+       .min = 1,
+       .max = 256,
+       .description = "Sources (sessions and sACN input routes) of each "
+                      "universe of the sACN, Art-Net and USB DMX outputs at "
+                      "once; one more is refused."}};
   config::Param<size_t> sacn_sources{
       all,
       {.path = "/limits/sacn_sources",

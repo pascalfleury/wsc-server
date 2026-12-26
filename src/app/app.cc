@@ -412,6 +412,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     return live_->sacn_universes.Of(universe);
   };
   sacn_config.stream.merge.arbitration = settings_.sacn_arbitration;
+  sacn_config.stream.merge.max_sources = live_->universe_sources;
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
   sacn_config.stream.ranges = settings_.sacn_ranges;
   sacn_config.stream.locks = &locks_->locks();
@@ -453,6 +454,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     return live_->artnet_universes.Of(universe);
   };
   artnet_config.stream.merge.arbitration = settings_.artnet_arbitration;
+  artnet_config.stream.merge.max_sources = live_->universe_sources;
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   artnet_config.stream.ranges = settings_.artnet_ranges;
   artnet_config.stream.locks = &locks_->locks();
@@ -571,6 +573,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   dmx512_config.policy = [this](uint16_t universe) {
     return live_->dmx512_universes.Of(universe);
   };
+  dmx512_config.merge.max_sources = live_->universe_sources;
   dmx512_config.ranges = settings_.dmx512_ranges;
   dmx512_config.locks = &locks_->locks();
   Dmx512Adapter dmx512(io.get_executor(), clock, std::move(dmx512_config),

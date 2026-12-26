@@ -88,7 +88,7 @@ WSC says nothing about several consoles driving the same target. Each output str
 - With =partial_dmx=, each source keeps an extent: the highest channel it has written. The stream's frame length is the largest extent among the sources that currently contribute, so it shrinks when a source is released or lost. A range that is locked or holds its loss values counts too. The merge always works on 512 channels and notes the extent; the stream cuts the frame when it sends it (=UniverseStream::ChannelsOf()=).
 - Protocol limits for partial frames are applied by the adapter: Art-Net =ArtDmx= length must be even (2-512), so an odd length is padded with one 0 slot; an Enttec-style widget takes 24 slots at least, so a shorter frame is filled up with 0; on a DMX512 wire, the driver keeps the minimum break-to-break time for short frames.
 - The double-buffered slot holds two 512-byte buffers (merged result, last sent) instead of frame pointers; a keepalive resends the last-sent buffer.
-- A stream holds at most =max_sources= sources (default 8, per output); a source beyond the limit gets =STATE_ERROR(CONFIG_ERROR)=. A source's buffer is allocated when it first writes to the stream, so steady traffic allocates nothing.
+- A stream holds at most =/limits/universe_sources= sources (default 8; one live setting for the sACN, Art-Net and USB DMX outputs); a source beyond the limit gets =STATE_ERROR(CONFIG_ERROR)=. A source's buffer is allocated when it first writes to the stream, so steady traffic allocates nothing.
 - Code: =UniverseMerge= (per-source buffers and the merge) and =UniverseStream= (merge + =StreamSlot= + loss action) in =src/shaping/=; the DMX-family adapters keep one =UniverseStream= per stream.
 
 ** Arbitration modes

@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- New setting =/limits/universe_sources=: how many consoles can send to one universe of the sACN, Art-Net and USB DMX outputs at once, 8 by default. It applies at once, without a restart.
 
 * 0.4.5 (2026-12-26)
 - OSC and MIDI send 250 messages a second at most, before it was 100 for each parameter. The limit counts for each parameter, and now also for the cues of each device or port: they wait in order instead of leaving all at once.

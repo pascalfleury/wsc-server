@@ -19,6 +19,7 @@ Feature: Limits that the operator can change
       | stream_counters    | 4096    | 1 to 1048576 | the streams with counters of their own                                     |
       | artnet_nodes       | 1024    | 1 to 65536   | the Art-Net nodes that are remembered                                      |
       | mdns_services      | 64      | 1 to 4096    | the services that each mDNS search remembers                               |
+      | universe_sources   | 8       | 1 to 256     | the sources of each universe of the sACN, Art-Net and USB DMX outputs      |
       | sacn_sources       | 16      | 1 to 1024    | the sACN sources of each input universe                                    |
       | sacn_discovered    | 256     | 1 to 4096    | the sACN sources in the device list                                        |
       | feedback_events    | 1024    | 1 to 65536   | the events that wait for each session                                      |

@@ -23,6 +23,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "libwsc/packet.h"
 #include "libwsc/testing/packets.h"
@@ -41,6 +42,8 @@
 
 namespace wsc_server {
 namespace {
+
+using ::testing::HasSubstr;
 
 class AppRestartTest : public testing::Test {
  protected:
@@ -268,7 +271,7 @@ TEST_F(AppRestartTest, AppliesSettingsToARunningStream) {
 }
 
 // The same for a parameter: by default its values may follow each other after
-// 10 ms, at 2 a second the next one waits half a second.
+// 4 ms, at 2 a second the next one waits half a second.
 TEST_F(AppRestartTest, AppliesARateToARunningParameter) {
   asio::io_context io;
   asio::ip::udp::socket device(io, {asio::ip::make_address_v4("127.0.0.1"), 0});
@@ -490,6 +493,79 @@ TEST_F(AppRestartTest, AppliesALimitWithoutARestart) {
   ASSERT_TRUE(third.WaitOpen());
   EXPECT_TRUE(answers(third, 1));
   EXPECT_EQ((*app)->generation(), 1u);
+  EXPECT_TRUE((*app)->store().PendingRestart().empty());
+}
+
+// Consoles on one universe, up to the limit (D-22).
+TEST_F(AppRestartTest, LimitsTheSourcesOfAUniverse) {
+  const auto app = App::Create(
+      {.state_dir = dir_,
+       .cfg_flags = {
+           {"server",
+            {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}}}});
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  std::thread runner([&] { (*app)->Run(stop.get_token()).IgnoreError(); });
+  const absl::Cleanup join = [&] {
+    stop.request_stop();
+    runner.join();
+  };
+  ASSERT_TRUE(WaitForGeneration(**app, 1));
+  const auto port = (*app)->info().Get("/server/port").value().get<int>();
+  const std::string url = absl::StrCat("ws://127.0.0.1:", port, "/ws");
+  asio::io_context io;
+  const asio::ip::udp::socket device(
+      io, {asio::ip::make_address_v4("127.0.0.1"), 0});
+  const uint16_t to_port = device.local_endpoint().port();
+  const std::array<uint8_t, 6> to = {127,
+                                     0,
+                                     0,
+                                     1,
+                                     static_cast<uint8_t>(to_port >> 8),
+                                     static_cast<uint8_t>(to_port & 0xFF)};
+  for (const wsc::Protocol protocol :
+       {wsc::Protocol::kSacn, wsc::Protocol::kArtNet}) {
+    const auto send_level = [&](Client& client) {
+      constexpr std::array<uint8_t, 1> kLevels = {255};
+      client.Send(EncodeOrDie(
+          {.header = {.flags = wsc::flags::kTransport | wsc::flags::kGateway,
+                      .id = 1},
+           .transport =
+               wsc::TransportDescriptor{.protocol = protocol,
+                                        .iface = wsc::Iface::kUdp,
+                                        .addr_type = wsc::AddrType::kIpv4,
+                                        .addr_data = to,
+                                        .params = {}},
+           .body = wsc::StreamChannels{
+               .universe = 1, .start_channel = 1, .values = kLevels}}));
+    };
+    const auto refusal = [&](Client& client) -> std::string {
+      if (!client.WaitReceived(1)) return "no answer";
+      const wsc::Packet packet = client.Received(0);
+      const auto* error = std::get_if<wsc::StateError>(&packet.body);
+      return error == nullptr ? "no error" : std::string(error->message);
+    };
+    ASSERT_TRUE((*app)->store().Patch("/limits/universe_sources", 1).ok());
+    Client first(url);
+    ASSERT_TRUE(first.WaitOpen());
+    send_level(first);
+    first.Send(Keepalive(2));
+    ASSERT_TRUE(first.WaitReceived(1));  // the level is on its way before it
+    Client second(url);
+    ASSERT_TRUE(second.WaitOpen());
+    send_level(second);
+    EXPECT_THAT(refusal(second), HasSubstr("already has 1 sources"));
+
+    // At once, without a restart: now there is room for the second.
+    ASSERT_TRUE((*app)->store().Patch("/limits/universe_sources", 2).ok());
+    send_level(second);
+    second.Send(Keepalive(2));
+    ASSERT_TRUE(second.WaitReceived(2));
+    Client third(url);
+    ASSERT_TRUE(third.WaitOpen());
+    send_level(third);
+    EXPECT_THAT(refusal(third), HasSubstr("already has 2 sources"));
+  }
   EXPECT_TRUE((*app)->store().PendingRestart().empty());
 }
 

@@ -175,12 +175,15 @@ Feature: Several sources on one universe
 
     @D-22
     Scenario: A ninth source
-      Given an output universe with 8 sources
+      Given "/limits/universe_sources" is 8
+      And an output universe with 8 sources
       When one more source sends levels
       Then it gets STATE_ERROR(CONFIG_ERROR) with "universe already has 8 sources"
       And the 8 sources go on
 
-    @doc_differs
-    Scenario: The limit of an output universe is fixed
-      # The limit of an input universe is the setting /limits/sacn_sources.
-      Then no setting changes the limit of 8 sources
+    @D-22 @D-48
+    Scenario: Room for one more source, without a restart
+      Given an output universe with 8 sources
+      When a client sets "/limits/universe_sources" to 9
+      And one more source sends levels
+      Then its levels take part in the merge
