@@ -96,11 +96,14 @@ uint64_t FeedbackRouter::Connect(std::weak_ptr<FeedbackSink> session,
   const uint64_t id = ++last_id_;
   asio::post(strand_, [this, id, session = std::move(session),
                        host = HostAddress(peer).value_or("")]() mutable {
-    clients_[id] = std::make_unique<Client>(Client{
-        .session = std::move(session),
-        .host = std::move(host),
-        .params = ParamStreams<std::string, Text>(kMinSendInterval, params_),
-        .events = {}});
+    clients_[id] = std::make_unique<Client>(
+        Client{.session = std::move(session),
+               .host = std::move(host),
+               .params = ParamStreams<std::string, Text>(
+                   {.min_send_interval = kMinSendInterval,
+                    .keepalive_interval = absl::ZeroDuration()},
+                   params_),
+               .events = {}});
   });
   return id;
 }

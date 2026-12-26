@@ -17,6 +17,13 @@ config::Json OscMapSchema();
 std::vector<OscMapping> ReadOscMap(const config::Json& map, std::string_view at,
                                    std::vector<config::ValueError>& errors);
 
+// The JSON Schema of the options of single OSC targets, by "a.b.c.d:port".
+config::Json OscTargetsSchema();
+
+// Adds to `errors` the keys of `targets` that are no such address.
+void CheckOscTargets(const config::Json& targets, std::string_view at,
+                     std::vector<config::ValueError>& errors);
+
 }  // namespace wsc_server
 
 #endif  // WSC_SERVER_SRC_APP_OSC_SETTINGS_H_

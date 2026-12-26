@@ -137,14 +137,11 @@ CLOSED: [2026-12-22 Tue 00:17]
 
 * WIP Phase 12 — Hardening
 - [X] Load test: many universes at 44 Hz (N-03): =wsc-load= (=tools/wsc_load/=), and a small run of it in CTest; 1000 universes through a release build on a PC: every one at 43.5 Hz or more, 99% of the packets within 24 ms, about 0.75 of a core
-- [X] Rates per output (F-24): =max_rate_hz= and =min_rate_hz= in the cfg of the sACN, Art-Net and DMX512 outputs, =max_rate_hz= per parameter for OSC and MIDI
+- [X] Rates per output (F-24): =max_rate_hz= and =min_rate_hz= in the cfg of the sACN, Art-Net and DMX512 outputs, for OSC and MIDI see below
 - [X] Rates per universe (F-24), for one device that cannot keep up: =/outputs/{sacn,artnet,dmx512}/universes=, keyed by the universe as =ranges= is
 - [X] Shorter DMX frames (F-27, D-27): =partial_dmx= per output and per universe, applied when a frame is sent, so that a change needs no restart
-- [ ] Rates of OSC and MIDI (F-24), all as live settings:
-  - =max_rate_hz=: default 250, 0 for no limit; =min_rate_hz=: default 0 for no repeats. =min_above_max= does not count when the maximum is 0
-  - A queue of commands per OSC device and MIDI port, drained at the maximum rate, waiting values first; bounded, and a full queue answers =STATE_ERROR=, as kFifo in DATAPATH.org says
-  - =/outputs/osc/targets=, keyed by =address:port=: ={"10.0.0.5:8000": {"bundle": true}}=. One bundle for what waits for the target, up to the size of an Ethernet packet. =src/osc/= reads bundles already, it needs to write them
-  - Then CONFIG.org, ADAPTERS.org, DATAPATH.org, and the =@not_built= tags of the scenarios in =docs/gherkin/03-send-only-changes/rates.feature=
+- [X] Rates of OSC and MIDI (F-24): =max_rate_hz= (250, 0 for no limit) and =min_rate_hz= (0 for no repeats) as live settings, and a queue of cues for each OSC device and MIDI port
+- [ ] OSC bundles (F-24): the option =/outputs/osc/targets= (={"10.0.0.5:8000": {"bundle": true}}=) is saved and checked, but has no effect. One bundle for what waits for the target, up to the size of an Ethernet packet; =src/osc/= reads bundles already, it needs to write them. Then the =@not_built= tags of its scenarios in =docs/gherkin/03-send-only-changes/rates.feature=
 - [ ] API authentication (F-72): the access rules (ACL) are still to be decided
 - [X] Packaging per OS (D-41): deb and rpm, a macOS =.pkg=, MSI, built with CPack from the =WSC_*= metadata (=assets/=)
 

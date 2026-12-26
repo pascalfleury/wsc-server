@@ -14,6 +14,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "src/app/osc_settings.h"
 #include "src/app/universe_settings.h"
 #include "src/config/config_store.h"
 #include "src/config/param.h"
@@ -34,7 +35,7 @@ namespace wsc_server {
 // one refuses new things and drops nothing.
 struct LiveSettings {
   // The rates of an output (F-24): of each universe of the DMX family, of each
-  // parameter of an event output, which repeats nothing.
+  // parameter of an event output.
   static config::NumberParam::Spec UniverseMaxRate(std::string_view path) {
     return {.path = path,
             .initial = 44,  // the most that a full universe has on a DMX line
@@ -62,15 +63,25 @@ struct LiveSettings {
                 "of all 512; what a receiver does with the others is up to "
                 "it. Art-Net sends an even number, a USB widget 24 at least."};
   }
-  static config::NumberParam::Spec ParamMaxRate(std::string_view path) {
+  static config::NumberParam::Spec EventMaxRate(std::string_view path) {
     return {.path = path,
-            .initial = 100,
-            .min = 1,
+            .initial = 250,
+            .min = 0,
             .max = 1000,
             .description =
-                "Messages a second that each parameter is sent at most; of "
-                "updates that come faster, only the latest is sent. Cues are "
-                "not limited."};
+                "Messages a second at most; 0: no limit. Of the updates of a "
+                "parameter that come faster, only the latest is sent. The "
+                "cues of a destination wait in order."};
+  }
+  static config::NumberParam::Spec EventMinRate(std::string_view path) {
+    return {.path = path,
+            .initial = 0,
+            .min = 0,
+            .max = 1000,
+            .description =
+                "Times a second that the last value of a parameter is "
+                "repeated, while the client that set it is connected; 0: "
+                "never. Cues are not repeated. Not above max_rate_hz."};
   }
 
   std::vector<config::LiveParam*> all;  // first: the others add themselves
@@ -248,9 +259,19 @@ struct LiveSettings {
   UniverseSettings dmx512_universes{all, "/outputs/dmx512/universes",
                                     dmx512_max_rate, dmx512_min_rate,
                                     dmx512_partial};
-  config::RateParam osc_max_rate{all, ParamMaxRate("/outputs/osc/max_rate_hz")};
+  config::RateParam osc_max_rate{all, EventMaxRate("/outputs/osc/max_rate_hz")};
+  config::RateParam osc_min_rate{all, EventMinRate("/outputs/osc/min_rate_hz")};
   config::RateParam midi_max_rate{all,
-                                  ParamMaxRate("/outputs/midi/max_rate_hz")};
+                                  EventMaxRate("/outputs/midi/max_rate_hz")};
+  config::RateParam midi_min_rate{all,
+                                  EventMinRate("/outputs/midi/min_rate_hz")};
+  // shortcut: the OSC output sends no bundles and does not read this,
+  // until it writes them (PLAN.org, phase 12).
+  config::ValueParam<config::Json> osc_targets{
+      all,
+      {.path = "/outputs/osc/targets",
+       .initial = config::Json::object(),
+       .schema = OscTargetsSchema()}};
   config::Param<absl::Duration> artnet_poll{
       all,
       absl::Milliseconds(1),

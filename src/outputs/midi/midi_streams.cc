@@ -33,8 +33,8 @@ constexpr int kPiecesPerFrame = 4;
 
 // One byte takes ten bits at 31250 baud.
 constexpr absl::Duration kByteTime = absl::Microseconds(320);
-// How much a parameter may find waiting on its port: it keeps the port busy
-// between two timer ticks, and a cue waits no longer than this.
+// How much a message may find waiting on its port: it keeps the port busy
+// between two timer ticks.
 constexpr absl::Duration kMaxBacklog = absl::Milliseconds(5);
 
 absl::Status NoEntry() {
@@ -47,8 +47,9 @@ absl::Status NoEntry() {
 MidiStreams::MidiStreams(Config config, MidiSender& sender, Metrics& metrics)
     : config_(std::move(config)),
       sender_(sender),
-      params_(config_.min_send_interval,
+      params_(config_.rates,
               metrics.Stream({"outputs", std::string(kName), "params"})),
+      cues_(config_.rates.min_send_interval),
       cues_sent_(metrics.At({"outputs", std::string(kName), "cues", "sent"})),
       timecode_sent_(
           metrics.At({"outputs", std::string(kName), "timecode", "sent"})),
@@ -118,11 +119,8 @@ absl::Status MidiStreams::ApplyMsc(uint8_t port, const wsc::ControlCue& cue) {
   } else {
     return NoEntry();
   }
-  cues_.push_back(
-      {.port = port,
-       .message = midi::ShowControl(target.device_id, target.format, *command,
-                                    target.cue, target.list)});
-  return absl::OkStatus();
+  return cues_.Push(port, midi::ShowControl(target.device_id, target.format,
+                                            *command, target.cue, target.list));
 }
 
 absl::Status MidiStreams::ApplyCue(uint8_t port, const wsc::ControlCue& cue) {
@@ -133,11 +131,9 @@ absl::Status MidiStreams::ApplyCue(uint8_t port, const wsc::ControlCue& cue) {
   const absl::StatusOr<ChannelTarget> target =
       Resolve(std::get<ChannelTarget>(found->mapping->target), found->indices);
   if (!target.ok()) return target.status();
-  cues_.push_back({.port = port,
-                   .message = midi::ChannelMessage(
-                       target->kind, target->channel.value_or(1),
-                       target->number.value_or(0), target->value)});
-  return absl::OkStatus();
+  return cues_.Push(
+      port, midi::ChannelMessage(target->kind, target->channel.value_or(1),
+                                 target->number.value_or(0), target->value));
 }
 
 absl::Status MidiStreams::ApplyParam(SourceId source, uint8_t port,
@@ -228,8 +224,9 @@ absl::Time MidiStreams::Tick(absl::Time now) {
   };
   absl::Time next = absl::InfiniteFuture();
   for (auto& [port, clock] : clocks_) {
-    if (clock.received) {
-      Advance(port, clock, *std::exchange(clock.received, std::nullopt), now);
+    if (const std::optional<midi::Timecode> received =
+            std::exchange(clock.received, std::nullopt)) {
+      Advance(port, clock, *received, now);
     }
     auto due = clock.waiting.begin();
     for (; due != clock.waiting.end() && due->due <= now; ++due) {
@@ -239,24 +236,26 @@ absl::Time MidiStreams::Tick(absl::Time now) {
     clock.waiting.erase(clock.waiting.begin(), due);
     if (!clock.waiting.empty()) next = std::min(next, clock.waiting[0].due);
   }
-  for (const Cue& cue : cues_) {
-    // What the console set before the cue arrives before it.
-    params_.Flush(
-        now, Key{.port = cue.port},
-        [&cue](const Key& key) { return key.port == cue.port; }, send_param);
-    Send(cue.port, cue.message, now);
-    cues_sent_.Add();
-  }
-  cues_.clear();
-  return std::min(next, params_.Poll(
-                            now,
-                            [this](const Key& key) {
-                              const auto busy = busy_until_.find(key.port);
-                              return busy == busy_until_.end()
-                                         ? absl::InfinitePast()
-                                         : busy->second - kMaxBacklog;
-                            },
-                            send_param));
+  const auto ready_at = [this](uint8_t port) {
+    const auto busy = busy_until_.find(port);
+    return busy == busy_until_.end() ? absl::InfinitePast()
+                                     : busy->second - kMaxBacklog;
+  };
+  next = std::min(
+      next,
+      cues_.Poll(now, ready_at, [&](uint8_t to, const midi::Bytes& message) {
+        // What the console set before the cue arrives before it.
+        params_.Flush(
+            now, Key{.port = to},
+            [to](const Key& key) { return key.port == to; }, send_param);
+        Send(to, message, now);
+        cues_sent_.Add();
+      }));
+  next = std::min(
+      next,
+      params_.Poll(
+          now, [&](const Key& key) { return ready_at(key.port); }, send_param));
+  return params_.size() > 0 ? std::min(next, now + kLookAgain) : next;
 }
 
 void MidiStreams::Send(uint8_t port, const midi::Bytes& message,

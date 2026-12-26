@@ -145,10 +145,10 @@ Feature: MIDI output: notes, controllers, programs and MIDI Show Control
       Then the server holds its newest value back until the line has caught up
 
     @F-23
-    Scenario: Cues do not wait
-      Given parameters wait for a port
+    Scenario: Cues wait for the line too
+      Given a port with more than 5 milliseconds of messages under way
       When a cue arrives for the port
-      Then the waiting parameters and then the cue are sent at once
+      Then it is sent as soon as the line has caught up, after the parameters that wait
 
   Rule: The map is checked before it is saved
 

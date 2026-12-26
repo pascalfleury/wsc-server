@@ -36,12 +36,11 @@ class ParamStreams {
  public:
   using Loss = ParamLoss<Value>;
 
-  ParamStreams(Live<absl::Duration> min_send_interval, StreamCounters counters,
+  // With a keepalive interval, a value is repeated while the source that set it
+  // is there.
+  ParamStreams(RateLimits limits, StreamCounters counters,
                Live<size_t> max_streams = std::numeric_limits<size_t>::max())
-      : limits_{.min_send_interval = min_send_interval,
-                .keepalive_interval = absl::ZeroDuration()},
-        counters_(counters),
-        max_streams_(max_streams) {}
+      : limits_(limits), counters_(counters), max_streams_(max_streams) {}
 
   // Stores the newest value. With `on_loss`, which must outlive this, the
   // source becomes the owner. CONFIG_ERROR when another source is, or for one
@@ -59,6 +58,7 @@ class ParamStreams {
           streams_
               .try_emplace(Key(key),
                            Stream{.slot = StreamSlot<Value>(limits_, counters_),
+                                  .source = std::nullopt,
                                   .owner = std::nullopt,
                                   .on_loss = nullptr})
               .first;
@@ -72,6 +72,7 @@ class ParamStreams {
       stream.owner = source;
       stream.on_loss = on_loss;
     }
+    stream.source = source;
     stream.slot.Update(std::move(value));
     return absl::OkStatus();
   }
@@ -84,6 +85,7 @@ class ParamStreams {
   // The source is lost: the parameters it owns apply their loss action.
   void Remove(SourceId source) {
     for (auto& [key, stream] : streams_) {
+      if (stream.source == source) stream.source = std::nullopt;
       if (stream.owner != source) continue;
       stream.owner = std::nullopt;
       if (stream.on_loss->safe_value) {
@@ -110,12 +112,12 @@ class ParamStreams {
     absl::Time next = absl::InfiniteFuture();
     absl::erase_if(streams_, [now](const auto& entry) {
       const Stream& stream = entry.second;
-      return stream.slot.NextDeadline() == absl::InfiniteFuture() &&
-             !stream.owner && now - stream.slot.last_sent() > kForgetAfter;
+      return Deadline(stream) == absl::InfiniteFuture() && !stream.owner &&
+             now - stream.slot.last_sent() > kForgetAfter;
     });
     due_.clear();
     for (auto& entry : streams_) {
-      const absl::Time deadline = entry.second.slot.NextDeadline();
+      const absl::Time deadline = Deadline(entry.second);
       if (deadline <= now) {
         due_.push_back(&entry);
       } else {
@@ -136,7 +138,7 @@ class ParamStreams {
         send(entry->first, *value);
       }
       // Still waits when the interval has just grown.
-      next = std::min(next, entry->second.slot.NextDeadline());
+      next = std::min(next, Deadline(entry->second));
     }
     return next;
   }
@@ -147,12 +149,18 @@ class ParamStreams {
 
   struct Stream {
     StreamSlot<Value> slot;
+    std::optional<SourceId> source;  // that set the value; none: it is lost
     // Exclusive parameters only: the source that writes it, and its
     // entry's loss action.
     std::optional<SourceId> owner;
     const Loss* on_loss = nullptr;
   };
   using Map = absl::btree_map<Key, Stream, Less>;
+
+  static absl::Time Deadline(const Stream& stream) {
+    return stream.source || stream.slot.waiting() ? stream.slot.NextDeadline()
+                                                  : absl::InfiniteFuture();
+  }
 
   const RateLimits limits_;
   const StreamCounters counters_;

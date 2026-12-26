@@ -579,7 +579,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   OscAdapter osc(
       io.get_executor(), clock,
       {.map = settings_.osc_map,
-       .min_send_interval = live_->osc_max_rate,
+       .rates = {.min_send_interval = live_->osc_max_rate,
+                 .keepalive_interval = live_->osc_min_rate},
        .max_streams = live_->streams},
       **udp, metrics_,
       {.enabled = true, .networks = &network_, .devices = &osc_devices});
@@ -596,10 +597,11 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     midi_devices.Replace(
         MidiDevices(midi_ports.Outputs(), midi_ports.Inputs()));
   });
-  MidiAdapter midi(
-      io.get_executor(), clock,
-      {.map = settings_.midi_map, .min_send_interval = live_->midi_max_rate},
-      midi_ports, metrics_, {.devices = &midi_devices});
+  MidiAdapter midi(io.get_executor(), clock,
+                   {.map = settings_.midi_map,
+                    .rates = {.min_send_interval = live_->midi_max_rate,
+                              .keepalive_interval = live_->midi_min_rate}},
+                   midi_ports, metrics_, {.devices = &midi_devices});
   RETURN_IF_ERROR(router.Register(midi));
 
   std::optional<WscLink> next_hop;

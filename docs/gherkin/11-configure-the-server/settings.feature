@@ -157,8 +157,10 @@ Feature: Settings
         | /outputs/dmx512/max_rate_hz   | 1 to 44                                  | 44            |
         | /outputs/dmx512/min_rate_hz   | 1 to 44, not above max_rate_hz           | 1             |
         | /outputs/dmx512/partial_dmx   | true or false                            | false         |
-        | /outputs/osc/max_rate_hz      | 1 to 1000                                | 100           |
-        | /outputs/midi/max_rate_hz     | 1 to 1000                                | 100           |
+        | /outputs/osc/max_rate_hz      | 0 to 1000, 0: no limit                   | 250           |
+        | /outputs/osc/min_rate_hz      | 0 to 1000, not above max_rate_hz         | 0             |
+        | /outputs/midi/max_rate_hz     | 0 to 1000, 0: no limit                   | 250           |
+        | /outputs/midi/min_rate_hz     | 0 to 1000, not above max_rate_hz         | 0             |
         | /outputs/rdm/enabled          | true or false                            | false         |
         | /outputs/rdm/exclude          | Port-Addresses, 0 to 32767               | empty         |
         | /outputs/rdm/rdmnet_scope     | 1 to 62 bytes                            | "default"     |

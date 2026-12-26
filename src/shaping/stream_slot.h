@@ -38,6 +38,8 @@ class StreamSlot {
   // was; nullptr when there is none. For an event that must not overtake it.
   const Value* Flush(absl::Time now) { return dirty_ ? Take(now) : nullptr; }
 
+  // Whether the newest value has not been sent yet.
+  [[nodiscard]] bool waiting() const { return dirty_; }
   [[nodiscard]] absl::Time last_sent() const { return last_sent_; }
 
   // When Poll() has something to send next; InfiniteFuture when nothing will

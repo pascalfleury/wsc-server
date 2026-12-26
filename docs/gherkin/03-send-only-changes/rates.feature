@@ -46,8 +46,8 @@ Feature: Rates of the outputs
         | an Art-Net universe            | 44 frames a second                 |
         | a DMXKing or Enttec Pro port   | 44 frames a second                 |
         | an Enttec Open DMX port        | 30 frames a second                 |
-        | an OSC parameter               | one message each 10 milliseconds   |
-        | a MIDI parameter               | one message each 10 milliseconds   |
+        | an OSC parameter               | one message each 4 milliseconds    |
+        | a MIDI parameter               | one message each 4 milliseconds    |
         | a feedback value of a session  | one message each 10 milliseconds   |
 
     @F-22 @F-24
@@ -181,7 +181,7 @@ Feature: Rates of the outputs
 
   Rule: OSC and MIDI treat values and commands differently
 
-    @F-24 @not_built
+    @F-24
     Scenario Outline: Rates of OSC and MIDI without settings
       Then <what> is sent <rate>
 
@@ -193,7 +193,7 @@ Feature: Rates of the outputs
         | the commands of one MIDI port        | at most 250 times a second   |
         | a parameter that does not change     | once, without repeats        |
 
-    @F-22 @F-24 @not_built
+    @F-22 @F-24
     Scenario Outline: Values are decimated
       Given "/outputs/<output>/max_rate_hz" is 50
       When a client moves a slider and sends 200 values in one second
@@ -205,7 +205,7 @@ Feature: Rates of the outputs
         | osc    |
         | midi   |
 
-    @F-23 @F-24 @not_built
+    @F-23 @F-24
     Scenario Outline: Commands are delayed
       Given "/outputs/<output>/max_rate_hz" is 50
       When a client sends 10 cues for one destination at the same time
@@ -217,13 +217,13 @@ Feature: Rates of the outputs
         | osc    |
         | midi   |
 
-    @F-23 @F-24 @not_built
+    @F-23 @F-24
     Scenario: Commands that wait keep their place among the values
       Given commands for an OSC device wait
       When a client sets a parameter of that device and then sends one more cue
       Then the device gets the value before that cue
 
-    @F-24 @not_built
+    @F-24
     Scenario Outline: No maximum rate
       When a client sets "/outputs/<output>/max_rate_hz" to 0
       Then every value and every command is sent at once, without a restart
@@ -233,16 +233,16 @@ Feature: Rates of the outputs
         | osc    |
         | midi   |
 
-    @F-24 @not_built
+    @F-24
     Scenario: MIDI without a maximum rate keeps to the speed of its line
       Given "/outputs/midi/max_rate_hz" is 0
       When a client sends more than the line can carry
       Then values are decimated and commands wait until the line is free
 
-    @F-21 @F-24 @not_built
+    @F-21 @F-24
     Scenario Outline: Repeats can be asked for
       When a client sets "/outputs/<output>/min_rate_hz" to 2
-      Then the last value of each parameter is sent at least twice a second, without a restart
+      Then the last value of each parameter is sent twice a second, without a restart, while the client is connected
       And commands are not repeated
       When a client sets it to 0
       Then no value is repeated
@@ -251,6 +251,23 @@ Feature: Rates of the outputs
         | output |
         | osc    |
         | midi   |
+
+    @F-23 @F-24
+    Scenario: Too many commands wait
+      Given 1024 cues wait for one OSC device
+      When a client sends one more to it
+      Then the server answers STATE_ERROR(CONFIG_ERROR)
+      And the cues that wait are sent
+
+    @F-24 @F-71
+    Scenario Outline: Targets that are refused
+      When a client saves "/outputs/osc/targets" with the key <key>
+      Then the change is refused with the code bad_target
+
+      Examples:
+        | key         |
+        | "10.0.0.5"  |
+        | "desk:8000" |
 
     @F-24 @not_built
     Scenario: Bundles are an option of each OSC target

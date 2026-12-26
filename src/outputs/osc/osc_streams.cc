@@ -48,9 +48,10 @@ absl::Status AppendFallbackPath(const wsc::Segments& address,
 OscStreams::OscStreams(Config config, DatagramSender& sender, Metrics& metrics)
     : config_(std::move(config)),
       sender_(sender),
-      params_(config_.min_send_interval,
+      params_(config_.rates,
               metrics.Stream({"outputs", std::string(kName), "params"}),
               config_.max_streams),
+      cues_(config_.rates.min_send_interval, config_.max_streams),
       cues_sent_(metrics.At({"outputs", std::string(kName), "cues", "sent"})),
       send_errors_(metrics.At({"outputs", std::string(kName), "send_errors"})) {
 }
@@ -100,8 +101,7 @@ absl::Status OscStreams::ApplyCue(const Ipv4Endpoint& to,
     // As the upstream server does: without it a STOP would look like a GO.
     absl::StrAppend(&path, "/", absl::AsciiStrToUpper(action));
   }
-  cues_.push_back({.destination = to, .path = std::move(path)});
-  return absl::OkStatus();
+  return cues_.Push(to, std::move(path));
 }
 
 absl::Status OscStreams::ApplyParam(SourceId source, const Ipv4Endpoint& to,
@@ -136,19 +136,19 @@ absl::Time OscStreams::Tick(absl::Time now) {
   const auto send = [this](const Key& key, const osc::Argument& value) {
     Send(key.destination, key.path, value);
   };
-  for (const Cue& cue : cues_) {
-    // What the console set before the cue arrives before it.
-    params_.Flush(
-        now, KeyView(cue.destination, ""),
-        [&cue](const Key& key) { return key.destination == cue.destination; },
-        send);
-    Send(cue.destination, cue.path, std::nullopt);
-    cues_sent_.Add();
-  }
-  cues_.clear();
   // UDP never waits for the device.
-  return params_.Poll(
-      now, [](const Key&) { return absl::InfinitePast(); }, send);
+  const auto ready_at = [](const auto& /*to*/) { return absl::InfinitePast(); };
+  absl::Time next = cues_.Poll(
+      now, ready_at, [&](const Ipv4Endpoint& to, const std::string& path) {
+        // What the console set before the cue arrives before it.
+        params_.Flush(
+            now, KeyView(to, ""),
+            [&to](const Key& key) { return key.destination == to; }, send);
+        Send(to, path, std::nullopt);
+        cues_sent_.Add();
+      });
+  next = std::min(next, params_.Poll(now, ready_at, send));
+  return params_.size() > 0 ? std::min(next, now + kLookAgain) : next;
 }
 
 void OscStreams::Send(const Ipv4Endpoint& to, std::string_view path,

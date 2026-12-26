@@ -21,21 +21,24 @@
 #include "src/midi/midi_sender.h"
 #include "src/outputs/midi/midi_map.h"
 #include "src/outputs/target_map.h"
+#include "src/shaping/command_queue.h"
 #include "src/shaping/param_streams.h"
+#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 
 namespace wsc_server {
 
 struct MidiConfig {
   std::vector<MidiMapping> map;  // the first entry that matches is used
-  // Per parameter; the updates between two sends are coalesced.
-  Live<absl::Duration> min_send_interval = absl::Milliseconds(10);
+  // Of each parameter, and the maximum also of the commands of a destination.
+  RateLimits rates = EventRates();
 };
 
 // The logic of the MIDI output (ADAPTERS.org "MIDI"), run by a
 // StreamsAdapter: turns cues and parameters into MIDI messages or MSC, and
-// timecode into MTC. Cues go out at once and in order; each parameter is a
-// stream of its latest value, held back while its port is busy. Not
+// timecode into MTC. The cues of a port wait in order for
+// their turn; each parameter is a stream of its latest value. Both are held
+// back while the port is busy. Not
 // thread-safe: lives on the adapter's strand.
 class MidiStreams {
  public:
@@ -74,10 +77,6 @@ class MidiStreams {
 
     friend auto operator<=>(const Key&, const Key&) = default;
   };
-  struct Cue {
-    uint8_t port;
-    midi::Bytes message;
-  };
   struct QuarterFrame {
     absl::Time due;
     int piece;
@@ -112,7 +111,7 @@ class MidiStreams {
   const Config config_;
   MidiSender& sender_;
   ParamStreams<Key, uint8_t> params_;
-  std::vector<Cue> cues_;  // until the next Tick()
+  CommandQueue<uint8_t, midi::Bytes> cues_;  // by port
   absl::btree_map<uint8_t, Clock> clocks_;
   // When each port has put everything on the wire, at MIDI's 31250 baud.
   absl::btree_map<uint8_t, absl::Time> busy_until_;

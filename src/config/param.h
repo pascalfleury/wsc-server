@@ -131,13 +131,14 @@ class FlagParam final : public LiveParam, public Value<bool> {
   std::atomic<bool> on_;
 };
 
-// Messages a second, read as the time between two of them.
+// Messages a second, read as the time between two of them; 0 as none.
 class RateParam final : public NumberParam, public Value<absl::Duration> {
  public:
   using NumberParam::NumberParam;
 
   [[nodiscard]] absl::Duration Get() const override {
-    return absl::Seconds(1) / number();
+    const int hz = number();
+    return hz > 0 ? absl::Seconds(1) / hz : absl::ZeroDuration();
   }
 };
 

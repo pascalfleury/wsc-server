@@ -4,10 +4,12 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
-- The specification says how OSC and MIDI limit their rates: values are reduced to the latest, commands wait in order, and OSC bundles are an option of each target. The server does not do this yet.
+- OSC and MIDI send 250 messages a second at most, before it was 100 for each parameter. The limit counts for each parameter, and now also for the cues of each device or port: they wait in order instead of leaving all at once.
+- New for OSC and MIDI: =max_rate_hz= 0 is no limit, and =min_rate_hz= repeats the last values.
+- New setting =/outputs/osc/targets= with the option =bundle= for each OSC target. It is saved, but has no effect yet.
 - New setting =partial_dmx= of the sACN, Art-Net and USB DMX outputs, off by default: send a universe only up to the highest channel that was written. It applies at once, without a restart.
 - New setting =universes= of the sACN, Art-Net and USB DMX outputs: rates and =partial_dmx= of single universes, for example for a device that cannot keep up. It applies at once, without a restart.
-- New settings for the rates of each output: =max_rate_hz= and =min_rate_hz= for sACN, Art-Net and USB DMX, =max_rate_hz= per parameter for OSC and MIDI. They apply at once, without a restart.
+- New settings for the rates of each output: =max_rate_hz= and =min_rate_hz= for sACN, Art-Net, USB DMX, OSC and MIDI. They apply at once, without a restart.
 - The USB DMX output keeps to 44 frames a second, and repeats the levels once a second; it did neither, and left it to the interface.
 - The plan has a phase for running the Gherkin specification on a developer's machine.
 - The documentation has a specification of the server in Gherkin, grouped by use case (=docs/gherkin/=).

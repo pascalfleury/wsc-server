@@ -21,7 +21,9 @@ struct GrowingInterval : Value<absl::Duration> {
 
 TEST(ParamStreamsTest, KeepsAValueWhoseIntervalGrowsWhileItIsDue) {
   GrowingInterval interval;
-  ParamStreams<int, int> params(interval, {});
+  ParamStreams<int, int> params({.min_send_interval = interval,
+                                 .keepalive_interval = absl::ZeroDuration()},
+                                {});
   std::vector<int> sent;
   const auto poll = [&](absl::Time now) {
     return params.Poll(
@@ -37,6 +39,28 @@ TEST(ParamStreamsTest, KeepsAValueWhoseIntervalGrowsWhileItIsDue) {
   EXPECT_THAT(sent, testing::ElementsAre(1));
   poll(start + absl::Seconds(1));
   EXPECT_THAT(sent, testing::ElementsAre(1, 2));
+}
+
+TEST(ParamStreamsTest, RepeatsAValueWhileItsSourceIsThere) {
+  ParamStreams<int, int> params({.min_send_interval = absl::Milliseconds(4),
+                                 .keepalive_interval = absl::Seconds(1)},
+                                {});
+  std::vector<int> sent;
+  const auto poll = [&](absl::Time now) {
+    return params.Poll(
+        now, [](int /*key*/) { return absl::InfinitePast(); },
+        [&](int /*key*/, int value) { sent.push_back(value); });
+  };
+  const absl::Time start = absl::UnixEpoch();
+  ASSERT_TRUE(params.Update(SourceId{1}, 7, 5, nullptr).ok());
+  EXPECT_EQ(poll(start), start + absl::Seconds(1));
+  poll(start + absl::Seconds(1));
+  EXPECT_THAT(sent, testing::ElementsAre(5, 5));
+  params.Remove(SourceId{1});
+  EXPECT_EQ(poll(start + absl::Seconds(2)), absl::InfiniteFuture());
+  EXPECT_THAT(sent, testing::ElementsAre(5, 5));
+  poll(start + absl::Minutes(3));
+  EXPECT_EQ(params.size(), 0u);  // forgotten
 }
 
 }  // namespace

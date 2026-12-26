@@ -31,6 +31,7 @@
 #include "src/outputs/osc/osc_adapter.h"
 #include "src/outputs/osc/osc_map.h"
 #include "src/routing/message.h"
+#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "testing/fake_datagram_sender.h"
 #include "testing/fake_value.h"
@@ -124,6 +125,9 @@ std::vector<uint8_t> Osc(std::string_view path,
   return out;
 }
 
+const RateLimits kNoLimit = {.min_send_interval = absl::ZeroDuration(),
+                             .keepalive_interval = absl::ZeroDuration()};
+
 class OscStreamsTest : public testing::Test {
  protected:
   // Applies the packet and sends what is due at `now`.
@@ -146,7 +150,7 @@ class OscStreamsTest : public testing::Test {
 };
 
 TEST_F(OscStreamsTest, FallsBackToTheAddressWithSlashes) {
-  OscStreams streams({}, sender_, metrics_);
+  OscStreams streams({.map = {}, .rates = kNoLimit}, sender_, metrics_);
   ASSERT_TRUE(Apply(streams, Cue(kCue42)).ok());
   ASSERT_TRUE(Apply(streams, Cue(kCue42, wsc::CueAction::kStop)).ok());
   ASSERT_TRUE(Apply(streams, Param(kIntensity2, 128)).ok());
@@ -170,7 +174,8 @@ TEST_F(OscStreamsTest, UsesTheFirstEntryThatMatches) {
   OscStreams streams(
       {.map = {stop, elsewhere,
                Mapping("lighting.cue.INDEX", true, "/eos/cue/{index}/fire"),
-               level}},
+               level},
+       .rates = kNoLimit},
       sender_, metrics_);
 
   ASSERT_TRUE(Apply(streams, Cue(kCue42)).ok());
@@ -182,7 +187,7 @@ TEST_F(OscStreamsTest, UsesTheFirstEntryThatMatches) {
                           Osc("/qlab/42"), Osc("/eos/sub/2", 128.0F)));
 }
 
-TEST_F(OscStreamsTest, CoalescesAParameterButNoCue) {
+TEST_F(OscStreamsTest, ReducesAParameterAndDelaysCues) {
   OscStreams streams({}, sender_, metrics_);
   for (uint8_t value = 1; value <= 3; ++value) {
     ASSERT_TRUE(Apply(streams, Param(kIntensity2, value)).ok());
@@ -192,19 +197,58 @@ TEST_F(OscStreamsTest, CoalescesAParameterButNoCue) {
   }
   const auto cue = Osc("/lighting/cue/42/START");
   EXPECT_THAT(TakeSent(),
-              ElementsAre(Osc("/lighting/layer/2/intensity", int32_t{1}), cue,
-                          cue, cue));
-  EXPECT_EQ(streams.Tick(kStart), kStart + absl::Milliseconds(10));
-  EXPECT_EQ(streams.Tick(kStart + absl::Milliseconds(10)),
-            absl::InfiniteFuture());  // no keepalive
+              ElementsAre(Osc("/lighting/layer/2/intensity", int32_t{1}), cue));
+  const absl::Duration interval = absl::Milliseconds(4);  // 250 Hz
+  EXPECT_EQ(streams.Tick(kStart), kStart + interval);
+  EXPECT_EQ(streams.Tick(kStart + interval), kStart + 2 * interval);
   EXPECT_THAT(TakeSent(),
-              ElementsAre(Osc("/lighting/layer/2/intensity", int32_t{3})));
+              ElementsAre(cue, Osc("/lighting/layer/2/intensity", int32_t{3})));
+  // Nothing more is due, not even a repeat; it looks for changed rates only.
+  EXPECT_EQ(streams.Tick(kStart + 2 * interval),
+            kStart + 2 * interval + kLookAgain);
+  EXPECT_THAT(TakeSent(), ElementsAre(cue));
+  streams.Tick(kStart + absl::Seconds(30));
+  EXPECT_THAT(TakeSent(), IsEmpty());
+}
+
+TEST_F(OscStreamsTest, AValueGoesOutBeforeTheCueThatFollowsIt) {
+  OscStreams streams({}, sender_, metrics_);
+  ASSERT_TRUE(Apply(streams, Cue(kCue42)).ok());
+  ASSERT_TRUE(Apply(streams, Cue(kCue42)).ok());  // waits
+  ASSERT_TRUE(Apply(streams, Param(kIntensity2, 1)).ok());
+  ASSERT_TRUE(Apply(streams, Param(kIntensity2, 2)).ok());  // waits
+  ASSERT_TRUE(Apply(streams, Cue(kCue42, wsc::CueAction::kStop)).ok());
+  TakeSent();
+  streams.Tick(kStart + absl::Milliseconds(4));
+  streams.Tick(kStart + absl::Milliseconds(8));
+  EXPECT_THAT(
+      TakeSent(),
+      ElementsAre(Osc("/lighting/layer/2/intensity", int32_t{2}),
+                  Osc("/lighting/cue/42/START"), Osc("/lighting/cue/42/STOP")));
+}
+
+// Switched on while nothing is due.
+TEST_F(OscStreamsTest, RepeatsAValueWhenAsked) {
+  FakeValue<absl::Duration> repeat(absl::ZeroDuration());
+  OscStreams streams({.map = {},
+                      .rates = {.min_send_interval = absl::Milliseconds(4),
+                                .keepalive_interval = repeat}},
+                     sender_, metrics_);
+  ASSERT_TRUE(Apply(streams, Param(kIntensity2, 1)).ok());
+  ASSERT_TRUE(Apply(streams, Cue(kCue42)).ok());
+  TakeSent();
+  repeat.value = absl::Milliseconds(500);
+  streams.Tick(kStart + absl::Seconds(1));
+  EXPECT_THAT(TakeSent(),
+              ElementsAre(Osc("/lighting/layer/2/intensity", int32_t{1})));
 }
 
 TEST_F(OscStreamsTest, FollowsARateThatChanges) {
   FakeValue<absl::Duration> interval(absl::Seconds(1));
-  OscStreams streams({.map = {}, .min_send_interval = interval}, sender_,
-                     metrics_);
+  OscStreams streams({.map = {},
+                      .rates = {.min_send_interval = interval,
+                                .keepalive_interval = absl::ZeroDuration()}},
+                     sender_, metrics_);
   ASSERT_TRUE(Apply(streams, Param(kIntensity2, 1)).ok());
   ASSERT_TRUE(Apply(streams, Param(kIntensity2, 2)).ok());
   EXPECT_EQ(streams.Tick(kStart), kStart + absl::Seconds(1));

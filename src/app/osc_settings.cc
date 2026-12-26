@@ -19,6 +19,7 @@
 #include "src/common/address_pattern.h"
 #include "src/common/config_error.h"
 #include "src/common/host_port.h"
+#include "src/config/json_pointer.h"
 #include "src/osc/osc.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/osc/osc_map.h"
@@ -183,6 +184,41 @@ std::vector<OscMapping> ReadOscMap(const Json& map, std::string_view at,
     }
   }
   return entries;
+}
+
+Json OscTargetsSchema() {
+  return {
+      {"type", "object"},
+      {"description",
+       "Options of single OSC targets, by a.b.c.d:port: "
+       "{\"10.0.0.5:8000\": {\"bundle\": true}}."},
+      {"x-error-codes", {{"bad_target", {"key"}}}},
+      {"maxProperties", 1024},
+      {"additionalProperties",
+       {{"type", "object"},
+        {"additionalProperties", false},
+        {"properties",
+         {{"bundle",
+           {{"type", "boolean"},
+            {"description",
+             "Send the messages that wait for the target together in one OSC "
+             "bundle; only for a device that reads bundles. Not built yet: "
+             "it is saved, but has no effect."}}}}}}}};
+}
+
+void CheckOscTargets(const Json& targets, std::string_view at,
+                     std::vector<ValueError>& errors) {
+  for (const auto& [key, target] : targets.items()) {
+    const absl::StatusOr<wsc::Ipv4AddrData> to =
+        ParseIpv4AddrData(key, osc::kPort);
+    if (to.ok() && ToString(EndpointOf(*to, osc::kPort)) == key) continue;
+    errors.push_back(
+        {.path = absl::StrCat(
+             at, config::FormatPointer(std::vector<std::string>{key})),
+         .code = "bad_target",
+         .message = absl::StrCat("\"", key, "\" is not a.b.c.d:port"),
+         .params = {{"key", key}}});
+  }
 }
 
 }  // namespace wsc_server

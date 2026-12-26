@@ -30,6 +30,7 @@
 #include "src/outputs/midi/midi_adapter.h"
 #include "src/outputs/midi/midi_map.h"
 #include "src/routing/message.h"
+#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "testing/fake_midi_sender.h"
 #include "testing/fake_value.h"
@@ -137,6 +138,9 @@ MidiMapping Volume() {
       {.kind = Kind::kControlChange, .channel = std::nullopt, .number = 7});
 }
 
+const RateLimits kNoLimit = {.min_send_interval = absl::ZeroDuration(),
+                             .keepalive_interval = absl::ZeroDuration()};
+
 class MidiStreamsTest : public testing::Test {
  protected:
   // Applies the packet and sends what is due at `now`.
@@ -148,6 +152,12 @@ class MidiStreamsTest : public testing::Test {
   }
   static std::optional<wsc::ErrorCode> Code(const absl::Status& status) {
     return wsc::GetErrorCode(status);
+  }
+  // Gives the cues that wait their time.
+  static void Settle(MidiStreams& streams) {
+    for (int ms = 1; ms <= 100; ++ms) {
+      streams.Tick(kStart + absl::Milliseconds(ms));
+    }
   }
   // What was sent, all of it to kPort.
   std::vector<Bytes> TakeSent() {
@@ -174,6 +184,7 @@ TEST_F(MidiStreamsTest, SendsMscCuesWithoutAnEntry) {
   for (const auto action : {kLoad, kStart, kPause, kResume, kStop, kRelease}) {
     ASSERT_TRUE(Apply(streams, Cue(Protocol::kMsc, kCue42, action)).ok());
   }
+  Settle(streams);
   EXPECT_THAT(
       TakeSent(),
       ElementsAre(msc(midi::MscCommand::kLoad), msc(midi::MscCommand::kGo),
@@ -211,6 +222,7 @@ TEST_F(MidiStreamsTest, UsesTheFirstEntryThatMatches) {
   EXPECT_EQ(Code(Apply(streams,
                        Cue(Protocol::kMidi, kCue42, wsc::CueAction::kPause))),
             wsc::ErrorCode::kNoRoute);
+  Settle(streams);
   EXPECT_THAT(TakeSent(),
               ElementsAre(midi::ShowControl(5, midi::MscFormat::kLighting,
                                             midi::MscCommand::kGo, "42", "1"),
@@ -237,7 +249,9 @@ TEST_F(MidiStreamsTest, SendsParametersByTheirValue) {
 
 TEST_F(MidiStreamsTest, FollowsARateThatChanges) {
   FakeValue<absl::Duration> interval(absl::Seconds(1));
-  MidiStreams streams({.map = {Volume()}, .min_send_interval = interval},
+  MidiStreams streams({.map = {Volume()},
+                       .rates = {.min_send_interval = interval,
+                                 .keepalive_interval = absl::ZeroDuration()}},
                       sender_, metrics_);
   ASSERT_TRUE(Apply(streams, Param(Level(1), 1)).ok());
   ASSERT_TRUE(Apply(streams, Param(Level(1), 2)).ok());
@@ -246,6 +260,25 @@ TEST_F(MidiStreamsTest, FollowsARateThatChanges) {
   interval.value = absl::Milliseconds(100);
   streams.Tick(kStart + absl::Milliseconds(100));
   EXPECT_THAT(TakeSent(), ElementsAre(Bytes({0xB0, 7, 2})));
+}
+
+// Three bytes take about 1 ms on the wire; 5 ms of them may wait there.
+TEST_F(MidiStreamsTest, DelaysCuesByTheRateAndByTheLine) {
+  const MidiMapping note =
+      Mapping("lighting.cue.INDEX", true,
+              {.kind = Kind::kNote, .channel = 1, .number = 60, .value = 127});
+  const auto send_ten = [&](const RateLimits& rates) {
+    MidiStreams streams({.map = {note}, .rates = rates}, sender_, metrics_);
+    for (int i = 0; i < 10; ++i) {
+      EXPECT_TRUE(Apply(streams, Cue(Protocol::kMidi, kCue42)).ok());
+    }
+    const size_t at_once = TakeSent().size();
+    Settle(streams);
+    EXPECT_THAT(TakeSent(), SizeIs(10 - at_once));  // none is lost
+    return at_once;
+  };
+  EXPECT_EQ(send_ten(EventRates()), 1u);
+  EXPECT_EQ(send_ten(kNoLimit), 6u);  // the line is the limit
 }
 
 TEST_F(MidiStreamsTest, SendsWaitingParametersBeforeACueToTheSamePort) {
@@ -258,7 +291,7 @@ TEST_F(MidiStreamsTest, SendsWaitingParametersBeforeACueToTheSamePort) {
   EXPECT_THAT(TakeSent(), ElementsAre(Bytes({0xB0, 7, 3}), SizeIs(9)));
 }
 
-// 16 parameters at 100 Hz are 4800 bytes/s: more than MIDI's 3125.
+// 16 parameters at 250 Hz are 12000 bytes/s: more than MIDI's 3125.
 TEST_F(MidiStreamsTest, KeepsToTheSpeedOfTheWireAndStarvesNoParameter) {
   MidiStreams streams({.map = {Volume()}}, sender_, metrics_);
   std::array<int, 16> sent{};

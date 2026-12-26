@@ -301,7 +301,7 @@ TEST_F(AppTest, LiveSettingsAreInTheSchema) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
   const LiveSettings live;
-  EXPECT_EQ(live.all.size(), 34u);
+  EXPECT_EQ(live.all.size(), 37u);
   for (const config::LiveParam* param : live.all) {
     const std::string path = absl::StrCat(param->node(), "/", param->key());
     const auto schema = (*app)->store().Schema(path);
@@ -515,11 +515,33 @@ TEST_F(AppTest, RatesAreCheckedWhenSavedAndNeedNoRestart) {
   }
   EXPECT_THAT(Codes(store.Patch("/outputs/osc/max_rate_hz", 1001).status()),
               ElementsAre("maximum"));
-  EXPECT_EQ(live.osc_max_rate.Get(), absl::Milliseconds(10));
+  EXPECT_EQ(live.osc_max_rate.Get(), absl::Milliseconds(4));
   ASSERT_TRUE(store.Patch("/outputs/osc/max_rate_hz", 50).ok());
   ASSERT_TRUE(store.Patch("/outputs/midi/max_rate_hz", 25).ok());
   EXPECT_EQ(live.osc_max_rate.Get(), absl::Milliseconds(20));
   EXPECT_EQ(live.midi_max_rate.Get(), absl::Milliseconds(40));
+  for (const std::string_view output : {"/outputs/osc", "/outputs/midi"}) {
+    const auto patch = [&](const config::Json& value) {
+      return store.Patch(output, value).status();
+    };
+    EXPECT_THAT(Codes(patch({{"max_rate_hz", 10}, {"min_rate_hz", 11}})),
+                ElementsAre("min_above_max"));
+    EXPECT_TRUE(patch({{"max_rate_hz", 0}, {"min_rate_hz", 2}}).ok());
+  }
+  EXPECT_EQ(live.osc_max_rate.Get(), absl::ZeroDuration());  // no limit
+  EXPECT_EQ(live.midi_min_rate.Get(), absl::Milliseconds(500));
+  for (const std::string_view bad : {"10.0.0.5", "10.0.0.5:0", "desk:8000"}) {
+    EXPECT_THAT(Codes(store
+                          .Patch("/outputs/osc/targets",
+                                 {{std::string(bad), {{"bundle", true}}}})
+                          .status()),
+                ElementsAre("bad_target"))
+        << bad;
+  }
+  EXPECT_TRUE(store
+                  .Patch("/outputs/osc/targets",
+                         {{"10.0.0.5:8000", {{"bundle", true}}}})
+                  .ok());
   EXPECT_TRUE(store.PendingRestart().empty());
 }
 

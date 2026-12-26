@@ -206,10 +206,10 @@ void CheckRanges(const Json& ranges, std::string_view at, Universes universes,
   }
 }
 
-// Repeats faster than the maximum would break it.
+// Repeats faster than the maximum would break it; 0 is no maximum.
 void CheckRates(int min, int max, std::string path,
                 std::vector<ValueError>& errors) {
-  if (min <= max) return;
+  if (min <= max || max == 0) return;
   errors.push_back({.path = std::move(path),
                     .code = "min_above_max",
                     .message = absl::StrCat("min_rate_hz ", min,
@@ -233,6 +233,22 @@ std::function<std::vector<ValueError>(const Json&)> CheckOutput(
       if (!CheckUniverse(key, at, universes, errors)) continue;
       CheckRates(own.value("min_rate_hz", min), own.value("max_rate_hz", max),
                  at, errors);
+    }
+    return errors;
+  };
+}
+
+// The checks of an event output's node; only OSC has `targets`.
+std::function<std::vector<ValueError>(const Json&)> CheckEventOutput(
+    std::string path) {
+  return [path = std::move(path)](const Json& output) {
+    std::vector<ValueError> errors;
+    CheckRates(output["min_rate_hz"].get<int>(),
+               output["max_rate_hz"].get<int>(),
+               absl::StrCat(path, "/min_rate_hz"), errors);
+    if (output.contains("targets")) {
+      CheckOscTargets(output["targets"], absl::StrCat(path, "/targets"),
+                      errors);
     }
     return errors;
   };
@@ -619,7 +635,9 @@ std::vector<Node> Nodes() {
        .check = CheckOutput("/outputs/dmx512", kWscUniverses)},
       {.path = "/outputs/osc",
        .settings = {{"map", empty, Restart(OscMapSchema()),
-                     Into(&Settings::osc_map, ReadOscMap)}}},
+                     Into(&Settings::osc_map, ReadOscMap)}},
+       .error_codes = rate_errors,
+       .check = CheckEventOutput("/outputs/osc")},
       {.path = "/outputs/midi",
        .settings = {{"ports", none,
                      Restart(
@@ -628,7 +646,9 @@ std::vector<Node> Nodes() {
                                          "0-255).")),
                      Into(&Settings::midi_ports, ReadMidiPorts)},
                     {"map", empty, Restart(MidiMapSchema()),
-                     Into(&Settings::midi_map, ReadMidiMap)}}},
+                     Into(&Settings::midi_map, ReadMidiMap)}},
+       .error_codes = rate_errors,
+       .check = CheckEventOutput("/outputs/midi")},
       {.path = "/outputs/rdm",
        .settings =
            {{"enabled", defaults.rdm_enabled,
