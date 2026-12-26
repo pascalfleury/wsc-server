@@ -408,8 +408,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
 
   const Uuid sacn_cid = SacnCid(server_id_, "default");
   SacnConfig sacn_config{.cid = sacn_cid};
-  sacn_config.stream.limits = {.min_send_interval = live_->sacn_max_rate,
-                               .keepalive_interval = live_->sacn_min_rate};
+  sacn_config.stream.limits = [this](uint16_t universe) {
+    return live_->sacn_rates.Of(universe);
+  };
   sacn_config.stream.merge.arbitration = settings_.sacn_arbitration;
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
   sacn_config.stream.ranges = settings_.sacn_ranges;
@@ -448,8 +449,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
           (*artnet_listener)->SetActive(active);
         }
       }};
-  artnet_config.stream.limits = {.min_send_interval = live_->artnet_max_rate,
-                                 .keepalive_interval = live_->artnet_min_rate};
+  artnet_config.stream.limits = [this](uint16_t universe) {
+    return live_->artnet_rates.Of(universe);
+  };
   artnet_config.stream.merge.arbitration = settings_.artnet_arbitration;
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   artnet_config.stream.ranges = settings_.artnet_ranges;
@@ -566,8 +568,9 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   // Before what its callbacks use goes.
   const absl::Cleanup stop_usb_dmx = [&usb_dmx] { usb_dmx.Stop(); };
   UniverseStreamConfig dmx512_config;
-  dmx512_config.limits = {.min_send_interval = live_->dmx512_max_rate,
-                          .keepalive_interval = live_->dmx512_min_rate};
+  dmx512_config.limits = [this](uint16_t universe) {
+    return live_->dmx512_rates.Of(universe);
+  };
   dmx512_config.ranges = settings_.dmx512_ranges;
   dmx512_config.locks = &locks_->locks();
   Dmx512Adapter dmx512(io.get_executor(), clock, std::move(dmx512_config),

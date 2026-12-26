@@ -14,6 +14,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "src/app/universe_rates.h"
 #include "src/config/config_store.h"
 #include "src/config/param.h"
 #include "src/feedback/feedback_router.h"
@@ -218,14 +219,20 @@ struct LiveSettings {
                                   UniverseMaxRate("/outputs/sacn/max_rate_hz")};
   config::RateParam sacn_min_rate{all,
                                   UniverseMinRate("/outputs/sacn/min_rate_hz")};
+  UniverseRates sacn_rates{all, "/outputs/sacn/rates", sacn_max_rate,
+                           sacn_min_rate};
   config::RateParam artnet_max_rate{
       all, UniverseMaxRate("/outputs/artnet/max_rate_hz")};
   config::RateParam artnet_min_rate{
       all, UniverseMinRate("/outputs/artnet/min_rate_hz")};
+  UniverseRates artnet_rates{all, "/outputs/artnet/rates", artnet_max_rate,
+                             artnet_min_rate};
   config::RateParam dmx512_max_rate{
       all, UniverseMaxRate("/outputs/dmx512/max_rate_hz")};
   config::RateParam dmx512_min_rate{
       all, UniverseMinRate("/outputs/dmx512/min_rate_hz")};
+  UniverseRates dmx512_rates{all, "/outputs/dmx512/rates", dmx512_max_rate,
+                             dmx512_min_rate};
   config::RateParam osc_max_rate{all, ParamMaxRate("/outputs/osc/max_rate_hz")};
   config::RateParam midi_max_rate{all,
                                   ParamMaxRate("/outputs/midi/max_rate_hz")};

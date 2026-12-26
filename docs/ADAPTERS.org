@@ -79,7 +79,7 @@ Peers (=src/peers/=, D-46):
 - It passes packets on over one =WscLink= per peer, with =&peer=1= in the URL: the peer outputs them and passes nothing on. A link stays until the generation ends, since it must outlive the =io_context='s run.
 - =Choose()= (=reach.h=) is a pure function of the packet and the peers' =Reach=: the lowest server ID among the peers that serve a network target, every peer with a dongle on a USB DMX universe.
 
-The rates are the defaults of =max_rate_hz= and =min_rate_hz= (CONFIG.org), which apply without a restart. 44 Hz is the DMX512 frame-rate ceiling for a full 512-slot universe. sACN receivers declare a source lost after 2.5 s without data, so keepalive must stay well under that.
+The rates are the defaults of =max_rate_hz= and =min_rate_hz= (CONFIG.org), which apply without a restart; =rates= replaces them for single universes. 44 Hz is the DMX512 frame-rate ceiling for a full 512-slot universe. sACN receivers declare a source lost after 2.5 s without data, so keepalive must stay well under that.
 Later: KiNET, MIDI 2.0, NDI, VISCA, Modbus, ... per WSC protocol list. Expected models: KiNET cyclic; MIDI 2.0, MQTT, WebSocket, tally, GPI/GPO event; Modbus, HTTP, VISCA, CANopen SDO transactional; EtherCAT / PROFINET cyclic. The model list is our own reading of these protocols, to check when each adapter is designed.
 
 * Target mapping (WSC address -> protocol target)

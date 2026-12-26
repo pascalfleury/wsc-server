@@ -6,6 +6,7 @@
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "src/shaping/policy.h"
 #include "src/shaping/range_locks.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_merge.h"
@@ -24,17 +25,34 @@ const absl::Time kStart = absl::UnixEpoch();
 const std::vector<uint8_t> kFull = {255};
 
 UniverseStreamConfig Config(LossAction action) {
-  UniverseStreamConfig config{
-      .limits = {.min_send_interval = absl::Milliseconds(25),
-                 .keepalive_interval = absl::Seconds(1)},
-      .merge = {},
-      .loss_action = action,
-      .ranges = {}};
+  UniverseStreamConfig config{.limits =
+                                  [](uint16_t universe) {
+                                    return RateLimits{
+                                        .min_send_interval = absl::Milliseconds(
+                                            universe == kUniverse ? 25 : 50),
+                                        .keepalive_interval = absl::Seconds(1)};
+                                  },
+                              .merge = {},
+                              .loss_action = action,
+                              .ranges = {}};
   return config;
 }
 
 uint8_t FirstChannel(const UniverseFrame* frame) {
   return frame == nullptr ? 0 : frame->data[0];
+}
+
+TEST(UniverseStreamTest, HasTheRatesOfItsUniverse) {
+  for (const auto& [universe, ms] : {std::pair<uint16_t, int>{kUniverse, 25},
+                                     std::pair<uint16_t, int>{4, 50}}) {
+    UniverseStream stream(
+        Config(LossAction::kHold),
+        {.output = "sacn", .where = "all", .universe = universe});
+    ASSERT_TRUE(stream.Apply(kA, 100, 1, kFull).ok());
+    ASSERT_NE(stream.Poll(kStart), nullptr);
+    ASSERT_TRUE(stream.Apply(kA, 100, 1, kFull).ok());
+    EXPECT_EQ(stream.NextDeadline(), kStart + absl::Milliseconds(ms));
+  }
 }
 
 TEST(UniverseStreamTest, LostSourceIsDroppedFromTheNextFrame) {

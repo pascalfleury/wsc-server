@@ -104,6 +104,7 @@ Feature: Settings
         | /server/interfaces                  | at once, within 5 seconds           |
         | /outputs/artnet/poll_ms             | at once                             |
         | /outputs/sacn/max_rate_hz           | at once                             |
+        | /outputs/artnet/rates               | at once                             |
         | /discovery/osc_refresh_s            | at once                             |
         | /discovery/osc_timeout_ms           | at once                             |
         | /limits/streams                     | at once                             |
@@ -219,7 +220,7 @@ Feature: Settings
 
       Examples:
         | what                                                  |
-        | the rates of one universe or parameter (F-24)         |
+        | the rate of one OSC or MIDI parameter (F-24)          |
         | the network interface of one protocol (F-52)          |
         | universes of fewer than 512 channels (F-27)           |
         | the sizes and times of the frame pool (D-26)          |

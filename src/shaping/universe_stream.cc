@@ -31,7 +31,7 @@ UniverseStream::UniverseStream(const UniverseStreamConfig& config,
       locks_(config.locks),
       loss_action_(config.loss_action),
       merge_(MergeConfig(config, name_)),
-      slot_(config.limits, counters) {}
+      slot_(config.limits(name_.universe), counters) {}
 
 absl::Status UniverseStream::Apply(SourceId source, uint8_t priority,
                                    uint16_t start_channel,

@@ -32,6 +32,7 @@
 #include "src/routing/message.h"
 #include "src/shaping/source_id.h"
 #include "testing/fake_midi_sender.h"
+#include "testing/fake_value.h"
 
 namespace wsc_server {
 namespace {
@@ -232,6 +233,19 @@ TEST_F(MidiStreamsTest, SendsParametersByTheirValue) {
   EXPECT_THAT(TakeSent(), ElementsAre(Bytes({0xB2, 7, 100}), Bytes({0xC3, 9})));
   EXPECT_EQ(Code(Apply(streams, Param(Level(17), 1))),
             wsc::ErrorCode::kValidationFailed);
+}
+
+TEST_F(MidiStreamsTest, FollowsARateThatChanges) {
+  FakeValue<absl::Duration> interval(absl::Seconds(1));
+  MidiStreams streams({.map = {Volume()}, .min_send_interval = interval},
+                      sender_, metrics_);
+  ASSERT_TRUE(Apply(streams, Param(Level(1), 1)).ok());
+  ASSERT_TRUE(Apply(streams, Param(Level(1), 2)).ok());
+  EXPECT_EQ(streams.Tick(kStart), kStart + absl::Seconds(1));
+  TakeSent();
+  interval.value = absl::Milliseconds(100);
+  streams.Tick(kStart + absl::Milliseconds(100));
+  EXPECT_THAT(TakeSent(), ElementsAre(Bytes({0xB0, 7, 2})));
 }
 
 TEST_F(MidiStreamsTest, SendsWaitingParametersBeforeACueToTheSamePort) {

@@ -128,6 +128,23 @@ Json RangesSchema(Universes universes) {
                  {"maximum", 255}}}}}}}}}}}});
 }
 
+// Whether `key`, at `path`, is one of the universes; an error if not.
+bool CheckUniverse(const std::string& key, const std::string& path,
+                   Universes universes, std::vector<ValueError>& errors) {
+  int universe = -1;
+  if (absl::SimpleAtoi(key, &universe) && universe >= universes.first &&
+      universe <= universes.last && absl::StrCat(universe) == key) {
+    return true;
+  }
+  errors.push_back(
+      {.path = path,
+       .code = "bad_universe",
+       .message = absl::StrCat("\"", key, "\" is not a universe ",
+                               universes.first, "-", universes.last),
+       .params = {{"key", key}}});
+  return false;
+}
+
 // Rules of a range table node the schema cannot express (F-29); `at` is
 // the path of `ranges`.
 void CheckRanges(const Json& ranges, std::string_view at, Universes universes,
@@ -135,17 +152,7 @@ void CheckRanges(const Json& ranges, std::string_view at, Universes universes,
   for (const auto& [key, table] : ranges.items()) {
     const std::string path =
         absl::StrCat(at, config::FormatPointer(std::vector<std::string>{key}));
-    int universe = -1;
-    if (!absl::SimpleAtoi(key, &universe) || universe < universes.first ||
-        universe > universes.last || absl::StrCat(universe) != key) {
-      errors.push_back(
-          {.path = path,
-           .code = "bad_universe",
-           .message = absl::StrCat("\"", key, "\" is not a universe ",
-                                   universes.first, "-", universes.last),
-           .params = {{"key", key}}});
-      continue;
-    }
+    if (!CheckUniverse(key, path, universes, errors)) continue;
     std::vector<std::pair<int, int>> spans;
     for (size_t i = 0; i < table.size(); ++i) {
       const Json& range = table[i];
@@ -199,6 +206,17 @@ void CheckRanges(const Json& ranges, std::string_view at, Universes universes,
   }
 }
 
+// Repeats faster than the maximum would break it.
+void CheckRates(int min, int max, std::string path,
+                std::vector<ValueError>& errors) {
+  if (min <= max) return;
+  errors.push_back({.path = std::move(path),
+                    .code = "min_above_max",
+                    .message = absl::StrCat("min_rate_hz ", min,
+                                            " is above max_rate_hz ", max),
+                    .params = {{"min", min}, {"max", max}}});
+}
+
 // The checks of a DMX-family output's node; DMX512 has no `loss_action`.
 std::function<std::vector<ValueError>(const Json&)> CheckOutput(
     std::string path, Universes universes) {
@@ -206,15 +224,15 @@ std::function<std::vector<ValueError>(const Json&)> CheckOutput(
     std::vector<ValueError> errors;
     CheckRanges(output["ranges"], absl::StrCat(path, "/ranges"), universes,
                 output.value("loss_action", "hold") == "release", errors);
-    // Repeats faster than the maximum would break it.
     const int min = output["min_rate_hz"].get<int>();
     const int max = output["max_rate_hz"].get<int>();
-    if (min > max) {
-      errors.push_back({.path = absl::StrCat(path, "/min_rate_hz"),
-                        .code = "min_above_max",
-                        .message = absl::StrCat("min_rate_hz ", min,
-                                                " is above max_rate_hz ", max),
-                        .params = {{"min", min}, {"max", max}}});
+    CheckRates(min, max, absl::StrCat(path, "/min_rate_hz"), errors);
+    for (const auto& [key, rates] : output["rates"].items()) {
+      const std::string at = absl::StrCat(
+          path, "/rates", config::FormatPointer(std::vector<std::string>{key}));
+      if (!CheckUniverse(key, at, universes, errors)) continue;
+      CheckRates(rates.value("min_rate_hz", min),
+                 rates.value("max_rate_hz", max), at, errors);
     }
     return errors;
   };

@@ -25,9 +25,11 @@
 #include "libwsc_server/testing/fake_reply_sink.h"
 #include "src/metrics/metrics.h"
 #include "src/routing/message.h"
+#include "src/shaping/policy.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_stream.h"
 #include "testing/fake_dmx_ports.h"
+#include "testing/fake_value.h"
 
 namespace wsc_server {
 namespace {
@@ -93,8 +95,11 @@ class Dmx512AdapterTest : public testing::Test {
   std::shared_ptr<FakeDmxPort> max_ = std::make_shared<FakeDmxPort>(2);
   std::shared_ptr<FakeReplySink> sink_ = std::make_shared<FakeReplySink>();
   UniverseStreamConfig config_{
-      .limits = {.min_send_interval = absl::ZeroDuration(),
-                 .keepalive_interval = absl::ZeroDuration()},
+      .limits =
+          [](uint16_t /*universe*/) {
+            return RateLimits{.min_send_interval = absl::ZeroDuration(),
+                              .keepalive_interval = absl::ZeroDuration()};
+          },
       .merge = {},
       .loss_action = LossAction::kRelease,
       .ranges = {}};
@@ -155,6 +160,29 @@ TEST_F(Dmx512AdapterTest, KeepsTheRatesOfDmxByDefault) {
   EXPECT_EQ(pro_->frames[1][0], 2);
   clock_.Advance(absl::Seconds(1));
   EXPECT_EQ(run_until_sent(3), 3u);  // repeated
+}
+
+TEST_F(Dmx512AdapterTest, FollowsARateThatChanges) {
+  FakeValue<absl::Duration> shortest(absl::Seconds(1));
+  config_.limits = [&](uint16_t /*universe*/) {
+    return RateLimits{.min_send_interval = shortest,
+                      .keepalive_interval = absl::ZeroDuration()};
+  };
+  Dmx512Adapter adapter(io_.get_executor(), clock_, config_, directory_,
+                        metrics_);
+  const std::vector<uint8_t> values = {1};
+  const auto submit = [&] {
+    Message message = Channels(3, values, wsc::AddrType::kNone, {});
+    message.reply = sink_;
+    adapter.Submit(std::move(message));
+    Poll();
+    return pro_->frames.size();
+  };
+  EXPECT_EQ(submit(), 1u);
+  clock_.Advance(absl::Milliseconds(100));
+  EXPECT_EQ(submit(), 1u);  // waits
+  shortest.value = absl::Milliseconds(100);
+  EXPECT_EQ(submit(), 2u);
 }
 
 TEST_F(Dmx512AdapterTest, NoPortOrAnUnpluggedPortIsNoRoute) {

@@ -36,7 +36,7 @@ The first lines of each file name its sources. To find the scenarios of a requir
 
 * Where the documents and the server differ
 Settings that are described but do not exist:
-1. F-24: the rates can be set for each output, not for each stream.
+1. F-24: the rates can be set for each output and each DMX universe, not for each OSC or MIDI parameter.
 2. F-27, D-27, DATAPATH.org: there is no option =partial_dmx=.
 3. DATAPATH.org: =max_sources= of an output stream is fixed at 8.
 4. DATAPATH.org: =max_slot_waste=, =slot_idle_timeout= and =max_pool_bytes= of the frame pool are fixed. (Its open points name this.)

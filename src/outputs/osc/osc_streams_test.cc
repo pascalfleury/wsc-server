@@ -33,6 +33,7 @@
 #include "src/routing/message.h"
 #include "src/shaping/source_id.h"
 #include "testing/fake_datagram_sender.h"
+#include "testing/fake_value.h"
 
 namespace wsc_server {
 namespace {
@@ -198,6 +199,20 @@ TEST_F(OscStreamsTest, CoalescesAParameterButNoCue) {
             absl::InfiniteFuture());  // no keepalive
   EXPECT_THAT(TakeSent(),
               ElementsAre(Osc("/lighting/layer/2/intensity", int32_t{3})));
+}
+
+TEST_F(OscStreamsTest, FollowsARateThatChanges) {
+  FakeValue<absl::Duration> interval(absl::Seconds(1));
+  OscStreams streams({.map = {}, .min_send_interval = interval}, sender_,
+                     metrics_);
+  ASSERT_TRUE(Apply(streams, Param(kIntensity2, 1)).ok());
+  ASSERT_TRUE(Apply(streams, Param(kIntensity2, 2)).ok());
+  EXPECT_EQ(streams.Tick(kStart), kStart + absl::Seconds(1));
+  TakeSent();
+  interval.value = absl::Milliseconds(100);
+  streams.Tick(kStart + absl::Milliseconds(100));
+  EXPECT_THAT(TakeSent(),
+              ElementsAre(Osc("/lighting/layer/2/intensity", int32_t{2})));
 }
 
 TEST_F(OscStreamsTest, SendsWaitingParametersBeforeACueToTheSameDevice) {

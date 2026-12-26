@@ -2,9 +2,9 @@
 
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
-#include "libwsc_server/value.h"
 #include "src/metrics/metrics.h"
 #include "src/shaping/policy.h"
+#include "testing/fake_value.h"
 
 namespace wsc_server {
 namespace {
@@ -18,15 +18,9 @@ int Sent(StreamSlot<int>& slot, absl::Time now) {
   return value != nullptr ? *value : -1;  // -1: nothing sent
 }
 
-struct Setting : Value<absl::Duration> {
-  explicit Setting(absl::Duration initial) : value(initial) {}
-  [[nodiscard]] absl::Duration Get() const override { return value; }
-  absl::Duration value;
-};
-
 TEST(StreamSlotTest, FollowsItsRatesWhileItRuns) {
-  Setting shortest(absl::Milliseconds(25));
-  Setting longest(absl::Seconds(1));
+  FakeValue<absl::Duration> shortest(absl::Milliseconds(25));
+  FakeValue<absl::Duration> longest(absl::Seconds(1));
   StreamSlot<int> slot(
       {.min_send_interval = shortest, .keepalive_interval = longest});
   slot.Update(1);

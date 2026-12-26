@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -183,7 +184,8 @@ TEST_F(AppRestartTest, SendsACueAsTheMappedOscMessage) {
 
 // A stream follows a new rate from its next frame on, without a restart: at 10
 // repeats a second, five frames take far less than the four seconds of the
-// default.
+// default. First the rate of the universe, then that of the output, once the
+// universe has none of its own.
 TEST_F(AppRestartTest, AppliesARateToARunningStream) {
   const auto app = App::Create(
       {.state_dir = dir_,
@@ -203,7 +205,14 @@ TEST_F(AppRestartTest, AppliesARateToARunningStream) {
   ASSERT_TRUE(client.WaitOpen());
 
   asio::io_context io;
-  for (const auto protocol : {wsc::Protocol::kSacn, wsc::Protocol::kArtNet}) {
+  const config::Json of_universe = {{"rates", {{"1", {{"min_rate_hz", 10}}}}}};
+  const config::Json of_output = {{"rates", {{"1", nullptr}}},
+                                  {"min_rate_hz", 10}};
+  for (const auto& [protocol, rate] :
+       {std::pair(wsc::Protocol::kSacn, of_universe),
+        std::pair(wsc::Protocol::kSacn, of_output),
+        std::pair(wsc::Protocol::kArtNet, of_universe),
+        std::pair(wsc::Protocol::kArtNet, of_output)}) {
     asio::ip::udp::socket device(io,
                                  {asio::ip::make_address_v4("127.0.0.1"), 0});
     device.non_blocking(true);
@@ -241,14 +250,79 @@ TEST_F(AppRestartTest, AppliesARateToARunningStream) {
               protocol == wsc::Protocol::kSacn ? "sacn" : "artnet";
           ASSERT_TRUE((*app)
                           ->store()
-                          .Patch(absl::StrCat("/outputs/", output),
-                                 {{"min_rate_hz", 10}})
+                          .Patch(absl::StrCat("/outputs/", output), rate)
                           .ok());
         }
       }
     }
-    EXPECT_EQ(frames, 5) << static_cast<int>(protocol);
+    EXPECT_EQ(frames, 5) << static_cast<int>(protocol) << " " << rate;
   }
+  EXPECT_TRUE((*app)->store().PendingRestart().empty());
+}
+
+// The same for a parameter: by default its values may follow each other after
+// 10 ms, at 2 a second the next one waits half a second.
+TEST_F(AppRestartTest, AppliesARateToARunningParameter) {
+  asio::io_context io;
+  asio::ip::udp::socket device(io, {asio::ip::make_address_v4("127.0.0.1"), 0});
+  const uint16_t to_port = device.local_endpoint().port();
+  const auto app = App::Create(
+      {.state_dir = dir_,
+       .cfg_flags = {
+           {"server",
+            {{"port", 0}, {"api_port", 0}, {"bind_address", "127.0.0.1"}}}}});
+  ASSERT_TRUE(app.ok()) << app.status();
+  std::stop_source stop;
+  std::thread runner([&] { (*app)->Run(stop.get_token()).IgnoreError(); });
+  const absl::Cleanup join = [&] {
+    stop.request_stop();
+    runner.join();
+  };
+  ASSERT_TRUE(WaitForGeneration(**app, 1));
+  const auto port = (*app)->info().Get("/server/port").value().get<int>();
+  Client client(absl::StrCat("ws://127.0.0.1:", port, "/ws"));
+  ASSERT_TRUE(client.WaitOpen());
+
+  const std::array<uint8_t, 6> to = {127,
+                                     0,
+                                     0,
+                                     1,
+                                     static_cast<uint8_t>(to_port >> 8),
+                                     static_cast<uint8_t>(to_port & 0xFF)};
+  constexpr std::array<uint8_t, 6> kLevel = {0x01, 0x10, 0x80, 2, 0x40, 0x00};
+  // When the device has got it.
+  const auto send = [&](uint8_t value) {
+    const std::array<uint8_t, 1> values = {value};
+    client.Send(EncodeOrDie(
+        {.header = {.flags = wsc::flags::kTransport | wsc::flags::kGateway,
+                    .id = value},
+         .transport =
+             wsc::TransportDescriptor{.protocol = wsc::Protocol::kOsc,
+                                      .iface = wsc::Iface::kUdp,
+                                      .addr_type = wsc::AddrType::kIpv4,
+                                      .addr_data = to,
+                                      .params = {}},
+         .body = wsc::ControlParam{.address = kLevel,
+                                   .type = wsc::ValueType::kU8,
+                                   .value = values}}));
+    std::array<char, 100> buffer{};
+    size_t size = 0;
+    device.async_receive(asio::buffer(buffer),
+                         [&](const asio::error_code& /*ec*/, size_t received) {
+                           size = received;
+                         });
+    io.restart();
+    io.run_for(std::chrono::seconds(5));
+    device.cancel();
+    io.poll();
+    EXPECT_GT(size, 0u);
+    return absl::Now();
+  };
+  send(1);
+  ASSERT_TRUE((*app)->store().Patch("/outputs/osc/max_rate_hz", 2).ok());
+  const absl::Time second = send(2);
+  EXPECT_GE(send(3) - second, absl::Milliseconds(400));
+  EXPECT_TRUE((*app)->store().PendingRestart().empty());
 }
 
 // The way back: an OSC message arrives over UDP and reaches the client.
