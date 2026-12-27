@@ -221,8 +221,8 @@ Feature: Settings
       Given "config.json" has the old key "interface" of "/inputs/sacn"
       Then it is left out with a warning, and the rest is used
 
-    @D-26 @doc_differs
-    Scenario Outline: Settings that the documents name but do not exist
+    @D-26 @F-52
+    Scenario Outline: What has no setting
       When a client reads the schema of "cfg"
       Then it finds no setting for <what>
 

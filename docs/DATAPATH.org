@@ -8,11 +8,12 @@ A byte buffer (=libwsc_server/frame.h=), immutable after being filled (decode or
 ** FramePool (D-26)
 The pool keeps a vector of slots, each a =std::shared_ptr<Frame>= and the time it was last acquired; it starts empty and grows to fit the traffic it sees. A frame owns its buffer (=std::unique_ptr<uint8_t[]>=). A frame is free when the pool holds the only reference (=use_count() == 1=, followed by an acquire fence).
 
+- The limits named below are fixed values of the pool (=FramePoolOptions=), not settings.
 - *Acquire(n bytes):* scan from the back (most recently acquired first) for a free frame with capacity >= n that either wastes at most =max_slot_waste= (default 1 KiB) or has been idle for longer than =slot_idle_timeout=. If found, it moves to the back of the vector (=std::rotate=, no allocation); a frame picked only because it is idle (its waste is over the limit) is instead handed out one last time and removed from the vector, so it is freed after this use. Otherwise a new frame of size n is allocated (=std::make_shared=) and appended. A small request never pins a recently used big frame.
 - *Release:* nothing to do; the frame becomes free when its last user drops it.
 - *Idle eviction:* a periodic sweep (every second, on the injected =Clock=) drops free frames not acquired for longer than =slot_idle_timeout= (default 10 s). Reusing the most recently acquired frame first lets surplus frames of a size gather at the front and age out.
 - *Effect:* a burst of large frames leaves large frames behind; if only small frames follow, they age out. A size that recurs within the timeout keeps its frame, so regular traffic reaches a steady state with no allocations.
-- *Memory cap:* the capacity of all pooled frames is capped by =max_pool_bytes= (a frame on its last use no longer counts). Growth is driven by network input, so without a cap a client could make the server allocate without limit. At the cap, Acquire first drops free frames from the front; if that is not enough, the request fails (see Exhaustion policy).
+- *Memory cap:* the capacity of all pooled frames is capped by =max_pool_bytes= (64 MiB; a frame on its last use no longer counts). Growth is driven by network input, so without a cap a client could make the server allocate without limit. At the cap, Acquire first drops free frames from the front; if that is not enough, the request fails (see Exhaustion policy).
 - The vector is guarded by a mutex; new frames are allocated under it, which is rare once traffic is steady.
 - Rule: never keep a =weak_ptr= to a pooled frame; locking it after release would share a frame that is being reused.
 
@@ -22,60 +23,61 @@ The pool keeps a vector of slots, each a =std::shared_ptr<Frame>= and the time i
 - Metric + rate-limited log warning in both cases.
 
 ** Metrics
-Frame allocations, evictions (idle and cap), bytes in use, bytes free. A steadily rising allocation count in steady traffic means the waste guard or the idle timeout is set badly.
+=/info/metrics= counts the requests that the cap refused (=frame_pool/exhausted=). =FramePool::stats()= also has the allocations, the evictions (idle and cap), and the bytes in use and free, for the tests.
 
 * Forward router (=src/routing/=)
 - Input: =wsc::Message= (decoded, with Transport Descriptor).
-- Output: =(OutputAdapter&, StreamKey)= then =post= to the adapter's strand.
+- Output: =OutputAdapter::Submit()= of the adapter for the (protocol, iface), which posts to its strand.
 - Stateless: no route tables. Runs =wsc::Validate= first (flag invariants, compatibility matrices), then maps to an adapter and asks it where the packet is best output (=OutputAdapter::Place()=, D-46):
   - =kHere=: the adapter takes it.
   - =kOff=: the adapter is switched off (=/outputs/artnet/enabled=, =/outputs/rdm/enabled=). The next hop takes it; without one, =STATE_ERROR(CONFIG_ERROR)=.
   - =kBetterElsewhere=: the packet names a device that this server does not have (a USB DMX universe or MIDI port number without a port here, plugged or not) or a unicast IPv4 target outside its networks (=LocalNetworks=; loopback, multicast and broadcast are here). The next hop takes it; without one, the adapter does.
-  No adapter for the protocol: the next hop takes it; without one, =STATE_ERROR(NO_ROUTE)=. The networks are read when a generation starts, together with Art-Net's broadcast addresses, and again every 5 s; a change starts the next generation (CONFIG.org, Restart).
+  No adapter for the protocol: the next hop takes it; without one, =STATE_ERROR(NO_ROUTE)=. The networks, and Art-Net's broadcast addresses with them, follow the network interfaces while the server runs (D-47).
 - Peers (=Peers::Choose()=, =src/peers/=, D-46) come before the next hop: a network target that is not =kHere= goes to the one peer chosen for it, and a USB DMX universe to every peer with a dongle on it, as well as here when the adapter places it here. The next hop takes what no peer is chosen for. A packet from a peer (=Message::from_peer=) goes to no peer and no next hop. A packet that goes to several adapters gets one reply (=FanIn=): the first error or answer, otherwise OK when all of them reported.
-- =StreamKey= = TD (protocol, iface, address, =IFACE_IDX=) + the per-message key: universe for =STREAM_CHANNELS= (a DMX universe for the DMX family, a register block or address group for Modbus/OSC), address for =CONTROL_PARAM=.
-- The router hands frames to the stream's arbiter (see Arbitration), not straight to the shaper.
-- Fan-out: if a descriptor addresses several outputs, the same =shared_ptr<const Frame>= is posted to each (no copy).
+- The adapter picks the stream of a packet: by destination and universe for =STREAM_CHANNELS= (by port for DMX512), by destination and address for =CONTROL_PARAM=. It hands the packet to that stream's arbiter (see Arbitration), not straight to the shaper.
+- Fan-out: a packet that goes to several outputs (here and peers) is posted to each as the same =shared_ptr<const Frame>= (no copy).
 - =STATE_QUERY(KEEPALIVE)= is answered by the session itself, with the text of =PacketHandler::KeepaliveInfo()=: the server ID, unless =/server/keepalive_id= is off. =DISCOVER=, =RDM_GET= and =RDM_SET= (=EXT=) with =GW = 1= are routed like other packets; the router answers =NOT_SUPPORTED= for an adapter that takes no queries (=OutputAdapter::TakesQueries()=), and any other query type is answered so by the session.
 - Results: each =Message= carries a =Reply= to its session (=src/routing/message.h=), a handle that does not keep the session alive (=ReplySink= is one of the session hooks, =libwsc_server/packet_handler.h=). The adapter reports the result of applying the packet exactly once (=Report()=, or =Answer()= for a query); the session posts it to its strand and answers =STATE_ERROR= with the packet id on failure, or =STATE_ANSWER(query_id = packet id)= on success when =ACK= is set (F-15, F-16). =ACK= means the adapter accepted the packet, not that the datagram left: UDP send failures are logged.
 
 * Rate shaping (=src/shaping/=)
 ** Policies
-The policy depends on the downstream protocol's *delivery model* (D-21) and on the message class. Each adapter applies the rows of its model with the pieces below: =StreamSlot= and =UniverseStream= for kLatestValue with keepalive (sACN, Art-Net, USB DMX), =ParamStreams= for kLatestValue per key (OSC and MIDI parameters); =CommandQueue= for their cues (kFifo); the RDM module keeps one request in flight per target (kTransaction). The model is not a type in the code.
+The policy depends on the downstream protocol's *delivery model* (D-21) and on the message class. Each adapter applies the rows of its model with the pieces below: =StreamSlot= and =UniverseStream= for the latest value with repeats (sACN, Art-Net, USB DMX), =ParamStreams= for the latest value per key (OSC and MIDI parameters), =CommandQueue= for their cues (FIFO); the RDM module keeps one request in flight per target (transaction). The model is not a type in the code.
 #+begin_src c++
 struct RateLimits {
-  Live<absl::Duration> min_send_interval;   // 1 / max_rate: never send faster than this
+  Live<absl::Duration> min_send_interval;   // 1 / max_rate: never send faster than this; zero = no limit
   Live<absl::Duration> keepalive_interval;  // 1 / min_rate: resend at least this often; zero = never
 };
 #+end_src
 | Delivery model | Protocols | Message class | Policy |
 |----------------+-----------+---------------+--------|
 |                | <40>      | <40>          | <40>   |
-| Cyclic | DMX512, Art-Net, sACN, KiNET; cyclic fieldbus data (EtherCAT, PROFINET) | =STREAM_CHANNELS= | kLatestValue with keepalive |
-| Event | OSC, MIDI, MSC, MTC, MQTT, WebSocket, tally, GPI/GPO | =STREAM_CHANNELS=, =STREAM_TIMECODE=, =CONTROL_PARAM= | kLatestValue per key, no keepalive |
-| Event | same | =CONTROL_CUE=, =TUNNEL_RAW=, MIDI notes | kFifo |
-| Transactional | RDM / RDMnet, Modbus, HTTP, VISCA, CANopen SDO | state messages | kTransaction: one request in flight per target; updates arriving meanwhile are coalesced, the next request carries the latest value |
-| Transactional | same | events, queries | kTransaction, queued in FIFO order |
-- Timecode on a cyclic protocol (Art-Net =ArtTimeCode=) is kLatestValue without keepalive: timecode that stops must look stopped.
-- kTransaction: retries, timeouts and exactly one final =STATE_ANSWER= / =STATE_ERROR= per request when =ACK= is set or the message is a query. Built inside the RDM module first; moved into =src/shaping/= when the second transactional adapter (Modbus or HTTP) arrives.
+| Cyclic | DMX512, Art-Net, sACN; later KiNET, cyclic fieldbus data (EtherCAT, PROFINET) | =STREAM_CHANNELS= | latest value, repeated at the minimum rate |
+| Event | OSC, MIDI, MSC, MTC; later MQTT, WebSocket, tally, GPI/GPO | =STREAM_TIMECODE=, =CONTROL_PARAM= | latest value per key; repeated only when =min_rate_hz= asks for it, timecode never |
+| Event | same | =CONTROL_CUE=, whatever it becomes; later =TUNNEL_RAW= | FIFO |
+| Transactional | RDM / RDMnet; later Modbus, HTTP, VISCA, CANopen SDO | state messages | transaction: one request in flight per target; updates arriving meanwhile are coalesced, the next request carries the latest value |
+| Transactional | same | events, queries | transaction, queued in FIFO order |
+- Timecode on a cyclic protocol (Art-Net =ArtTimeCode=) goes out as it comes and is never repeated: timecode that stops must look stopped.
+- Transactions: retries, timeouts and exactly one final =STATE_ANSWER= / =STATE_ERROR= per request when =ACK= is set or the message is a query. They are in the RDM module; they move into =src/shaping/= when the second transactional adapter (Modbus or HTTP) arrives.
 
-** Double-buffered stream slot (kLatestValue)
+** Double-buffered stream slot (latest value)
 #+begin_src c++
-struct StreamSlot {
-  std::shared_ptr<const Frame> back;   // latest received (written via post to strand)
-  std::shared_ptr<const Frame> front;  // last sent; repeated for keepalive
-  bool dirty = false;
-  absl::Time last_sent;
+template <class Value>  // UniverseFrame, or the bytes of a parameter's message
+class StreamSlot {
+  RateLimits limits_;
+  Value back_;             // newest received
+  Value front_;            // last sent; repeated for keepalive
+  bool dirty_ = false;     // back_ has not been sent
+  absl::Time last_sent_;
 };
-// tick:
-//   if (dirty && now - last_sent >= max_rate_interval) { swap(front, back); send(front); dirty = false; }
-//   else if (now - last_sent >= min_rate_interval)       { send(front); }   // keepalive
+// NextDeadline(): dirty_ ? last_sent_ + min_send_interval
+//                        : last_sent_ + keepalive_interval (never when that is zero)
+// Poll(now): at the deadline, swaps front_ and back_ if dirty_, and returns front_ to send
 #+end_src
-- Slots live on the adapter's strand: no locks, no =atomic<shared_ptr>= (not fully available in Apple libc++ anyway).
-- The adapter keeps a pre-built wire packet per stream; a swap rewrites only the data portion, a keepalive resends the bytes unchanged.
+- Slots live on the adapter's strand: no locks, no atomics.
+- The adapter encodes the wire packet from the value each time it sends, with a new sequence number.
 - Timers: one timer per adapter, not one per stream. Each tick sends the due streams and re-arms the timer for the earliest =NextDeadline()= (a scan over the adapter's streams; a min-heap if a single adapter ever carries enough streams to make the scan show up).
 
-** FIFO (kFifo)
+** FIFO
 A bounded queue for each destination, drained at max rate. Never coalesced or repeated. Overflow -> =STATE_ERROR= to originator. =CommandQueue= holds the cues of the OSC and MIDI outputs, up to 1024 for each device or port; values that were set before a cue are sent before it.
 
 * Arbitration and source loss (=src/shaping/=)
@@ -87,26 +89,22 @@ WSC says nothing about several consoles driving the same target. Each output str
 - Option =partial_dmx= (per output, overridable per universe like the rates in F-24): a frame starts at channel 1 and ends at the highest channel written so far (sACN, Art-Net and DMX512 support short frames but not a start offset). A slice for channels 50-124 sends channels 1-124; channels 1-49 carry their buffer values (0 if never written).
 - With =partial_dmx=, each source keeps an extent: the highest channel it has written. The stream's frame length is the largest extent among the sources that currently contribute, so it shrinks when a source is released or lost. A range that is locked or holds its loss values counts too. The merge always works on 512 channels and notes the extent; the stream cuts the frame when it sends it (=UniverseStream::ChannelsOf()=).
 - Protocol limits for partial frames are applied by the adapter: Art-Net =ArtDmx= length must be even (2-512), so an odd length is padded with one 0 slot; an Enttec-style widget takes 24 slots at least, so a shorter frame is filled up with 0; on a DMX512 wire, the driver keeps the minimum break-to-break time for short frames.
-- The double-buffered slot holds two 512-byte buffers (merged result, last sent) instead of frame pointers; a keepalive resends the last-sent buffer.
+- The slot of a universe holds two frames of 512 channels: the merged result and the last one sent, which is repeated.
 - A stream holds at most =/limits/universe_sources= sources (default 8; one live setting for the sACN, Art-Net and USB DMX outputs); a source beyond the limit gets =STATE_ERROR(CONFIG_ERROR)=. A source's buffer is allocated when it first writes to the stream, so steady traffic allocates nothing.
 - Code: =UniverseMerge= (per-source buffers and the merge) and =UniverseStream= (merge + =StreamSlot= + loss action) in =src/shaping/=; the DMX-family adapters keep one =UniverseStream= per stream.
 
 ** Arbitration modes
-#+begin_src c++
-enum class Arbitration : uint8_t { kPriorityHtp, kPriorityLtp, kExclusive, kLastWriter };
-enum class LossAction : uint8_t { kHold, kRelease, kSafeValue };
-#+end_src
-| Mode | Behaviour | Default for |
-|------+-----------+-------------|
-|      | <40>      | <40>        |
-| kPriorityHtp | highest TD =PRIORITY= (default 100) wins; equal priority -> highest value per slot | cyclic lighting streams |
-| kPriorityLtp | highest priority wins; equal priority -> latest update per slot | (config) |
-| kExclusive | first source owns the stream until it stops or is lost; others get =STATE_ERROR(CONFIG_ERROR)= | machine protocols (Modbus, CANopen, EtherCAT, PROFINET), =MOTION= and =ENV= addresses |
-| kLastWriter | latest update wins, no per-slot merge | event and transactional streams |
-- Cues (=CONTROL_CUE=) are never arbitrated: all go out in arrival order. Timecode: kExclusive.
-- The code has the two DMX-family modes in =Arbitration= (=universe_merge.h=); the OSC and MIDI outputs apply kLastWriter and kExclusive per parameter (=param_streams.h=).
-- sACN output: by default the server merges and sends as one source (one CID per output). Option: one sACN source (own CID) per session, so downstream sACN receivers merge instead.
-- sACN CIDs are derived, never stored (D-28): =CID = UUIDv5(namespace = server ID, name)= with name =sacn-output/<output id>= per output, or =sacn-session/<stable client identity>= per session. The same server and output always get the same CID across restarts, and two servers never share one. The per-session form needs a client identity that survives reconnects (open point below).
+| Mode | Behaviour | Used by |
+|------+-----------+---------|
+|      | <40>      | <40>    |
+| priority + HTP | highest TD =PRIORITY= (default 100) wins; equal priority -> highest value per slot | DMX-family universes (default) |
+| priority + LTP | highest priority wins; equal priority -> latest update per slot | DMX-family universes, with =merge= = =ltp= |
+| exclusive | first source owns the target until it stops or is lost; others get =STATE_ERROR(CONFIG_ERROR)= | parameters with =on_loss=, among them all =MOTION= and =ENV= ones; timecode; later the machine protocols (Modbus, CANopen, EtherCAT, PROFINET) |
+| last writer | latest update wins | other parameters |
+- Cues (=CONTROL_CUE=) are never arbitrated: all go out in arrival order.
+- In the code: =Arbitration= (=universe_merge.h=) has the two DMX-family modes, =ChannelRange::Merge= adds the exclusive one per range, and =param_streams.h= has the two of parameters.
+- sACN output: the server merges and sends as one source, with one CID.
+- sACN CIDs are derived, never stored (D-28): =CID = UUIDv5(namespace = server ID, name)= with name =sacn-output/<output id>=. The same server and output always get the same CID across restarts, and two servers never share one.
 
 ** Channel ranges (DMX-family streams)
 A DMX universe often mixes lights with machines (fog, hazers, motors, pyro), so on DMX-family streams the mode and the loss action are set per channel range (D-23):
@@ -123,20 +121,20 @@ struct ChannelRange {
 #+end_src
 - Each output's tables per universe come from the ConfigStore (=/outputs/{output}/ranges=, CONFIG.org) and apply at the next restart; a universe without a table is one range 1-512 merged by the output's =merge= and held. Ranges do not overlap; channels outside every range use the output's =merge= and hold. The config check enforces F-29 (an exclusive range names its loss action), so =on_loss= always has a value here.
 - =UniverseMerge= expands its universe's table into flat 512-entry arrays (merge mode, loss action, safe value) when it is built, so the merge of a packet stays one loop over its channels with one lookup per channel.
-- kExclusive range: the owner is the highest-priority source writing it, then the first; writes from other sources to the range are ignored, the rest of their slices merge. When the owner is lost, the range takes its loss values and locks: writes stay ignored until an operator releases it with a =null= patch at =/state/outputs/{output}/locks/{key}=. A released range keeps its values until a source writes it, and that source owns it. =RangeLocks= keeps the locks with their loss values for longer than the streams, by output, universe and destination, and =LockFile= saves them (D-49): a stream that is made starts with the locks of its name, also where the range table that runs has no such range.
+- Exclusive range: the owner is the highest-priority source writing it, then the first; writes from other sources to the range are ignored, the rest of their slices merge. When the owner is lost, the range takes its loss values and locks: writes stay ignored until an operator releases it with a =null= patch at =/state/outputs/{output}/locks/{key}=. A released range keeps its values until a source writes it, and that source owns it. =RangeLocks= keeps the locks with their loss values for longer than the streams, by output, universe and destination, and =LockFile= saves them (D-49): a stream that is made starts with the locks of its name, also where the range table that runs has no such range.
 - E1.31 per-channel priority (START code 0xDD) is the sACN way of doing this from a console; the sACN input may map it onto the same table later.
 
 ** Source loss
 - A source is lost when its session closes or times out (5 s, spec 06) or =SacnToWsc= reports sACN source loss (2.5 s).
 - Every =Message= carries its =SourceId= (=Router::AddSource()=: one per session, taken by its =RoutedSession=; one per E1.31 input route). A lost source is announced with =Router::RemoveSource()=, which calls =OutputAdapter::RemoveSource()= on every adapter; each posts it to its strand.
-- A lost source is removed from the merge at once (otherwise HTP would keep its levels up). An exclusive channel range whose owner is lost applies its loss action at once, even when other sources remain. When the last source of a stream is gone, the stream applies its =LossAction=; on DMX-family streams each range applies its own (hold or safe value), and kRelease is for the whole universe:
+- A lost source is removed from the merge at once (otherwise HTP would keep its levels up). An exclusive channel range whose owner is lost applies its loss action at once, even when other sources remain. When the last source of a stream is gone, the stream applies its =LossAction=, hold or release; when it holds, each range applies its own (hold or safe value):
   | Action | Effect |
   |--------+--------|
   |        | <40>   |
-  | kHold | keep sending the last value (keepalive continues); lighting default |
-  | kRelease | stop sending; sACN sends stream termination. Whole universe, and only without exclusive ranges: DMX devices choose their own behaviour on signal loss, often holding the last value, so release is not a safety action |
+  | hold | keep sending the last value (repeats continue); the default |
+  | release | stop sending; sACN sends stream termination. Whole universe, and only without exclusive ranges: DMX devices choose their own behaviour on signal loss, often holding the last value, so release is not a safety action |
   | safe value (per range) | send the range's safe value once (e.g. stop axis, fog off), then hold it |
-- Safety rule (F-29): exclusive ranges and streams have no default loss action. A range table with an exclusive range and no loss action is rejected when it is saved. Streams with the kExclusive default (machine protocols, =MOTION= / =ENV= addresses) are refused with =STATE_ERROR(CONFIG_ERROR)= until one is configured. =STREAM_CHANNELS= has no WSC address, so on DMX-family streams the rule comes from the range table, not from the packet.
+- Safety rule (F-29): exclusive ranges and streams have no default loss action. A range table with an exclusive range and no loss action is rejected when it is saved. =MOTION= / =ENV= parameters, and later the machine protocols, are refused with =STATE_ERROR(CONFIG_ERROR)= until one is configured. =STREAM_CHANNELS= has no WSC address, so on DMX-family streams the rule comes from the range table, not from the packet.
 
 * Feedback (=src/feedback/=)
 ** FeedbackRouter
@@ -168,5 +166,5 @@ Not here: the RDM module owns its transaction state (see ADAPTERS.org, D-18). It
 
 * Open points
 - [X] Confirm the arbitration defaults (D-22): priority + HTP for lighting, server-side merge with one sACN CID per output.
-- [ ] Confirm the frame pool defaults (=max_slot_waste= 1 KiB, =slot_idle_timeout= 10 s), choose =max_pool_bytes=, and expose all three in config.
-- [ ] =FeedbackRoutes= select sessions by IP address, so two clients on one computer cannot be told apart. A stable client identity would solve it, and could name per-session sACN CIDs (D-28).
+- [ ] Confirm the frame pool defaults (=max_slot_waste= 1 KiB, =slot_idle_timeout= 10 s, =max_pool_bytes= 64 MiB), and expose all three in config.
+- [ ] =FeedbackRoutes= select sessions by IP address, so two clients on one computer cannot be told apart. A stable client identity would solve it.

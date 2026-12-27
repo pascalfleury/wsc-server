@@ -1,9 +1,9 @@
 #+TITLE: WSC-server — Decision Log
 #+STARTUP: overview
 
-New decisions are appended. Superseded ones are kept and marked.
+New decisions are appended. When one changes, its entry is updated; one that no longer holds at all is removed, and its number is not used again.
 
-* D-01 C++20, CMake + vcpkg, three-OS CI from day one
+* D-01 C++23, CMake + vcpkg, three-OS CI from day one
 :PROPERTIES:
 :DATE: 2026-11-11
 :END:
@@ -25,31 +25,25 @@ Mandated by the WSC spec. No configured route tables in the router.
 :PROPERTIES:
 :DATE: 2026-11-11
 :END:
-E1.31 is a migration path for existing equipment. =SacnToWsc= resolves sACN semantics (priority, loss, sync, termination) and encodes real WSC =STREAM_CHANNELS= frames, which go through the normal decode -> router path. Single forward path, identical semantics, router stays stateless. The mapping universe -> Transport Descriptor belongs to the translator's config. Supersedes an earlier idea of config-based routes in the router.
+E1.31 is a migration path for existing equipment. =SacnToWsc= resolves sACN semantics (priority, loss, sync, termination) and encodes real WSC =STREAM_CHANNELS= frames, which go through the normal decode -> router path. Single forward path, identical semantics, router stays stateless. The mapping universe -> Transport Descriptor belongs to the translator's config.
 
 * D-05 Feedback is a separate return path
 :PROPERTIES:
 :DATE: 2026-11-11
 :END:
-MIDI in, OSC in and RDM responses are feedback to consoles, not inputs to the forward path. A =FeedbackRouter= with =FeedbackRoutes= (unsolicited, see D-13) holds the session-related feedback state (RDM: see D-18).
+MIDI in, OSC in and RDM responses are feedback to consoles, not inputs to the forward path. A =FeedbackRouter= takes them to the sessions that the configured routes name (D-13); the RDM module answers queries itself (D-18).
 
-* D-06 Split adapter roles: OutputAdapter / InputTranslator / Session
+* D-06 Split roles: output adapters, input translators, sessions
 :PROPERTIES:
 :DATE: 2026-11-11
 :END:
-Supersedes a single bidirectional =ProtocolAdapter=. Each class has one purpose; devices used in both directions share a handle.
-
-* D-07 Pooled frames shared via allocate_shared (superseded by D-26)
-:PROPERTIES:
-:DATE: 2026-11-11
-:END:
-Pre-allocated pools (small/large classes). =std::allocate_shared= with a pool allocator puts the control block in the pool slot -> no heap on the hot path. Decoded messages are views into the Frame -> zero-copy fan-out. On exhaustion: drop state frames, =STATE_ERROR= for events.
+No adapter serves both directions. Each class has one purpose; both directions of a MIDI port go through one =MidiPorts=, and the two of Art-Net through one listener.
 
 * D-08 Double-buffered latest-value slots; FIFO for events
 :PROPERTIES:
 :DATE: 2026-11-11
 :END:
-Back/front =shared_ptr= slots per stream on the adapter strand (no locks, no =atomic<shared_ptr>=, which Apple libc++ lacks). Events are never coalesced or repeated.
+Each stream has two values on the adapter strand, the newest and the last one sent (=StreamSlot=), so it needs no locks. Events are never coalesced or repeated.
 
 * D-09 Strand-per-component concurrency on one io_context
 :PROPERTIES:
@@ -70,23 +64,17 @@ The OS's responder owns port 5353 and coexists with the other programs that anno
 :END:
 Low-traffic API; thread-per-connection acceptable. Boost.Beast rejected as too heavy. Alternative kept in mind: protobuf-defined config with JSON mapping.
 
-* D-12 RDM over Art-Net and USB DMX; RDMnet out of scope (superseded by D-19)
-:PROPERTIES:
-:DATE: 2026-11-11
-:END:
-sACN cannot carry RDM. RDMnet (E1.33) can be added later.
-
 * D-13 Unsolicited feedback as STATE_ANSWER(query_id = 0), routed by config
 :PROPERTIES:
 :DATE: 2026-11-12
 :END:
-WSC 1.1.0 has no subscription message; its CHANGELOG says =STATE_NOTIFY= users should migrate to =STATE_ANSWER= with =query_id = 0=. Feedback goes out that way with JSON data, and which sources reach which sessions is configured through the API (default: all sessions). Supersedes the =SubscriptionTable= of D-05.
+WSC 1.1.0 has no subscription message; its CHANGELOG says =STATE_NOTIFY= users should migrate to =STATE_ANSWER= with =query_id = 0=. Feedback goes out that way with JSON data, and which sources reach which sessions is configured through the API (default: all sessions).
 
-* D-14 RDM through non-standard STATE_QUERY types (RDM_DISCOVER superseded by D-20)
+* D-14 RDM through non-standard STATE_QUERY types
 :PROPERTIES:
 :DATE: 2026-11-12
 :END:
-The spec lists RDM as a downstream protocol but gives no message to carry RDM requests. We add =RDM_DISCOVER= / =RDM_GET= / =RDM_SET= query types (0x80..0x82) with =GW = 1= and TD =protocol = RDM=; answers via =STATE_ANSWER=. Marked =EXT=, to be proposed upstream. Alternatives rejected: server-side RDM only through the config API (console can't drive it), deferring RDM.
+The spec lists RDM as a downstream protocol but gives no message to carry RDM requests. We add the query types =RDM_GET= / =RDM_SET= (0x81, 0x82), next to the =DISCOVER= of D-20 (0x80), with =GW = 1= and TD =protocol = RDM=; answers via =STATE_ANSWER=. Marked =EXT=, to be proposed upstream. Alternatives rejected: server-side RDM only through the config API (console can't drive it), deferring RDM.
 
 * D-15 WebRTC and plain WebSocket transports from the first milestone
 :PROPERTIES:
@@ -98,7 +86,7 @@ WebRTC DataChannel is the spec's reference transport and the only one the upstre
 :PROPERTIES:
 :DATE: 2026-11-12
 :END:
-A parameter write sets an exact value, so only the last one matters; coalescing per address is safe. No keepalive repeats for params.
+A parameter write sets an exact value, so only the last one matters; coalescing per address is safe. Parameters are not repeated unless =min_rate_hz= of the output asks for it (F-24).
 
 * D-17 Packets with the TS flag are rejected
 :PROPERTIES:
@@ -110,32 +98,32 @@ The spec defines the =TS= flag but not the timestamp format or position, so such
 :PROPERTIES:
 :DATE: 2026-11-12
 :END:
-Retries, ACK_TIMER polling, ACK_OVERFLOW reassembly, timeouts and discovery are handled inside the RDM module. The console gets one final =STATE_ANSWER= per query, which fits WSC's single-answer model (no continuation flag in =STATE_ANSWER=) and keeps RDM timing out of the WSC session. Discovery answers from a cached device table and refreshes in the background. Replaces the TransactionTracker in the feedback path.
+Retries, ACK_TIMER polling, ACK_OVERFLOW reassembly, timeouts and discovery are handled inside the RDM module. The console gets one final =STATE_ANSWER= per query, which fits WSC's single-answer model (no continuation flag in =STATE_ANSWER=) and keeps RDM timing out of the WSC session. Discovery answers from a cached device table and refreshes in the background.
 
 * D-19 RDMnet (E1.33) is part of RDM support
 :PROPERTIES:
 :DATE: 2026-11-12
 :END:
-Whenever the server supports RDM, it supports it over Art-Net, USB/serial DMX and RDMnet. The server acts as an RDMnet Controller using ETCLabs' open-source C library (Apache-2.0, E1.33-2019, cross-platform). RDMnet devices push changes as unsolicited responses, which become feedback without polling. RDMnet runs over TCP, which spec 05 doesn't list for RDM; added to our =EXT= proposal. Supersedes D-12.
+Whenever the server supports RDM, it supports it over Art-Net, USB/serial DMX and RDMnet. The server acts as an RDMnet Controller using ETCLabs' open-source C library (Apache-2.0, E1.33-2019, cross-platform). RDMnet devices push changes as unsolicited responses, which become feedback without polling. RDMnet runs over TCP, which spec 05 doesn't list for RDM; added to our =EXT= proposal. sACN cannot carry RDM.
 
 * D-20 Generic downstream discovery with per-adapter device tables
 :PROPERTIES:
 :DATE: 2026-11-12
 :END:
-Most show protocols have their own discovery (Art-Net =ArtPoll=, sACN universe discovery, RDM / RDMnet, OSC via DNS-SD and OSCQuery, MIDI Identity Request / MIDI-CI), but WSC has none. Each adapter keeps a device table using its protocol's own mechanism; consoles query it with one generic =STATE_QUERY(DISCOVER)= (=EXT=, code 0x80, TD =protocol= picks the table) and receive changes as feedback. Replaces the RDM-only =RDM_DISCOVER= of D-14. The same tables are exposed via the config API.
+Most show protocols have their own discovery (Art-Net =ArtPoll=, sACN universe discovery, RDM / RDMnet, OSC via DNS-SD and OSCQuery, MIDI Identity Request / MIDI-CI), but WSC has none. Each adapter keeps a device table using its protocol's own mechanism; consoles query it with one generic =STATE_QUERY(DISCOVER)= (=EXT=, code 0x80, TD =protocol= picks the table) and receive changes as feedback. The same tables are exposed via the config API.
 
 * D-21 Shaping by delivery model, not by DMX assumptions
 :PROPERTIES:
 :DATE: 2026-11-12
 :END:
-Keepalive repeats and the 44 Hz ceiling come from DMX and don't apply to most WSC targets. Each adapter declares a delivery model: cyclic (DMX family, cyclic fieldbus data: latest value + keepalive), event (OSC, MIDI, MQTT, ...: latest value per key or FIFO, no repeats) or transactional (RDM, Modbus, HTTP, VISCA, ...: one request in flight per target, retries, timeouts, one final answer). The RDM module's mechanics become the transactional policy, extracted when the second transactional adapter arrives.
+Keepalive repeats and the 44 Hz ceiling come from DMX and don't apply to most WSC targets. Each adapter follows a delivery model: cyclic (DMX family, cyclic fieldbus data: latest value + keepalive), event (OSC, MIDI, MQTT, ...: latest value per key or FIFO, no repeats by default) or transactional (RDM, Modbus, HTTP, VISCA, ...: one request in flight per target, retries, timeouts, one final answer). The transactional mechanics are in the RDM module, to be extracted when the second transactional adapter arrives.
 
 * D-22 Arbitration per output stream: merge for lighting, ownership elsewhere
 :PROPERTIES:
 :DATE: 2026-11-12
 :STATUS: confirmed
 :END:
-WSC has no multi-console rules. An arbiter per stream sits between router and shaper. Lighting streams: priority (TD =PRIORITY=, default 100), then HTP per channel, as sACN does; LTP configurable. Partial =STREAM_CHANNELS= go into a per-source 512-byte universe buffer. Machine protocols and =MOTION= / =ENV= targets: exclusive. Other streams: last writer wins. Cues are never arbitrated. sACN output: the server merges and sends one source per output; one CID per session is an option. Defaults confirmed by the user on 2026-11-12.
+WSC has no multi-console rules. An arbiter per stream sits between router and shaper. Lighting streams: priority (TD =PRIORITY=, default 100), then HTP per channel, as sACN does; LTP configurable. Partial =STREAM_CHANNELS= go into a per-source 512-byte universe buffer. Machine protocols and =MOTION= / =ENV= targets: exclusive. Other streams: last writer wins. Cues are never arbitrated. sACN output: the server merges and sends one source per output. Defaults confirmed by the user on 2026-11-12.
 
 * D-23 Source-loss actions and safety rule, per channel range on DMX-family streams
 :PROPERTIES:
@@ -156,13 +144,13 @@ Safety rule: exclusive ranges and exclusive streams have no default loss action.
 :PROPERTIES:
 :DATE: 2026-11-12
 :END:
-Spec 03/04 put OSC paths, cue numbers and registers in the Transport Descriptor, but the TD has no field for them. Each event/transactional adapter resolves (TD target, WSC address) to a protocol item through a configured =TargetMap=; OSC and MQTT fall back to dot notation. The forward path stays WSC; no JSON is tunnelled. Propose upstream a =TARGET= TD param that overrides the map when present.
+Spec 03/04 put OSC paths, cue numbers and registers in the Transport Descriptor, but the TD has no field for them. Each event or transactional adapter that needs it resolves (TD target, WSC address) to a protocol item through a configured target map; without an entry, OSC uses the address as its path. The forward path stays WSC; no JSON is tunnelled. Propose upstream a =TARGET= TD param that overrides the map when present.
 
 * D-25 Google C++ style, C++23 build, coverage thresholds in CI
 :PROPERTIES:
 :DATE: 2026-11-12
 :END:
-Google C++ style enforced by =clang-format= and =clang-tidy=; files are =.h= / =.cc= (earlier docs said =.hpp=). The build standard is C++23, but a feature is used only once GCC, MSVC and Apple Clang all support it; =absl::StatusOr= stays the error type instead of =std::expected= (D-02). No modules. Coroutines are allowed for long-lived activities (sessions, connections, discovery, transactions) but never created per packet or per shaper tick, since each coroutine frame is a heap allocation (N-01). Unit tests sit next to the code, use fakes and an injected clock; line coverage of at least 90 % for =libwsc/= and 80 % for =src/= (OS backends excluded) is enforced in CI (thresholds confirmed by the user). Updates the "C++20" of D-01.
+Google C++ style enforced by =clang-format= and =clang-tidy=; files are =.h= / =.cc=. The build standard is C++23, but a feature is used only once GCC, MSVC and Apple Clang all support it; =absl::StatusOr= stays the error type instead of =std::expected= (D-02). No modules. Coroutines are allowed for long-lived activities (sessions, connections, discovery, transactions) but never created per packet or per shaper tick, since each coroutine frame is a heap allocation (N-01). Unit tests sit next to the code, use fakes and an injected clock; line coverage of at least 90 % for =libwsc/= and 80 % for =src/= (OS backends excluded) is enforced in CI (thresholds confirmed by the user).
 
 * D-26 Frame pool grows on demand, best fit, idle slots evicted
 :PROPERTIES:
@@ -180,7 +168,7 @@ DMX-family outputs send all 512 channels by default, as most consoles and receiv
 :PROPERTIES:
 :DATE: 2026-11-17
 :END:
-E1.31 receivers identify, merge and time out sources by CID, and expect a device's CID to stay the same across restarts. Each CID is a name-based UUIDv5 with the server ID (F-01) as namespace and =sacn-output/<output id>= or =sacn-session/<stable client identity>= as name. Nothing extra is persisted; CIDs follow the server ID, and wiping the state directory gives the server new CIDs along with its new ID. Renaming an output changes its CID, which receivers see as one source lost and a new one appearing.
+E1.31 receivers identify, merge and time out sources by CID, and expect a device's CID to stay the same across restarts. Each CID is a name-based UUIDv5 with the server ID (F-01) as namespace and =sacn-output/<output id>= as name. Nothing extra is persisted; CIDs follow the server ID, and wiping the state directory gives the server new CIDs along with its new ID. Renaming an output changes its CID, which receivers see as one source lost and a new one appearing.
 
 * D-29 Configurable server display name, announced over mDNS
 :PROPERTIES:
@@ -257,14 +245,14 @@ Art-Net 4 forbids broadcasting ArtDmx: a controller unicasts each universe to th
 :DATE: 2026-12-11
 :STATUS: confirmed
 :END:
-The server exposes =cfg= (settings, persisted), =state= (runtime, writable) and =info= (read-only), as WLED does. Each component owns nodes at paths in these trees and may hand a key to another node. Clients read any subtree and write partial trees as JSON Merge Patch (RFC 7386); a =cfg= patch applies fully or not at all. Stored settings override command-line flags, which override defaults; each layer stays readable so a client can show where a flag differs. Clients get changes pushed as server-sent events, each a merge patch with the tree's revision. The API takes no shape from the planned web UI. Design: CONFIG.org.
+The server exposes =cfg= (settings, persisted), =state= (runtime, writable) and =info= (read-only), as WLED does. Each component owns nodes at paths in these trees and may hand a key to another node. Clients read any subtree and write partial trees as JSON Merge Patch (RFC 7386); a =cfg= patch applies fully or not at all. Stored settings override command-line flags, which override defaults; each layer stays readable so a client can show where a flag differs. Clients get changes pushed as server-sent events, each a merge patch, for =cfg= with its revision. The API takes no shape from the planned web UI. Design: CONFIG.org.
 
-* D-40 Settings apply by restarting the server in its process (amended by D-47, D-48, D-49)
+* D-40 Settings apply by restarting the server in its process
 :PROPERTIES:
 :DATE: 2026-12-11
 :STATUS: confirmed
 :END:
-Components are not reconfigured while they run. =POST /api/v1/restart= tears down everything built from the settings and builds it again from the current =cfg=, in the same process: the server ID, the config store and the change stream stay, and the JSON API restarts only when its own settings changed, which the API says beforehand. A client edits several values, then applies them in one step. WSC clients reconnect, and the lighting shows a short change: no levels, sequence numbers or streams carry across, which keeps that state out of the components; a hand-over can be added later if a blip must not show. Settings that fail to start fall back to the last ones that worked. Design: CONFIG.org.
+Components are not reconfigured while they run, except through the settings that apply at once (D-48) and by the network interfaces (D-47). =POST /api/v1/restart= tears down everything built from the settings and builds it again from the current =cfg=, in the same process: the server ID, the config store and the change stream stay, and the JSON API restarts only when its own settings changed, which the API says beforehand. A client edits several values, then applies them in one step. WSC clients reconnect, and the lighting shows a short change: no levels, sequence numbers or streams carry across, only locked ranges (D-49), which keeps that state out of the components; a hand-over can be added later if a blip must not show. Settings that fail to start fall back to the last ones that worked. Design: CONFIG.org.
 
 * D-41 Packages: deb, rpm, a macOS .pkg and MSI
 :PROPERTIES:
@@ -351,7 +339,7 @@ The packet goes once to each chosen server, and to this server too when it has a
 :DATE: 2026-12-22
 :STATUS: confirmed
 :END:
-A change of the network interfaces no longer restarts the server. A restart disconnects every console and stops every output, also for an interface that has nothing to do with the show (docker, a VPN), and a restart while the network is down can fail. Amends D-40, and D-46 where it says that a server reads its networks when it starts.
+A change of the network interfaces does not restart the server. A restart disconnects every console and stops every output, also for an interface that has nothing to do with the show (docker, a VPN), and a restart while the network is down can fail.
 
 *Which interfaces count.* =/server/interfaces= lists them by name, since a name survives a new address. An empty list, the default, means every interface that can broadcast, also one that appears later: a lighting network plugged in after boot works without any setup. The interfaces in use at start are not taken as the list, because that network would then stay unused until a restart. A listed name that no interface has is accepted and shown in =/info/interfaces= without an address: it may come later. Until then multicast does not go out on another interface instead. On Windows the name is the one that the system's settings show, not the adapter's GUID.
 
@@ -378,7 +366,7 @@ Each user applies the change on its own strand. An interface that goes, or whose
 :DATE: 2026-12-22
 :STATUS: confirmed; built for the settings that apply at once
 :END:
-A setting that applies while the server runs is one object, declared in one place with its path, type, default, limits and description. Its schema, default and validation in the cfg tree come from that declaration, instead of being written once more for each. The object is thread-safe: the API sets it through the =ConfigStore=, and the code that needs the value reads it. Amends D-40: a restart is no longer the only way that a setting applies.
+A setting that applies while the server runs is one object, declared in one place with its path, type, default, limits and description. Its schema, default and validation in the cfg tree come from that declaration, instead of being written once more for each. The object is thread-safe: the API sets it through the =ConfigStore=, and the code that needs the value reads it.
 
 #+begin_src c++
 // The reading side, in a low layer (libwsc_server/value.h).
@@ -413,7 +401,7 @@ config::Param<int> connections{all,
 *When each applies.*
 | When                  | Settings                                                                                     |
 |-----------------------+----------------------------------------------------------------------------------------------|
-| At once               | =/limits=, the OSCQuery times, the Art-Net poll interval                                     |
+| At once               | =/limits=, rates and =partial_dmx= of the outputs, the OSCQuery times, the Art-Net poll interval, the server ID in keepalive answers |
 | At once, maybe later  | OSC and MIDI maps, feedback routes, ArtSync                                                  |
 | At a restart          | ports, listen address, USB DMX and MIDI devices, RDM on or off, and all others not named here |
 | Always at a restart   | range tables                                                                                 |
@@ -426,7 +414,7 @@ Range tables never change under a running show: a change of who owns a motor's c
 :DATE: 2026-12-22
 :STATUS: confirmed
 :END:
-The lock of an exclusive range whose owner was lost (D-23) stays until an operator releases it, also when the server restarts, crashes or loses power. Otherwise the next console to write would move the machine. The =App= keeps the locks with their loss values and saves each change to =<state_dir>/locks.json= right away. Amends D-40: these are the only levels that carry across a restart.
+The lock of an exclusive range whose owner was lost (D-23) stays until an operator releases it, also when the server restarts, crashes or loses power. Otherwise the next console to write would move the machine. The =App= keeps the locks with their loss values and saves each change to =<state_dir>/locks.json= right away. These are the only levels that carry across a restart.
 
 *Rules.*
 - A lock belongs to an output, a universe and a destination. DMX512 locks belong to the universe on all its ports, named =all=: the server numbers the ports as it finds them, so a number may be another port's after a restart.

@@ -41,13 +41,13 @@ Third-party libraries that use exceptions internally are built as separate targe
 - =absl/log= for logging (replaces spdlog), =absl/flags= for the CLI.
 
 * App (=src/app/=)
-- =App::Run(StopToken)=: OS-agnostic entry; builds io_context, pools, adapters, API, discovery.
+- =App::Run(std::stop_token)=: the entry that knows no operating system; runs one generation of the engine after the other, and keeps the config store, the JSON API and the announcement across them (ARCHITECTURE.org, STRUCTURE.org).
 
 * Core (=src/core/=)
 - =Identity=: UUIDv4 generated on first start, persisted in the state dir.
 
 * Config (=src/config/=)
-- =ConfigStore=: owns configuration (JSON on disk), validates, publishes changes to components via posts on their strands.
+- =ConfigStore=: owns the configuration (JSON on disk), validates each change and tells the owners of the changed nodes ([[file:CONFIG.org][CONFIG.org]]).
 
 * Platform layer (=src/platform/=, the service in =src/service/=)
 | Concern           | Linux                                     | Windows                                                         | macOS                                      |
@@ -55,10 +55,10 @@ Third-party libraries that use exceptions internally are built as separate targe
 |                   |                                           | <40>                                                            |                                            |
 | State/config dir  | =$XDG_CONFIG_HOME/wsc-server=             | =%APPDATA%\wsc-server= (service: =%ProgramData%=)               | =~/Library/Application Support/wsc-server= |
 | Interface listing | =getifaddrs=                              | =GetAdaptersAddresses=                                          | =getifaddrs=                               |
-| Socket options    | =SO_REUSEADDR/PORT=, multicast by ifindex | =SO_REUSEADDR= semantics differ, =IP_ADD_MEMBERSHIP= by address | as Linux                                   |
-| Service           | systemd unit (+ optional =sd_notify=)     | SCM: =ServiceMain=, =SetServiceStatus=                          | launchd plist                              |
+| Socket options    | =SO_REUSEADDR/PORT=, multicast by ifindex | =SO_REUSEADDR= semantics differ, multicast by address           | as Linux                                   |
+| Service           | systemd unit                              | SCM: =ServiceMain=, =SetServiceStatus=                          | launchd plist                              |
 - =FineTimers= gives the running server 1 ms timers on Windows, whose 15.6 ms tick would turn 44 Hz into 32 Hz. =ListenAlone= keeps the JSON API from sharing its port with another program; for the WebSocket port on Windows a patch in =cmake/ports/libdatachannel= does.
-- Service wrappers translate the OS stop request into the =StopToken= (=src/service/service.h=). systemd and launchd stop a service with SIGTERM, so there the service runs the foreground mode: =asio::signal_set= (SIGINT/SIGTERM) -> stop. On Windows, =RunService= hands the process to the service control manager (=ServiceMain=, =SetServiceStatus=; stop and shutdown request stop) and falls back to the foreground mode when the SCM did not start it, so the same executable runs from a console.
+- Service wrappers translate the OS stop request into the =std::stop_token= (=src/service/service.h=). systemd and launchd stop a service with SIGTERM, so there the service runs the foreground mode: =asio::signal_set= (SIGINT/SIGTERM) -> stop. On Windows, =RunService= hands the process to the service control manager (=ServiceMain=, =SetServiceStatus=; stop and shutdown request stop) and falls back to the foreground mode when the SCM did not start it, so the same executable runs from a console.
 - Installation: the packages install the service and leave it off; the server has no command-line action for it. Linux: the deb and rpm install the unit (=packaging/linux/=), and =sudo systemctl enable --now wsc-server= turns it on; an upgrade restarts a running service, removing the package stops and disables it, and a deb purge deletes the state. macOS: the =.pkg= installs the LaunchDaemon disabled, and its "Start at boot" choice (unchecked) enables and starts it; an upgrade keeps an enabled service enabled. Windows: the MSI registers the service with a manual start and a restart 5 s after a crash; its "Start the server" checkbox (=AUTOSTART=1= on a silent install's command line) sets it to start at boot and starts it, and an upgrade checks it when the installed service starts at boot.
 - Service definitions:
   | OS      | Definition                                             | Runs as                                              | State dir                                |
@@ -81,10 +81,7 @@ Third-party libraries that use exceptions internally are built as separate targe
 - TXT: =id=<uuid>=, =name=<display name>=, =ver=1.1.0=, =outputs=artnet,sacn,...=, =api=<port>=. Each key=value string is at most 255 bytes.
 
 * Config API (=src/api/=)
-- cpp-httplib, JSON bodies.
-- Endpoints (initial): =GET /info=, =GET/PUT /config=, =GET /outputs=, =GET/PUT /outputs/{id}=, =GET /outputs/{id}/streams=, =GET/PUT /inputs/sacn=, =GET /sessions=, =GET /devices=, =GET /devices/{protocol}=, =GET /metrics=.
-- Handlers validate into typed config structs, then hand to =ConfigStore=.
-- Auth: TBD (bind address restriction first).
+cpp-httplib with JSON bodies, on a port of its own. The trees, requests, errors and the change stream are in [[file:CONFIG.org][CONFIG.org]].
 
 * CI
 GitHub Actions matrix: ubuntu-latest, ubuntu-24.04-arm (arm64, for the Raspberry Pi 4 and 5), windows-latest, macos-latest; build + unit tests; =clang-format= and =clang-tidy= checks; sanitizers (ASan/UBSan, TSan for concurrency tests) and coverage thresholds on Linux; fuzz smoke run. The sanitizer presets build their vcpkg dependencies with the same sanitizer (=cmake/triplets/=); TSan suppressions for third-party code are in =tools/tsan.supp=, one narrow entry per known issue.

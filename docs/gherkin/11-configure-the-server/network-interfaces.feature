@@ -51,7 +51,6 @@ Feature: Network interfaces
     And a group that cannot be joined is tried again every 5 seconds
     And more sockets are opened when one cannot hold all groups
 
-  @F-52 @doc_differs
+  @F-52
   Scenario: One choice for all protocols
-    # F-52 wants it per protocol where that makes sense.
     Then "/server/interfaces" is the same for sACN, Art-Net and the inputs

@@ -92,7 +92,7 @@ tools/usb_dmx_list/         prints the device table (optionally probes), for har
 #+end_example
 Vince and DMX4ALL codecs join =codec/= once hardware is at hand.
 
-OS-specific files sit in =src/usb_dmx/backend/<os>/=, and CMake adds only the current OS's directory, so no file carries an =#ifdef= on the OS. This extends the CODING.org rule (OS code only in =src/platform/= and =src/discovery/=) by one directory (D-33).
+OS-specific files sit in =src/usb_dmx/backend/<os>/=, and CMake adds only the current OS's directory, so no file carries an =#ifdef= on the OS. It is one of the few directories that may hold OS code (CODING.org, "Modules"; D-33).
 
 * Data shapes
 ** Device identity
@@ -174,8 +174,8 @@ struct WidgetTraits {
   std::string_view api_name;   // "enttec-pro", used in config and JSON
   Timing timing;
   absl::Duration min_frame_interval;  // 1/30 s Open DMX, 1/44 s others
-  uint8_t default_outputs;     // 1, or 2 for Mk2 / ultraDMX Pro
-  bool supported;              // false: listed but not drivable yet (phase 5 drives Open, Pro, Mk2, DMXKing, DMXIS)
+  uint8_t default_outputs;     // 2 for the Mk2, 1 for others; DMXKing devices report their own
+  bool supported;              // false: listed, but no driver yet (there is one for Open, Pro, Mk2, DMXKing, DMXIS)
 };
 const WidgetTraits& TraitsOf(WidgetKind kind);
 std::optional<WidgetKind> ParseWidgetKind(std::string_view api_name);
@@ -246,6 +246,7 @@ struct DeviceEntry {
   std::string kind;       // WidgetTraits::api_name; empty when unrecognised
   std::string confidence; // "identified" | "probed" | "candidate" | "unrecognised"
   DeviceState state;
+  std::string error;      // e.g. why the OS refused access
   std::vector<DmxPortEntry> ports;
 };
 struct DeviceList {
@@ -284,9 +285,12 @@ struct PortSelector {
 class DmxPortDirectory {
  public:
   virtual ~DmxPortDirectory() = default;
-  // Every ready port matching the selector; empty when none.
+  // The ports configured for the selector's universe, narrowed by its TD
+  // address, whatever their state; empty when none.
   virtual std::vector<std::shared_ptr<DmxPort>> Find(const PortSelector& selector) const = 0;
   virtual DeviceList Table() const = 0;
+  // Sends an RDM GET or SET, without its start code, to a device on the port.
+  virtual void SendRdm(uint32_t port_id, std::vector<uint8_t> message) = 0;
 };
 #+end_src
 
@@ -369,7 +373,7 @@ Vendor-class devices (after phase 5) add a =UsbLink= interface (control and bulk
 The Pro's own serial number (label =0x0A=) is not read: QLC+ only displays it, and devices are keyed by their USB serial number.
 =codec/enttec_pro.h= offers =EncodeMessage(label, data, out)=, =EncodeDmx(label, slots, out)=, and =ProReader=: it takes raw bytes as they arrive, resynchronises on =0x7E=, checks length and =0xE7=, and yields ={label, data}=. =ProReader= parses untrusted device bytes, so it gets a fuzz target (CODING.org).
 
-Pro widgets keep repeating the last frame by themselves. So their driver writes only when a new frame arrives, and the adapter's 1 s keepalive is enough.
+Pro widgets keep repeating the last frame by themselves. So their driver writes only when a new frame arrives, and the adapter's repeats (=min_rate_hz=) are enough.
 
 ** Open DMX (FTDI with no microcontroller)
 The server makes the DMX signal itself: break (at least 92 µs; QLC+ uses 110), mark-after-break (at least 12 µs; QLC+ uses 16), then start code =0x00= and the slots, at 250 kbaud 8N2. A full frame is 513 × 44 µs = 22.6 ms on the wire.
@@ -418,8 +422,8 @@ With =/outputs/rdm/enabled=, each driver of an Enttec Pro or Pro Mk2 asks for th
 - The label of packets received on the Mk2's port 2 is not documented for our API key: any label from 0x80 up counts while port 2 waits for an answer, except the Mk2's MIDI.
 
 * Output adapter (=src/outputs/dmx512/=)
-- =Dmx512Adapter= (=StreamsAdapter<Dmx512Streams>=, like the network outputs) is an =OutputAdapter= for protocol =DMX512= on ifaces =USB= and =SERIAL= (both allowed by spec 05), delivery model =kCyclic=. It is registered in =App= next to the sACN adapter. It sees only =DmxPortDirectory= and =DmxPort=.
-- On its strand, =Dmx512Streams::Apply()= turns the TD and the universe into a =PortSelector=, looks up the ports, and applies the slice to each port's =UniverseStream= (phase 4: the merge of its sources, a latest-value slot and the loss action; 1/44 s minimum interval, 1 s keepalive). =Tick()= calls =DmxPort::Send()= for what is due; the driver keeps only the latest frame and writes at the widget's own =min_frame_interval=. A lost source leaves every port's merge through =RemoveSource()=. A universe without a configured port, plugged or not, is placed elsewhere (=Dmx512Streams::Reaches()=, D-46).
+- =Dmx512Adapter= (=StreamsAdapter<Dmx512Streams>=, like the network outputs) is an =OutputAdapter= for protocol =DMX512= on ifaces =USB= and =SERIAL= (both allowed by spec 05), with the cyclic delivery model. It sees only =DmxPortDirectory= and =DmxPort=.
+- On its strand, =Dmx512Streams::Apply()= turns the TD and the universe into a =PortSelector=, looks up the ports, and applies the slice to each port's =UniverseStream= (phase 4: the merge of its sources, a latest-value slot and the loss action, at the rates of =/outputs/dmx512=). =Tick()= calls =DmxPort::Send()= for what is due; the driver keeps only the latest frame and writes at the widget's own =min_frame_interval=. A lost source leaves every port's merge through =RemoveSource()=. A universe without a configured port, plugged or not, is placed elsewhere (=Dmx512Streams::Reaches()=, D-46).
 - Results go back through =Report()= (the return path, F-15/F-16): no matching port -> =NO_ROUTE= ("no USB DMX port plays universe 3"); ports all offline -> =NO_ROUTE= ("the USB DMX port(s) of universe 3 are unplugged"), with the slice still merged so the replug sends the latest levels; slice outside 1-512 -> =VALIDATION_FAILED=.
 - Fan-out: several ports may play the same universe (two dongles, one universe). All of them get the frame.
 - Shared shape with sACN: =UniverseStream= in =src/shaping/=; =UniverseStreams= maps them for each adapter (sACN by destination and universe, DMX512 by port).
@@ -435,10 +439,10 @@ The TD USB address is only =[vendor][product]= (spec 05), so two identical widge
 Among those, the ports whose =universe= equals the packet's universe get the frame.
 - Universe of a port: the cfg node =/usb_dmx/devices=, per device + port index; =--usb_dmx= sets its flags layer. Not configured: no universe, and the port plays nothing.
 - Number of a port: the ports with a universe count from 0, in the order of the keys in =/usb_dmx/devices= and then of their =universes=, also while their device is unplugged. So their numbers change only with the configuration. All other ports follow, in device-table order.
-- A configured device that is not plugged in is logged once; packets for its universes get =NO_ROUTE= ("... is unplugged").
+- A configured device that was unplugged stays in the table, and packets for its universes get =NO_ROUTE= ("... are unplugged"). One that was not plugged in since the server started is in no list and in no log, and its universes are like universes without a port ("no USB DMX port plays universe 3").
 - Upstream issue to raise (WSC_UPSTREAM.org): a TD address for USB with a serial number, so that a client can pick one of two identical widgets without the node configuration.
 
-** Configuration before the config API
+** Configuration
 =--usb_dmx=<device>=<kind>:<universe>[+<universe>]=, repeatable or comma-separated; the n-th universe goes to port n of the device. =<device>= is a USB serial number, =@<location>= for a device keyed by USB socket, or a whole =DeviceKey= for the other interfaces of a multi-port chip (=usb_dmx_list= prints all three). =<kind>= is a =WidgetTraits::api_name=, or =auto= to keep the detected kind. Examples: =--usb_dmx=A6008XYZ=open-dmx:1=, =--usb_dmx=EN123456=auto:3+4=, =--usb_dmx=@1-1.2=open-dmx:5=. The flag fills the flags layer of the cfg node =/usb_dmx/devices=. The operator changes the node through the config API, for example =PATCH /api/v1/cfg/usb_dmx/devices= with ={"EN123456": {"kind": "auto", "universes": [3, 4]}}=; a saved device applies at the next restart (CONFIG.org, "Restart"). A saved device overrides the flag's for the same key, and a device the flag assigns stays assigned while the flag is given.
 
 * Testing

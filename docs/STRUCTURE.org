@@ -78,7 +78,7 @@ Each protocol has a package of its own, with no knowledge of WSC routing. A pack
 | =wsc_usb_dmx=   | =src/usb_dmx/=     | =UsbDmxService=, =DmxPortDirectory=, widgets, the device table              | [[file:USB_DMX.org][USB_DMX.org]]                    |
 
 * Engine
-The engine is what the WSC specification calls the server. It takes WSC packets from sessions and from the input translators, routes each by its Transport Descriptor, merges the sources of each output stream, shapes the rate, and writes the other protocols. Feedback from devices goes the other way, to the sessions that asked for it.
+The engine is what the WSC specification calls the server. It takes WSC packets from sessions and from the input translators, routes each by its Transport Descriptor, merges the sources of each output stream, shapes the rate, and writes the other protocols. Feedback from devices goes the other way, to the sessions that the feedback routes name, by default all.
 
 The engine takes its settings as plain structs in its constructors. It reads no configuration file and no JSON. A knob that applies while the server runs is a =Live<T>= (=libwsc_server/value.h=), which the engine reads at each use (D-48). These are the knobs that the control layer sets:
 
@@ -91,7 +91,7 @@ The engine takes its settings as plain structs in its constructors. It reads no 
 | longest OSC path                                         | =OscInput::Create()=                                              | =/limits/osc_path_bytes=                                         |
 | sACN sources listed                                      | =SacnDiscoveryOptions=                                            | =/limits/sacn_discovered=                                        |
 | merge (HTP, LTP, exclusive), loss action, channel ranges | =UniverseStreamConfig=                                            | =/outputs/{sacn,artnet,dmx512}/=                                 |
-| maximum and minimum rate                                 | =RateLimits= in each stream's config                              | none: 44 Hz and a 1 s keepalive for DMX, 100 Hz for OSC and MIDI |
+| maximum and minimum rate, shorter DMX frames             | =RateLimits= and =partial_dmx= of each stream's policy            | =max_rate_hz=, =min_rate_hz=, =partial_dmx= of =/outputs/{output}/=, and =universes= for single universes |
 | output on or off                                         | the adapter's =Placing=, =RdmConfig::enabled=                     | =/outputs/{artnet,rdm}/enabled=                                  |
 | next hop and peers                                       | =Router::SetNextHop()=, =Router::SetPeers()=                      | =/outputs/wsc/=                                                  |
 
@@ -198,7 +198,7 @@ FeedbackRouter --> "many" FeedbackSink : feedback
 
 - =OutputAdapter= is the one interface between the router and every output. An adapter posts each message to its own strand and reports the result once, through the message's =Reply=.
 - =Place()= says whether the packet is best output here (=kHere=), whether the output is off (=kOff=), or whether another server is better placed (=kBetterElsewhere=). The router uses it to choose between this server, its peers and its next hop (D-46).
-- =StreamsAdapter<Streams>= gives the sACN, Art-Net, OSC, MIDI and DMX512 outputs their strand and timer; =SacnAdapter=, =ArtNetAdapter=, =OscAdapter=, =MidiAdapter= and =Dmx512Adapter= are its instances. =SacnStreams=, =ArtNetStreams= and =Dmx512Streams= hold the protocol logic of the universe outputs. Each keeps its streams in a =UniverseStreams= map, and each stream is a =UniverseStream=: the merge of its sources, then a latest-value slot that sends at most 44 times a second.
+- =StreamsAdapter<Streams>= gives the sACN, Art-Net, OSC, MIDI and DMX512 outputs their strand and timer; =SacnAdapter=, =ArtNetAdapter=, =OscAdapter=, =MidiAdapter= and =Dmx512Adapter= are its instances. =SacnStreams=, =ArtNetStreams= and =Dmx512Streams= hold the protocol logic of the universe outputs. Each keeps its streams in a =UniverseStreams= map, and each stream is a =UniverseStream=: the merge of its sources, then a latest-value slot that sends within the rates of its universe.
 - =RdmAdapter= reaches RDM devices through its =RdmTransport= objects: =ArtNetRdm=, =UsbRdm= and =RdmnetRdm=.
 - =WscLink= is the output that sends WSC to another server. It serves the next hop, and one =WscLink= serves each peer.
 
@@ -326,6 +326,6 @@ Running --> [*] : stop token
 
 * Where new code goes
 - A new protocol: its codec in a package of its own in the protocol layer, its output adapter in =src/outputs/<protocol>/=, and its input translator, if any, in =src/translators/<protocol>/=.
-- A new knob: a field in the engine's options struct, a key in a cfg node with a schema in =src/app/settings.cc=, and a row in [[file:CONFIG.org][CONFIG.org]].
+- A new knob: a =Live= field in the engine's options struct and a parameter in =LiveSettings= (=src/app/settings.h=); one that applies at a restart is an entry in the table of =src/app/settings.cc= instead. Either way a row in [[file:CONFIG.org][CONFIG.org]].
 - A new operating system service: =src/platform/= for what every layer may use, =src/service/= for running the server, or a backend directory, behind an interface that the other layers use.
 - Anything that needs to call upward: an interface in the lower package, implemented above.

@@ -232,9 +232,7 @@ Feature: DMX512 through USB interfaces
       Given an interface that cannot be opened for the same reason at each scan
       Then the log has one warning, not one for each scan
 
-    @doc_differs
     Scenario: A configured interface that was never plugged in
-      # USB_DMX.org says that the log names it once.
       Given an interface in the configuration that was not plugged in since the start
       Then nothing in the log says so, and it is in no list of devices
       And its universes get STATE_ERROR(NO_ROUTE) with "no USB DMX port plays universe"

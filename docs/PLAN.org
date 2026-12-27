@@ -33,7 +33,7 @@ CLOSED: [2026-11-28 Sat 01:07]
 - [X] WebSocket session and WebRTC DataChannel session with =/ws= signalling (libdatachannel C API), both from the start (D-15, D-31)
 - [X] Keepalive handling, 5 s session timeout, =ACK= answers
 - [X] Router (stateless)
-- [X] RateShaper: latest-value slots + FIFO, adapter-level timer; =DeliveryModel= on adapters (D-21)
+- [X] Rate shaping: latest-value slots, adapter-level timer (D-21)
 - [X] Universe buffers for partial =STREAM_CHANNELS= (F-27), one per source; merging several sources is the phase 4 arbiter
 - [X] sACN output adapter, with CID derived from the server ID (=Uuid= name-based v5, D-28); registered in =App= together with the sessions
 - [X] Tool: =wsc-send= CLI to drive tests (=tools/wsc_send/=): sends one =STREAM_CHANNELS= (sACN, unicast or multicast) or =KEEPALIVE= and exits 0 when the server answers =SUCCESS=
@@ -55,7 +55,7 @@ Design: [[file:USB_DMX.org][USB_DMX.org]]. Each step ends green before the next 
 - [X] =UniverseStream= (phase 4) is the per-stream shape both DMX-family adapters share; the DMX512 adapter keeps one per port
 - [X] =src/usb_dmx/= value types and policy: =usb_ids.h=, =UsbDeviceInfo= / =DeviceKey= / =AssignKeys()=, =WidgetKind= / =WidgetTraits=, =Classify()= with the rule table, =Diff()=; table-driven tests
 - [X] Codecs (=codec/=): Enttec Pro framing (=EncodeMessage=, =EncodeDmx=, =ProReader= + fuzz target), DMXKing probe replies, Open DMX frame; byte-exact tests
-- [X] =api/= and =hal/= interfaces (=DmxPort=, =DeviceTable=, =SerialPort=, =SerialPortOpener=, =DeviceScanner=) and fakes in =testing/=; one target per directory, and =wsc_usb_dmx= never links =wsc_usb_dmx_backend= (D-33)
+- [X] =api/= and =hal/= interfaces (=DmxPort=, =DeviceList=, =SerialPort=, =SerialPortOpener=, =DeviceScanner=) and fakes in =testing/=; one target per directory, and =wsc_usb_dmx= never links =wsc_usb_dmx_backend= (D-33)
 - [X] Linux backend (=backend/linux/=): sysfs scanner (tested on a fake tree), termios2 serial port; udev rule in =packaging/udev/=
 - [X] =DeviceMonitor=: 1 s scan, diff, classify, probe, =DeviceTable= with versions, INFO logs on plug / unplug, WARNING for devices without a unique serial number, =IdentityWarning=s in the table; lists unrecognised USB serial ports without ports; opens only devices with a configured universe
 - [X] =PortDriver=: thread + mailbox; Pro writer (on new frame), Open DMX writer (break, MAB, frame clock, wire-time wait); reopen and resend on replug
@@ -142,7 +142,7 @@ CLOSED: [2026-12-22 Tue 00:17]
 - [X] Shorter DMX frames (F-27, D-27): =partial_dmx= per output and per universe, applied when a frame is sent, so that a change needs no restart
 - [X] Rates of OSC and MIDI (F-24): =max_rate_hz= (250, 0 for no limit) and =min_rate_hz= (0 for no repeats) as live settings, and a queue of cues for each OSC device and MIDI port
 - [ ] OSC bundles (F-24): the option =/outputs/osc/targets= (={"10.0.0.5:8000": {"bundle": true}}=) is saved and checked, but has no effect. One bundle for what waits for the target, up to the size of an Ethernet packet; =src/osc/= reads bundles already, it needs to write them. Then the =@not_built= tags of its scenarios in =docs/gherkin/03-send-only-changes/rates.feature=
-- [ ] Network interfaces per protocol (F-52), for example sACN on =eth0= and Art-Net on =eth1=: an optional =interfaces= list for the sACN output, the Art-Net output and the sACN input, checked like =/server/interfaces= and as live as it is (D-47); empty, the default, means those of =/server/interfaces=. It counts for multicast, broadcast and discovery; the operating system routes unicast. Then the scenario "One choice for all protocols" in =docs/gherkin/11-configure-the-server/network-interfaces.feature= and the F-52 entry of =docs/gherkin/README.org= change
+- [ ] Network interfaces per protocol (F-52), for example sACN on =eth0= and Art-Net on =eth1=: an optional =interfaces= list for the sACN output, the Art-Net output and the sACN input, checked like =/server/interfaces= and as live as it is (D-47); empty, the default, means those of =/server/interfaces=. It counts for multicast, broadcast and discovery; the operating system routes unicast. Then the scenario "One choice for all protocols" in =docs/gherkin/11-configure-the-server/network-interfaces.feature= and F-52 in FUNCTIONAL.org change
 - [ ] API authentication (F-72): the access rules (ACL) are still to be decided
 - [X] Packaging per OS (D-41): deb and rpm, a macOS =.pkg=, MSI, built with CPack from the =WSC_*= metadata (=assets/=)
 
@@ -166,7 +166,7 @@ Steps, each one usable by itself:
 
 * TODO Phase 13 — Remaining protocols (F-51)
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)
-- [ ] RAW output for =TUNNEL_RAW= (F-11), when a device needs it: sends the bytes as they are, in order (kFifo), for example a command string to a projector. UDP first, then TCP (needs the shared connection handling below), then serial ports (speed and format as settings; no port that USB DMX uses). Off by default, and only to targets listed in the settings: without access rules (F-72), any client could otherwise send any bytes to any address. Then the scenario "Raw tunnels are checked but go nowhere here" in =docs/gherkin/05-drive-devices/later-protocols.feature= and the F-11 entry of =docs/gherkin/README.org= change
+- [ ] RAW output for =TUNNEL_RAW= (F-11), when a device needs it: sends the bytes as they are, in order (FIFO), for example a command string to a projector. UDP first, then TCP (needs the shared connection handling below), then serial ports (speed and format as settings; no port that USB DMX uses). Off by default, and only to targets listed in the settings: without access rules (F-72), any client could otherwise send any bytes to any address. Then the scenario "Raw tunnels are checked but go nowhere here" in =docs/gherkin/05-drive-devices/later-protocols.feature= and F-11 in FUNCTIONAL.org change
 - [ ] With the second transactional adapter: extract the transaction policy from the RDM module; with the second connection-based adapter: shared connection handling
 - [ ] Exclusive arbitration and safety rule (F-29) exercised by a machine protocol (Modbus first?)
 - [ ] With the first new protocol: its wiring as a unit of its own that =App= registers, so that =App::RunGeneration()= stops growing with each protocol (Abstract Factory, Component Configurator; =docs/patterns/=)

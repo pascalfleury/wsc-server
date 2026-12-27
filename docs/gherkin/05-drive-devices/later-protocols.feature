@@ -27,9 +27,8 @@ Feature: Protocols that come later
       | MQTT                  |
       | RAW                   |
 
-  @F-11 @doc_differs
+  @F-11
   Scenario: Raw tunnels are checked but go nowhere here
-    # F-11 lists TUNNEL_RAW as forwarded.
     Given no next hop is configured
     When a client sends TUNNEL_RAW with the protocol RAW
     Then the server answers STATE_ERROR(NO_ROUTE)

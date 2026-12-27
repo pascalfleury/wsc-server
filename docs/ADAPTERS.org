@@ -3,47 +3,36 @@
 
 * Interfaces
 #+begin_src c++
-// Values are the spec 05 downstream protocol codes, used as-is.
-enum class Protocol : uint8_t { kDmx512 = 0x01, kArtNet = 0x02, kSacn = 0x03, kKinet = 0x04, kRdm = 0x05,
-                                kMidi = 0x10, kMidi2 = 0x11, kMsc = 0x12, kMtc = 0x13, kMmc = 0x14, kOsc = 0x15, /* ... */ kRaw = 0xFF };
-
-class OutputAdapter {            // forward sink
+// src/routing/output_adapter.h: the forward sink of one protocol, or of those
+// that share its devices (MIDI, MSC, MTC).
+class OutputAdapter {
  public:
-  virtual Protocol protocol() const = 0;
-  virtual Capabilities caps() const = 0;                       // accepted message classes
-  virtual ShapingDefaults defaults(const StreamKey&) const = 0;
-  virtual absl::Status Configure(const nlohmann::json&) = 0;
-  virtual void Emit(const StreamKey&, const wsc::Message&) = 0; // called by its shaper
-  virtual ~OutputAdapter() = default;
-};
-
-class InputTranslator {          // foreign protocol -> WSC frames
- public:
-  virtual Protocol protocol() const = 0;
-  virtual absl::Status Configure(const nlohmann::json&) = 0;
-  virtual absl::Status Start(FrameSink& sink) = 0;  // forward sink or feedback sink
-  virtual void Stop() = 0;
-  virtual ~InputTranslator() = default;
+  virtual std::span<const wsc::Protocol> protocols() const = 0;
+  virtual std::span<const wsc::Iface> ifaces() const = 0;
+  virtual Placement Place(const wsc::Packet& packet) const = 0;  // here, off, or better elsewhere (D-46)
+  virtual bool TakesQueries() const { return false; }            // STATE_QUERY(DISCOVER, RDM_*)
+  virtual void Submit(Message message) = 0;       // posts to its strand; reports the result once
+  virtual void RemoveSource(SourceId source) = 0; // a session ended, an sACN input was lost
 };
 #+end_src
-- Registered in an =AdapterRegistry= keyed by =Protocol=.
-- A physical device used in both directions (MIDI port, Art-Net node) shares one device handle between its =OutputAdapter= and =InputTranslator=.
+- The =App= creates the adapters and registers them with the =Router=, which finds them by (protocol, iface). An adapter gets its settings through its constructor; those that apply without a restart are =Live= values (D-48).
+- =StreamsAdapter<Streams>= (=src/outputs/streams_adapter.h=) is the adapter of sACN, Art-Net, DMX512, OSC and MIDI: it has the strand, the timer and the counters, and its =Streams= class has the protocol's logic. =RdmAdapter= and =WscLink= implement =OutputAdapter= themselves.
+- Input translators have no common interface. =SacnInput= routes WSC frames to the =Router=; the MIDI and OSC inputs hand their messages to the =FeedbackRouter=.
 
 * Output adapters
-| Adapter | Model         | Transport                               | Default keepalive / max rate  | Notes                                                                                    |
+| Adapter | Model         | Transport                               | Default repeat / max rate     | Notes                                                                                    |
 |---------+---------------+-----------------------------------------+-------------------------------+------------------------------------------------------------------------------------------|
 |         |               |                                         |                               | <40>                                                                                     |
 | sACN    | cyclic        | UDP 5568, multicast/unicast             | 1 s / 44 Hz                   | TD port 0 means 5568; priority from TD =PRIORITY= (default 100), sync, termination (3 pkts); =MC= -> multicast, on every interface that can broadcast |
 | Art-Net | cyclic        | UDP 6454, uni/broadcast                 | 1 s / 44 Hz                   | ArtDmx, optional ArtSync, ArtTimeCode, ArtPoll; universe = Port-Address (D-37); =MC= -> broadcast (D-38) |
 | USB DMX | cyclic        | USB serial widget (TD iface USB/SERIAL) | 1 s / 44 Hz (Open DMX: 30 Hz) | per widget type, see USB DMX widgets                                                     |
-| OSC     | event         | UDP (TCP later)                         | n/a / 250 Hz                  | target mapping, see below                                                                |
+| OSC     | event         | UDP                                     | n/a / 250 Hz                  | target mapping, see below                                                                |
 | MIDI    | event         | libremidi (D-43)                        | n/a / 250 Hz, line speed      | notes, CC, MSC, MTC; target mapping                                                      |
 | RDM     | transactional | Art-Net ArtRdm, USB DMX, RDMnet (E1.33) | request-driven                | self-contained module, see below                                                         |
-| RAW     | event         | per TD iface                            | n/a / configurable            | =TUNNEL_RAW= passthrough                                                                 |
 sACN (=src/outputs/sacn/=, codec =src/e131/=):
 - Every 10 s the output announces the universes that it sends by multicast, sorted, in universe discovery packets of up to 512 (E1.31 section 4.3), so that sACN viewers and other servers list it; the first time 10 s after its first stream. Universes sent only by unicast are left out, and an empty list is not sent, as in ETC's library.
 Art-Net (=src/outputs/artnet/=, codec =src/artnet/=):
-- ArtDmx per (destination, Port-Address), with the same merge, rates and loss action as sACN (flags =--artnet_merge=, =--artnet_loss_action=). A TD IPv4 address sends unicast; port 0 means 6454. =MC= sends to the directed broadcast address of each interface that can broadcast (=ListBroadcastInterfaces=, =src/platform/=), listed once at startup; Art-Net must not use 255.255.255.255. With =--artnet_strict= (D-38), =MC= instead sends by unicast to each node whose last ArtPollReply subscribes to the universe, and sends nothing when no node does. Art-Net only asks for a repeat every ~4 s; 1 s matches sACN receivers.
+- ArtDmx per (destination, Port-Address), with the same merge, rates and loss action as sACN (=/outputs/artnet=). A TD IPv4 address sends unicast; port 0 means 6454. =MC= sends to the directed broadcast address of each interface that can broadcast in use, and follows their changes (=NetworkInterfaces=, D-47); Art-Net must not use 255.255.255.255. With =--artnet_strict= (D-38), =MC= instead sends by unicast to each node whose last ArtPollReply subscribes to the universe, and sends nothing when no node does. Art-Net only asks for a repeat every ~4 s; 1 s matches sACN receivers.
 - Odd lengths (=partial_dmx=) are padded to even with one zero slot; the sequence runs 1-255.
 - =--artnet_sync=: an ArtSync to the directed broadcast addresses after each round that sent ArtDmx, so nodes in sync mode output all universes of the round together. Off by default: a node that once saw ArtSync holds its output until the next one, for up to 4 s.
 - The =ArtNetListener= owns UDP port 6454. While the Art-Net output has at least one stream, it sends an ArtPoll to the directed broadcast addresses every =/outputs/artnet/poll_ms= (2.5 s), as Art-Net 4 requires of every controller, and from port 6454, so that replies reach it; like QLC+, it does not poll while nothing uses Art-Net, unless =/discovery/enabled= or RDM is on. It answers each ArtPoll with an ArtPollReply sent to the poller: style controller, no DMX ports, the address the poller reaches the server at. It hands each ArtPollReply to =ArtNetStreams=, which keeps the subscriptions (Port-Addresses of the node's input and output ports) per node and drops a node that has not answered for two polls and half a second (5.5 s). In strict mode it gives a targeted ArtPoll no reply (the server has no ports in any range) and waits a random 0-1 s before each reply. When another program holds the port without sharing it, the server logs a warning and runs without the listener.
@@ -84,7 +73,7 @@ Later: KiNET, MIDI 2.0, NDI, VISCA, Modbus, ... per WSC protocol list. Expected 
 
 * Target mapping (WSC address -> protocol target)
 Spec 03 and 04 say that software-specific identifiers (OSC path, QLab cue number, Modbus register) belong in the Transport Descriptor, not in the WSC address. But the TD has no field for them: its address types are network/serial/USB locations, and its five params are =PRIORITY=, =TTL=, =BAUD_RATE=, =SEQUENCE=, =IFACE_IDX=. Only an HTTP =URL= address can carry a path. So the gateway has to supply the mapping (D-24):
-- Each event/transactional adapter has a =TargetMap= from config: (TD target, WSC address pattern) -> protocol item. Examples:
+- The OSC and MIDI outputs have a target map in the cfg (=/outputs/osc/map=, =/outputs/midi/map=; =src/outputs/target_map.h=): (TD target, WSC address pattern) -> protocol item. The adapters of phase 13 get one each. What an item is:
   | Protocol | Protocol item                                                                        |
   |----------+--------------------------------------------------------------------------------------|
   |          | <80>                                                                                 |
@@ -94,7 +83,7 @@ Spec 03 and 04 say that software-specific identifiers (OSC path, QLab cue number
   | VISCA    | command (preset recall, pan/tilt)                                                    |
   | HTTP     | method + path + body template                                                        |
   | MQTT     | topic + payload template                                                             |
-- =INDEX= segments become placeholders. Without a configured entry, OSC and MQTT fall back to the dot notation as path/topic (=lighting.layer.2.intensity= -> =/lighting/layer/2/intensity=); other protocols answer =STATE_ERROR(NO_ROUTE)=.
+- =INDEX= segments become placeholders. Without a configured entry, OSC uses the address itself as the path (=lighting.layer.2.intensity= -> =/lighting/layer/2/intensity=) and MSC takes cues by their number; other MIDI messages get =STATE_ERROR(NO_ROUTE)=. MQTT is to do as OSC does, with its topic.
 - The same map, read backwards, turns OSC/MIDI feedback into WSC addresses for the feedback JSON (F-41).
 - Not the router's job: the router stays stateless and only picks the adapter; the adapter resolves the item.
 - Upstream proposal: a TD param (e.g. =0x06 TARGET=, UTF-8) carrying the protocol item, so consoles can send it directly. When present, it overrides the map.
@@ -102,17 +91,17 @@ Spec 03 and 04 say that software-specific identifiers (OSC path, QLab cue number
 * USB DMX widgets
 Detection, widget protocols, the hardware abstraction layer and the DMX512 output adapter: [[file:USB_DMX.org][USB_DMX.org]].
 
-* Building blocks for non-DMX adapters
-Introduced with their first user, extracted when a second adapter needs them:
-- *Transactions* (=kTransaction= policy, DATAPATH.org): one request in flight per target, retries, timeouts, one final answer. First user: RDM module; next: Modbus, HTTP, VISCA.
-- *Connections*: connect, reconnect with back-off, connection state reported through the config API (=GET /outputs/{id}=) and as feedback (=query_id = 0=). First user: RDMnet (Broker connection, handled by the library); next: Modbus TCP, MQTT, WebSocket, HTTP keep-alive.
-- *Feedback beyond MIDI/OSC/RDM*: Modbus register reads, VISCA inquiries, GPI inputs, tally become =InputTranslator= sources with the same =FeedbackRoutes=, when those adapters arrive.
+* Building blocks for later adapters
+Each lives with the code that uses it, and is extracted when a new protocol needs it too (PLAN.org, phase 13):
+- *Transactions*: one request in flight per target, retries, timeouts, one final answer. In the RDM module; next: Modbus, HTTP, VISCA.
+- *Connections*: connect, reconnect with back-off, connection state in the =info= tree. RDMnet has one to its Broker (=/info/rdm/rdmnet_broker=), and =WscLink= one to each server; next: Modbus TCP, MQTT, HTTP keep-alive.
+- *Feedback*: Modbus register reads, VISCA inquiries, GPI inputs and tally are to go to the =FeedbackRouter= with the same routes as MIDI and OSC.
 
 * Input translators
 ** SacnToWsc (forward)
 A transition bridge: lets existing sACN consoles drive the gateway until they speak WSC (F-30..F-33).
 - Joins the routed universes on each interface in use (=/server/interfaces=, D-47), plus the group of each synchronisation address it meets (at most twice the routed universes plus 16 groups); unicast arrives on the same socket (UDP 5568, shared with other receivers on the host). Past Linux's 20 groups per socket, more sockets hold the joins; Linux delivers their groups to the receiving socket. A socket that cannot be opened, or a group that cannot be joined, is tried again every 5 s (=MulticastReceiver=).
-- Routes (=--sacn_input=, the ConfigStore from phase 7): =<in>:<output>/<out>= sends input universe =<in>= on as universe =<out>= of a DMX output: =sacn= (the default, so =<in>:<out>= is enough), =artnet= (=<out>= is the Port-Address) or =dmx512= (every USB DMX port with that universe). sACN is sent multicast and Art-Net to every node; =@a.b.c.d[:port]= at the end sends either unicast. An input universe may have several routes.
+- Routes (=/inputs/sacn/routes=, or the flag =--sacn_input=): =<in>:<output>/<out>= sends input universe =<in>= on as universe =<out>= of a DMX output: =sacn= (the default, so =<in>:<out>= is enough), =artnet= (=<out>= is the Port-Address) or =dmx512= (every USB DMX port with that universe). sACN is sent multicast and Art-Net to every node; =@a.b.c.d[:port]= at the end sends either unicast. An input universe may have several routes.
 - Resolves sACN semantics before conversion (=SacnReceiver=):
   - highest priority source wins per universe; equal priorities merge HTP;
   - out-of-order packets (up to 19 behind, E1.31 6.7.2) and preview packets are dropped;
@@ -187,7 +176,7 @@ Each adapter that can find devices keeps its own device table, refreshed in the 
 - The tables are =DeviceTable= objects (=src/outputs/device_table.h=): one per protocol, filled by whoever finds the devices, read by the adapter for =DISCOVER= and by the =info= tree. Each change goes to the FeedbackRouter. The RDM module keeps its own, since a device there can be behind several ports.
 - =/discovery/enabled= (default true) turns the search on; DMX512 lists its devices always, and RDM has its own switch. What it sends: an ArtPoll every =/outputs/artnet/poll_ms= (2.5 s) while Art-Net is on; one Identity Request to each MIDI device when it is plugged in; mDNS queries; and two HTTP requests to each OSCQuery device when it appears and every =/discovery/osc_refresh_s= (60 s). For sACN it only listens. On Windows a program that receives unicast sACN on the same computer and starts after the server may get none while the search is on.
 - Art-Net: a node is listed until it is silent for two polls and half a second (5.5 s); =id= is its IP address and bind index (=10.0.0.9/1=).
-- DMX512: the USB DMX devices, plugged in or configured. =port_index= in the address lists the numbers that a SERIAL address uses for its outputs.
+- DMX512: the USB DMX devices that are plugged in, and configured ones that were unplugged. =port_index= in the address lists the numbers that a SERIAL address uses for its outputs.
 - sACN (=SacnDiscovery=, =SacnSources=): sources send the list of their universes every 10 s; one is listed once all pages of its list came, and until it is silent for 25 s. =id= is the CID. The first 2048 universes are listed, then =more_universes= is true. The socket binds to the multicast group, so that it takes no unicast sACN from other receivers on the computer. The server's own output is not listed.
 - OSC (=OscDevices=): each DNS-SD service is an entry, so a device with OSCQuery usually has two. =id= is =<name>.<type>=. =methods= in the details has the address, type, access, range and description of each method, up to 32 KiB; =methods_left_out= counts the rest. Values are not kept. A device that does not answer within =/discovery/osc_timeout_ms= (2 s) keeps the methods it told before.
 - MIDI: one entry per device, with both its directions: =port_index= and =input_index= are the numbers that the cfg gives it. Only a device that is configured as an output and as an input is asked who it is, since the server opens no other port. =manufacturer= is the MIDI ID in hex.
@@ -195,7 +184,7 @@ Each adapter that can find devices keeps its own device table, refreshed in the 
 - Not included: KiNET, AES70/OCA, NDI, Dante discovery (later, with their adapters).
 
 * Open points
-- [ ] =TargetMap= config schema per protocol after OSC and MIDI.
+- [ ] The schema of the target map of each protocol after OSC and MIDI.
 - [ ] Defaults above come from secondary sources (vendor docs, forums); check against the E1.31 and Art-Net 4 texts when available.
 - [ ] Art-Net OEM code: Artistic Licence requires every implementation to register one; the ArtPoll and ArtPollReply carry =0x00FF= until then (QLC+ sends =0xFFFF=), and ESTA =0x7FF0= (prototype range) until the server has an ESTA manufacturer ID.
 - [ ] Art-Net user guide credit: "Art-Net™ Designed by and Copyright Artistic Licence", required of every implementation.

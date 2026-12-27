@@ -9,7 +9,7 @@ The server exposes three JSON trees, each an object of objects:
 | Tree    | Holds                                                                                   | Written by           | Persisted |
 |---------+-----------------------------------------------------------------------------------------+----------------------+-----------|
 | =cfg=   | settings the operator chooses: display name, output policies, USB DMX assignments, ...  | API, command line    | yes       |
-| =state= | runtime values a client may change: release of an exclusive range, a blackout, ...      | API, the server      | no        |
+| =state= | runtime values a client may change: locked ranges to release, held universes to end     | API, the server      | only locked ranges (D-49) |
 | =info=  | read-only facts: server ID, version, interfaces, sessions, device tables, metrics, ...  | the server only      | no        |
 
 A component that changes a =cfg= value at runtime does not write =cfg=: =cfg= only changes on the operator's request.
@@ -121,7 +121,7 @@ Every component owns a node at a path in one or more trees, for example =/output
 
 A node provides, per tree it appears in:
 - a JSON Schema of its subtree, so a client can build forms and check input without knowing the component;
-- for =cfg=: defaults, a validator for the rules the schema cannot express (a pure function of the proposed subtree), and an apply callback that receives the new subtree once it is committed and posts it to the component's strand;
+- for =cfg=: defaults, a validator for the rules the schema cannot express (a pure function of the proposed subtree), and an apply callback that receives the new subtree once it is committed and sets the =Live= values that the component reads (D-48);
 - for =state=: a getter and a patch handler;
 - for =info=: a getter.
 Getters and handlers run on the API's threads: they read thread-safe data, or post to the component's strand and wait.

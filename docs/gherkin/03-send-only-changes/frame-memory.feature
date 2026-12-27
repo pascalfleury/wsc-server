@@ -1,4 +1,4 @@
-# Sources: DATAPATH.org, D-07, D-26; src/memory/frame_pool.cc, frame_pool.h
+# Sources: DATAPATH.org, D-26; src/memory/frame_pool.cc, frame_pool.h
 Feature: Memory for received packets
   Received packets live in pooled frames that are reused, so that steady
   traffic allocates nothing.
@@ -47,7 +47,6 @@ Feature: Memory for received packets
     Then free frames are dropped, the one unused for longest first, until it fits
     But if that is not enough, the packet is refused and "/frame_pool/exhausted" counts it
 
-  @D-26 @doc_differs
+  @D-26
   Scenario: The values of the pool are fixed
-    # DATAPATH.org names max_slot_waste, slot_idle_timeout and max_pool_bytes.
     Then no setting changes the 1024 bytes, the 10 seconds or the 64 MiB
