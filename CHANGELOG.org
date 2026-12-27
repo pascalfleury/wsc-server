@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The table of tags in the README of the Gherkin specification is aligned.
 
 * 0.4.6 (2026-12-27)
 - The documents describe the server as it is: passages about older designs are updated or removed.

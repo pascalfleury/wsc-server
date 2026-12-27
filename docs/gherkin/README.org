@@ -25,12 +25,12 @@ One folder for each use case. The use cases are the chapters of [[file:../FUNCTI
 | 13-test-with-the-tools            | =wsc-send=, =wsc-load= and =usb_dmx_list=                                    | N-03                   |
 
 * Tags
-| Tag          | Meaning                                                                   |
-|--------------+---------------------------------------------------------------------------|
-| =@F-xx=, =@N-xx= | requirement in FUNCTIONAL.org                                             |
-| =@D-xx=        | decision in [[file:../DECISIONS.org][DECISIONS.org]]                                                 |
+| Tag          | Meaning                                                                                |
+|--------------+----------------------------------------------------------------------------------------|
+| =@F-xx=, =@N-xx= | requirement in FUNCTIONAL.org                                                          |
+| =@D-xx=        | decision in [[file:../DECISIONS.org][DECISIONS.org]]                                                              |
 | =@doc_differs= | the documents say something else; a comment in the scenario says what; none at present |
-| =@not_built=   | planned or left out on purpose; the scenario says what happens without it |
+| =@not_built=   | planned or left out on purpose; the scenario says what happens without it              |
 
 The first lines of each file name its sources. To find the scenarios of a requirement: =grep -rn '@F-26' docs/gherkin=.
 
