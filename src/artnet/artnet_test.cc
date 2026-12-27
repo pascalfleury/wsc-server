@@ -74,6 +74,24 @@ TEST(ArtNetTest, EncodesArtSync) {
                                0, 14, 0, 0));
 }
 
+TEST(ArtNetTest, EncodesArtTimeCodeAtSpecOffsets) {
+  std::array<uint8_t, kTimecodeSize> out{};
+  ASSERT_EQ(EncodeTimecode({.hours = 23,
+                            .minutes = 59,
+                            .seconds = 58,
+                            .frames = 29,
+                            .rate = Timecode::Rate::k30},
+                           out)
+                .value(),
+            kTimecodeSize);
+  EXPECT_THAT(out, ElementsAre('A', 'r', 't', '-', 'N', 'e', 't', 0,  //
+                               0x00, 0x97,      // OpTimeCode, little-endian
+                               0, 14,           // protocol version
+                               0, 0,            // filler, stream id: master
+                               29, 58, 59, 23,  // frames first
+                               3));             // SMPTE, 30 fps
+}
+
 TEST(ArtNetTest, EncodesArtPollThatDecodesBack) {
   std::array<uint8_t, kPollSize> out{};
   ASSERT_EQ(EncodePoll(out).value(), kPollSize);

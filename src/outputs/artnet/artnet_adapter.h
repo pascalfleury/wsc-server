@@ -6,7 +6,7 @@
 
 namespace wsc_server {
 
-// The Art-Net output adapter (ArtDmx, ArtSync).
+// The Art-Net output adapter (ArtDmx, ArtSync, ArtTimeCode).
 using ArtNetAdapter = StreamsAdapter<ArtNetStreams>;
 
 }  // namespace wsc_server

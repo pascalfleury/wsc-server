@@ -73,10 +73,6 @@ std::optional<midi::MscCommand> ToMscCommand(wsc::CueAction action);
 absl::StatusOr<uint8_t> ToMidiValue(const wsc::ControlParam& param,
                                     midi::Kind kind);
 
-// The timecode as MTC has it: 60 fps as every second frame at 30.
-// VALIDATION_FAILED for another rate or an impossible time.
-absl::StatusOr<midi::Timecode> ToMtc(const wsc::StreamTimecode& time);
-
 }  // namespace wsc_server
 
 #endif  // WSC_SERVER_SRC_OUTPUTS_MIDI_MIDI_MAP_H_

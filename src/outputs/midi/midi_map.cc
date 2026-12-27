@@ -151,31 +151,4 @@ absl::StatusOr<uint8_t> ToMidiValue(const wsc::ControlParam& param,
   return Invalid("unknown value type");
 }
 
-absl::StatusOr<midi::Timecode> ToMtc(const wsc::StreamTimecode& time) {
-  midi::Timecode out{.hours = time.hours,
-                     .minutes = time.minutes,
-                     .seconds = time.seconds,
-                     .frames = time.frames,
-                     .rate = midi::MtcRate::k30};
-  if (time.hours > 23 || time.minutes > 59 || time.seconds > 59 ||
-      time.frames >= time.rate) {
-    return Invalid("no such time");
-  }
-  switch (time.rate) {
-    case 24:
-      out.rate = midi::MtcRate::k24;
-      return out;
-    case 25:
-      out.rate = midi::MtcRate::k25;
-      return out;
-    case 30:
-      return out;
-    case 60:
-      out.frames /= 2;
-      return out;
-    default:
-      return Invalid("MTC has only 24, 25, 30 and 60 frames per second");
-  }
-}
-
 }  // namespace wsc_server

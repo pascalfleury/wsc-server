@@ -14,8 +14,9 @@
 #include "absl/status/statusor.h"
 #include "src/platform/ip_address.h"
 
-// Art-Net 4 packets: ArtDmx, ArtSync, ArtPoll, ArtPollReply, ArtTodRequest and
-// ArtRdm to send; ArtPoll, ArtPollReply, ArtTodData and ArtRdm to receive.
+// Art-Net 4 packets: ArtDmx, ArtSync, ArtTimeCode, ArtPoll, ArtPollReply,
+// ArtTodRequest and ArtRdm to send; ArtPoll, ArtPollReply, ArtTodData and
+// ArtRdm to receive.
 namespace wsc_server::artnet {
 
 inline constexpr uint16_t kPort = 6454;
@@ -24,6 +25,7 @@ inline constexpr size_t kMaxSlots = 512;
 inline constexpr size_t kDmxHeaderSize = 18;
 inline constexpr size_t kMaxDmxPacketSize = kDmxHeaderSize + kMaxSlots;
 inline constexpr size_t kSyncPacketSize = 14;
+inline constexpr size_t kTimecodeSize = 19;
 inline constexpr size_t kPollSize = 22;
 inline constexpr size_t kPollReplySize = 239;
 // Receivers accept shorter ArtPollReplies from older nodes.
@@ -40,6 +42,16 @@ struct DmxPacket {
   uint8_t sequence = 0;       // 1-255, wrapping; 0 disables reordering
   uint16_t port_address = 0;  // Net, Sub-Net, Universe: 0 to kMaxPortAddress
   std::span<const uint8_t> slots;  // DMX slots 1..n, n in 0-512
+};
+
+struct Timecode {
+  // Their values are the packet's Type; its 2 is drop frame.
+  enum class Rate : uint8_t { k24 = 0, k25 = 1, k30 = 3 };
+  uint8_t hours;
+  uint8_t minutes;
+  uint8_t seconds;
+  uint8_t frames;
+  Rate rate;
 };
 
 // What a server says about itself in an ArtPollReply.
@@ -112,6 +124,11 @@ absl::StatusOr<size_t> EncodeDmx(const DmxPacket& packet,
 
 // Writes an ArtSync packet to `out`; returns kSyncPacketSize.
 absl::StatusOr<size_t> EncodeSync(std::span<uint8_t> out);
+
+// Writes an ArtTimeCode packet of the master stream to `out`; returns
+// kTimecodeSize.
+absl::StatusOr<size_t> EncodeTimecode(const Timecode& time,
+                                      std::span<uint8_t> out);
 
 // Writes an ArtPoll that asks for replies only (no diagnostics, no
 // targeted mode) to `out`; returns kPollSize.

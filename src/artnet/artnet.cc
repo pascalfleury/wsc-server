@@ -25,6 +25,7 @@ constexpr uint16_t kOpSync = 0x5200;
 constexpr uint16_t kOpTodRequest = 0x8000;
 constexpr uint16_t kOpTodData = 0x8100;
 constexpr uint16_t kOpRdm = 0x8300;
+constexpr uint16_t kOpTimeCode = 0x9700;
 constexpr uint16_t kProtocolVersion = 14;
 
 // ArtPollReply fields (Art-Net 4).
@@ -98,6 +99,21 @@ absl::StatusOr<size_t> EncodeSync(std::span<uint8_t> out) {
   w.U16(kProtocolVersion);
   w.U8(0);  // Aux1
   w.U8(0);  // Aux2
+  return Written(w);
+}
+
+absl::StatusOr<size_t> EncodeTimecode(const Timecode& time,
+                                      std::span<uint8_t> out) {
+  wsc::Writer w(out);
+  WriteHeader(w, kOpTimeCode);
+  w.U16(kProtocolVersion);
+  w.U8(0);  // Filler1
+  w.U8(0);  // StreamId: the master
+  w.U8(time.frames);
+  w.U8(time.seconds);
+  w.U8(time.minutes);
+  w.U8(time.hours);
+  w.U8(static_cast<uint8_t>(time.rate));
   return Written(w);
 }
 

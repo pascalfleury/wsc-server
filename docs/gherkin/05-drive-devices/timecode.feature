@@ -1,7 +1,9 @@
-# Sources: FUNCTIONAL.org F-11, F-50, ADAPTERS.org; src/outputs/midi/
-# midi_streams.cc, src/midi/midi.cc
-Feature: Timecode to MIDI
-  STREAM_TIMECODE becomes MIDI Time Code (MTC) on a MIDI port.
+# Sources: FUNCTIONAL.org F-11, F-50, ADAPTERS.org; src/outputs/timecode.cc,
+# src/outputs/midi/midi_streams.cc, src/midi/midi.cc,
+# src/outputs/artnet/artnet_streams.cc
+Feature: Timecode
+  STREAM_TIMECODE becomes MIDI Time Code (MTC) on a MIDI port, and ArtTimeCode
+  on the network.
 
   Background:
     Given the MIDI port 0 is configured and plugged in
@@ -16,15 +18,42 @@ Feature: Timecode to MIDI
       | MTC      | the port gets MIDI Time Code                      |
       | MIDI     | the port gets MIDI Time Code                      |
 
-  @F-11 @doc_differs
-  Scenario Outline: Protocols that the matrix allows but no output takes
-    When a client sends STREAM_TIMECODE to <protocol>
-    Then the server answers STATE_ERROR(VALIDATION_FAILED)
+  @F-11 @F-14
+  Scenario Outline: Timecode to Art-Net
+    Given "/outputs/artnet/enabled" is true
+    When a client sends the time 01:02:03:04 at <rate> frames to ARTNET over UDP
+    Then an ArtTimeCode with the time <sent> and the type <type> goes to the address
 
     Examples:
-      | protocol         |
-      | ARTNET over UDP  |
-      | OSC over UDP     |
+      | rate | sent        | type |
+      | 24   | 01:02:03:04 | 0    |
+      | 25   | 01:02:03:04 | 1    |
+      | 30   | 01:02:03:04 | 3    |
+      | 60   | 01:02:03:02 | 3    |
+
+  @F-17
+  Scenario Outline: Timecode to all Art-Net devices
+    Given "/outputs/artnet/strict" is <strict>
+    When a client sends a time with MC = 1 to ARTNET
+    Then it goes to the broadcast address of each used interface
+
+    Examples:
+      | strict |
+      | false  |
+      | true   |
+
+  @F-20
+  Scenario: Art-Net timecode is not repeated
+    Given a client sent a time to an Art-Net address
+    When it sends the same time again, or nothing more
+    Then nothing is sent
+
+  @F-28
+  Scenario: One source for each Art-Net address
+    Given source A sends timecode to an Art-Net address
+    When source B sends timecode to the same address
+    Then source B gets STATE_ERROR(CONFIG_ERROR) with "another source sends timecode to this address"
+    And source B can send it once source A is lost
 
   @F-11
   Scenario Outline: Rates

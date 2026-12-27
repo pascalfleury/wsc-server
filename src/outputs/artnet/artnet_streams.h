@@ -6,6 +6,8 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -17,6 +19,7 @@
 #include "libwsc_server/value.h"
 #include "src/artnet/artnet.h"
 #include "src/metrics/metrics.h"
+#include "src/midi/midi.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/outputs/device_table.h"
 #include "src/platform/ip_address.h"
@@ -62,9 +65,10 @@ struct ArtNetConfig {
 
 // The streams of one Art-Net output: per (destination, Port-Address) the
 // merge of its sources and a latest-value slot (UniverseStream,
-// DATAPATH.org). The WSC universe is the 15-bit Port-Address. Pure logic: the
-// caller supplies the time and runs Tick(). Not thread-safe: lives on a
-// strand.
+// DATAPATH.org). The WSC universe is the 15-bit Port-Address. Timecode goes
+// out as it comes, and is never repeated: one that stopped must look so. Pure
+// logic: the caller supplies the time and runs Tick(). Not thread-safe: lives
+// on a strand.
 class ArtNetStreams {
  public:
   using Config = ArtNetConfig;
@@ -79,16 +83,18 @@ class ArtNetStreams {
       : config_(std::move(config)),
         sender_(sender),
         send_errors_(metrics.At({"outputs", "artnet", "send_errors"})),
+        timecode_sent_(metrics.At({"outputs", "artnet", "timecode", "sent"})),
         streams_(config_.stream, std::string(kName), metrics,
                  config_.max_streams) {}
 
-  // Applies a STREAM_CHANNELS packet with an Art-Net Transport Descriptor
-  // from `source`. Failures carry a WSC error code (VALIDATION_FAILED, or
-  // CONFIG_ERROR when the universe has too many sources).
+  // Applies a STREAM_CHANNELS or STREAM_TIMECODE packet with an Art-Net
+  // Transport Descriptor from `source`. Failures carry a WSC error code
+  // (VALIDATION_FAILED, or CONFIG_ERROR when the universe has too many sources,
+  // or another one sends timecode there).
   absl::Status Apply(SourceId source, const wsc::Packet& packet);
 
-  // Takes the source out of every stream; a stream released by its loss
-  // action stops (Art-Net has no stream termination).
+  // Takes the source out of every stream, and its timecode stops; a stream
+  // released by its loss action stops (Art-Net has no stream termination).
   void Remove(SourceId source);
 
   // Each stream, for its locked ranges (D-23).
@@ -121,6 +127,14 @@ class ArtNetStreams {
       return H::combine(std::move(h), k.destination, k.port_address);
     }
   };
+  // A destination; none: MC, every broadcast address.
+  using Destination = std::optional<Ipv4Endpoint>;
+  // The timecode of one destination.
+  struct Clock {
+    SourceId owner;  // the first that sends it, until it is lost
+    midi::Timecode time;
+    bool waiting;  // `time` is not sent yet
+  };
   struct NodeKey {
     Ipv4Address ip;
     uint8_t bind_index;
@@ -140,6 +154,9 @@ class ArtNetStreams {
   // The sequence number of the last packet sent; 0 before the first.
   using Sequence = uint8_t;
 
+  absl::Status ApplyTimecode(SourceId source, const Destination& to,
+                             const wsc::StreamTimecode& time);
+  void SendTimecode();
   // Calls on_active when the output starts or stops having streams.
   void UpdateActive();
   // Returns when the next one may have to be forgotten.
@@ -151,12 +168,14 @@ class ArtNetStreams {
   // every broadcast address. Returns whether anything was sent.
   bool SendToAll(std::span<const uint8_t> datagram, uint16_t port_address);
   void Send(const Ipv4Endpoint& to, std::span<const uint8_t> datagram,
-            uint16_t port_address);
+            std::string_view what);
 
   ArtNetConfig config_;
   DatagramSender& sender_;
   Counter& send_errors_;
+  Counter& timecode_sent_;
   UniverseStreams<Key, Sequence> streams_;
+  absl::flat_hash_map<Destination, Clock> clocks_;
   absl::flat_hash_map<NodeKey, NodeState> nodes_;
   bool active_ = false;
   std::array<uint8_t, artnet::kMaxDmxPacketSize> packet_{};  // encode scratch

@@ -16,7 +16,7 @@ Feature: Rates of the outputs
         | STREAM_CHANNELS to a USB DMX port      | cyclic: latest value, limited rate, the dongle repeats it |
         | CONTROL_PARAM                          | latest value for each address, never repeated             |
         | CONTROL_CUE                            | event: in order, never dropped and never repeated         |
-        | STREAM_TIMECODE                        | latest time, sent as the MIDI timecode needs it           |
+        | STREAM_TIMECODE                        | latest time, sent as MTC and Art-Net need it, no repeats  |
         | an RDM request                         | transactional: one at a time, with retries and timeouts   |
 
   Rule: Maximum rate

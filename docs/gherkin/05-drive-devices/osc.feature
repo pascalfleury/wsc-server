@@ -24,9 +24,10 @@ Feature: OSC output
       When a client sends a cue with MC = 1 and an IPv4 address
       Then it goes to that address and the log warns "OSC has no multicast"
 
-    @F-14 @doc_differs
+    @F-11 @F-14
     Scenario Outline: Messages that OSC does not take here
-      # The matrix of the WSC specification allows them.
+      # The matrix of the WSC specification allows them; OSC has no standard
+      # message for them.
       When a client sends <type> to OSC over UDP
       Then the server answers STATE_ERROR(VALIDATION_FAILED)
 

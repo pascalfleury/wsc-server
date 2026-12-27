@@ -72,6 +72,7 @@ Feature: Watch the running server
         | outputs/midi/params                              | MIDI parameters, all together                           |
         | outputs/midi/cues/sent                           | MIDI cues                                               |
         | outputs/midi/timecode/sent                       | MIDI timecode messages                                  |
+        | outputs/artnet/timecode/sent                     | Art-Net timecode messages                               |
         | outputs/rdm/sent                                 | RDM requests                                            |
         | outputs/rdm/retries                              | RDM requests that were sent again                       |
         | outputs/rdm/no_answer                            | RDM requests without an answer                          |

@@ -21,6 +21,7 @@
 #include "libwsc/types.h"
 #include "src/midi/midi.h"
 #include "src/outputs/target_map.h"
+#include "src/outputs/timecode.h"
 
 namespace wsc_server {
 

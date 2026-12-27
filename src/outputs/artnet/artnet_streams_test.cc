@@ -73,6 +73,17 @@ wsc::Packet Channels(uint16_t universe, uint16_t start,
   return packet;
 }
 
+wsc::Packet Timecode(uint8_t seconds, uint8_t frames, uint8_t rate = 25,
+                     bool broadcast = false) {
+  wsc::Packet packet = Channels(0, 1, {}, broadcast);
+  packet.body = wsc::StreamTimecode{.hours = 1,
+                                    .minutes = 2,
+                                    .seconds = seconds,
+                                    .frames = frames,
+                                    .rate = rate};
+  return packet;
+}
+
 const Ipv4Endpoint kLan{.address = {192, 168, 1, 255}, .port = 6454};
 const Ipv4Endpoint kArtNetLan{.address = {2, 255, 255, 255}, .port = 6454};
 
@@ -306,6 +317,67 @@ TEST_F(ArtNetStreamsTest, NoSyncUnlessConfigured) {
   streams_.Tick(kStart);
   ASSERT_EQ(sender_.sent.size(), 1u);
   EXPECT_EQ(View(sender_.sent[0]).op_code(), kOpDmx);
+}
+
+TEST_F(ArtNetStreamsTest, SendsEachTimeOfATimecodeOnce) {
+  ASSERT_TRUE(streams_.Apply(kSource, Timecode(3, 4)).ok());
+  EXPECT_EQ(streams_.Tick(kStart), absl::InfiniteFuture());  // no repeats
+  ASSERT_EQ(sender_.sent.size(), 1u);
+  EXPECT_EQ(sender_.sent[0].to, (Ipv4Endpoint{{10, 0, 0, 9}, 6454}));
+  EXPECT_EQ(View(sender_.sent[0]).op_code(), 0x9700);
+  EXPECT_THAT(std::span(sender_.sent[0].bytes).subspan(14),
+              ElementsAre(4, 3, 2, 1, 1));  // frames first; 25 fps
+  EXPECT_EQ(streams_.stream_count(), 0u);
+
+  ASSERT_TRUE(streams_.Apply(kSource, Timecode(3, 4)).ok());  // stands still
+  streams_.Tick(kStart + absl::Seconds(5));
+  EXPECT_EQ(sender_.sent.size(), 1u);
+  ASSERT_TRUE(streams_.Apply(kSource, Timecode(3, 5)).ok());
+  streams_.Tick(kStart + absl::Seconds(5));
+  EXPECT_EQ(sender_.sent.size(), 2u);
+}
+
+TEST_F(ArtNetStreamsTest, SendsTimecodeOf60FpsAt30) {
+  for (const uint8_t frame : {uint8_t{58}, uint8_t{59}}) {
+    ASSERT_TRUE(streams_.Apply(kSource, Timecode(3, frame, 60)).ok());
+    streams_.Tick(kStart);
+  }
+  ASSERT_EQ(sender_.sent.size(), 1u);  // both are frame 29
+  EXPECT_THAT(std::span(sender_.sent[0].bytes).subspan(14),
+              ElementsAre(29, 3, 2, 1, 3));
+  EXPECT_THAT(wsc::GetErrorCode(streams_.Apply(kSource, Timecode(3, 1, 50))),
+              Optional(wsc::ErrorCode::kValidationFailed));
+}
+
+// Nobody subscribes to timecode, so strict mode broadcasts it too.
+TEST_F(ArtNetStreamsTest, BroadcastsTimecodeWithTheMulticastFlag) {
+  ArtNetStreams strict(Config(true), sender_, metrics_);
+  for (ArtNetStreams* streams : {&streams_, &strict}) {
+    sender_.sent.clear();
+    ASSERT_TRUE(streams->Apply(kSource, Timecode(3, 4, 25, true)).ok());
+    streams->Tick(kStart);
+    ASSERT_EQ(sender_.sent.size(), 2u);
+    EXPECT_EQ(sender_.sent[0].to, kLan);
+    EXPECT_EQ(sender_.sent[1].to, kArtNetLan);
+  }
+}
+
+TEST_F(ArtNetStreamsTest, OneSourceSendsTimecodeToAnAddress) {
+  constexpr SourceId kOther{2};
+  ArtNetConfig config = Config();
+  config.max_streams = 1;
+  ArtNetStreams streams(config, sender_, metrics_);
+  ASSERT_TRUE(streams.Apply(kSource, Timecode(3, 4)).ok());
+  EXPECT_THAT(wsc::GetErrorCode(streams.Apply(kOther, Timecode(9, 9))),
+              Optional(wsc::ErrorCode::kConfigError));
+  // One address more than the limit.
+  EXPECT_THAT(
+      wsc::GetErrorCode(streams.Apply(kSource, Timecode(3, 4, 25, true))),
+      Optional(wsc::ErrorCode::kConfigError));
+  streams.Remove(kSource);
+  streams.Tick(kStart);
+  EXPECT_TRUE(sender_.sent.empty());  // its last time goes with it
+  EXPECT_TRUE(streams.Apply(kOther, Timecode(9, 9)).ok());
 }
 
 TEST_F(ArtNetStreamsTest, RejectsBadUniversesAndDestinations) {

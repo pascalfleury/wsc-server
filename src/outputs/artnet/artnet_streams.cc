@@ -27,7 +27,9 @@
 #include "src/artnet/artnet.h"
 #include "src/common/config_error.h"
 #include "src/common/host_port.h"
+#include "src/midi/midi.h"
 #include "src/outputs/device_table.h"
+#include "src/outputs/timecode.h"
 #include "src/platform/ip_address.h"
 #include "src/shaping/universe_buffer.h"
 #include "src/shaping/universe_stream.h"
@@ -75,28 +77,40 @@ DeviceTable::Device ToDevice(const artnet::Node& node) {
       .details = std::move(details)};
 }
 
+// Art-Net took the numbers of the rates from MTC.
+artnet::Timecode ToArtNet(const midi::Timecode& time) {
+  return {.hours = time.hours,
+          .minutes = time.minutes,
+          .seconds = time.seconds,
+          .frames = time.frames,
+          .rate = static_cast<artnet::Timecode::Rate>(time.rate)};
+}
+
 }  // namespace
 
 absl::Status ArtNetStreams::Apply(SourceId source, const wsc::Packet& packet) {
   const auto* channels = std::get_if<wsc::StreamChannels>(&packet.body);
-  if (channels == nullptr || !packet.transport) {
-    return Invalid("Art-Net carries only STREAM_CHANNELS with a transport");
+  const auto* time = std::get_if<wsc::StreamTimecode>(&packet.body);
+  if ((channels == nullptr && time == nullptr) || !packet.transport) {
+    return Invalid(
+        "Art-Net carries only STREAM_CHANNELS and STREAM_TIMECODE with a "
+        "transport");
   }
   const wsc::TransportDescriptor& td = *packet.transport;
+  Destination to;
+  if ((packet.header.flags & wsc::flags::kMulticast) == 0) {
+    if (td.addr_type != wsc::AddrType::kIpv4) {
+      return Invalid("Art-Net needs an IPv4 address or the MC flag");
+    }
+    to = EndpointOf(td.addr_data, artnet::kPort);
+  }
+  if (time != nullptr) return ApplyTimecode(source, to, *time);
+
   if (channels->universe > artnet::kMaxPortAddress) {
     return Invalid(absl::StrCat("Art-Net universe ", channels->universe,
                                 " is not in 0-", artnet::kMaxPortAddress));
   }
-
-  Key key{.destination = {}, .port_address = channels->universe};
-  if ((packet.header.flags & wsc::flags::kMulticast) != 0) {
-    key.destination = std::nullopt;
-  } else if (td.addr_type == wsc::AddrType::kIpv4) {
-    key.destination = EndpointOf(td.addr_data, artnet::kPort);
-  } else {
-    return Invalid("Art-Net needs an IPv4 address or the MC flag");
-  }
-
+  const Key key{.destination = to, .port_address = channels->universe};
   const uint8_t priority = wsc::PriorityOf(td).value_or(kDefaultPriority);
 
   RETURN_IF_ERROR(streams_.Apply(key, source, priority, *channels, [&key] {
@@ -111,7 +125,55 @@ absl::Status ArtNetStreams::Apply(SourceId source, const wsc::Packet& packet) {
   return absl::OkStatus();
 }
 
+absl::Status ArtNetStreams::ApplyTimecode(SourceId source,
+                                          const Destination& to,
+                                          const wsc::StreamTimecode& time) {
+  const absl::StatusOr<midi::Timecode> now = ToMtc(time);
+  if (!now.ok()) return now.status();
+  const auto it = clocks_.find(to);
+  if (it == clocks_.end()) {
+    // A client chooses the destinations.
+    if (clocks_.size() >= config_.max_streams.Get()) {
+      return wsc::Error(wsc::ErrorCode::kConfigError,
+                        absl::StrCat("timecode goes to ", clocks_.size(),
+                                     " addresses already (/limits/streams)"));
+    }
+    clocks_.emplace(to, Clock{.owner = source, .time = *now, .waiting = true});
+    return absl::OkStatus();
+  }
+  Clock& clock = it->second;
+  if (clock.owner != source) {
+    return wsc::Error(wsc::ErrorCode::kConfigError,
+                      "another source sends timecode to this address");
+  }
+  if (clock.time != *now) {  // else it stands still
+    clock.time = *now;
+    clock.waiting = true;
+  }
+  return absl::OkStatus();
+}
+
+void ArtNetStreams::SendTimecode() {
+  for (auto& [to, clock] : clocks_) {
+    if (!std::exchange(clock.waiting, false)) continue;
+    std::array<uint8_t, artnet::kTimecodeSize> packet{};
+    // Cannot fail: the packet has its size.
+    artnet::EncodeTimecode(ToArtNet(clock.time), packet).IgnoreError();
+    if (to) {
+      Send(*to, packet, "timecode");
+    } else {  // in strict mode too: no node subscribes to timecode
+      for (const Ipv4Endpoint& all : config_.broadcast) {
+        Send(all, packet, "timecode");
+      }
+    }
+    timecode_sent_.Add();
+  }
+}
+
 void ArtNetStreams::Remove(SourceId source) {
+  absl::erase_if(clocks_, [source](const auto& entry) {
+    return entry.second.owner == source;
+  });
   streams_.Remove(source, kNothing);
   UpdateActive();
 }
@@ -158,6 +220,7 @@ absl::Time ArtNetStreams::ForgetSilentNodes(absl::Time now) {
 }
 
 absl::Time ArtNetStreams::Tick(absl::Time now) {
+  SendTimecode();
   bool sent = false;
   // First: a silent node gets nothing more.
   const absl::Time forget = ForgetSilentNodes(now);
@@ -172,7 +235,9 @@ absl::Time ArtNetStreams::Tick(absl::Time now) {
   if (sent && config_.sync) {
     std::array<uint8_t, artnet::kSyncPacketSize> sync{};
     if (artnet::EncodeSync(sync).ok()) {
-      for (const Ipv4Endpoint& to : config_.broadcast) Send(to, sync, 0);
+      for (const Ipv4Endpoint& to : config_.broadcast) {
+        Send(to, sync, "ArtSync");
+      }
     }
   }
   return std::min(forget, send);
@@ -193,7 +258,7 @@ bool ArtNetStreams::SendFrame(const Key& key, Sequence& sequence,
   }
   const std::span<const uint8_t> packet = std::span(packet_).first(*size);
   if (!key.destination) return SendToAll(packet, key.port_address);
-  Send(*key.destination, packet, key.port_address);
+  Send(*key.destination, packet, "levels");
   return true;
 }
 
@@ -202,14 +267,14 @@ bool ArtNetStreams::SendToAll(std::span<const uint8_t> datagram,
   bool sent = false;
   if (!config_.strict) {
     for (const Ipv4Endpoint& to : config_.broadcast) {
-      Send(to, datagram, port_address);
+      Send(to, datagram, "levels");
       sent = true;
     }
     return sent;
   }
   for (const auto& [key, node] : nodes_) {
     if (absl::c_linear_search(node.port_addresses, port_address)) {
-      Send({.address = key.ip, .port = artnet::kPort}, datagram, port_address);
+      Send({.address = key.ip, .port = artnet::kPort}, datagram, "levels");
       sent = true;
     }
   }
@@ -218,11 +283,11 @@ bool ArtNetStreams::SendToAll(std::span<const uint8_t> datagram,
 
 void ArtNetStreams::Send(const Ipv4Endpoint& to,
                          std::span<const uint8_t> datagram,
-                         uint16_t port_address) {
+                         std::string_view what) {
   if (const absl::Status status = sender_.Send(to, datagram); !status.ok()) {
     send_errors_.Add();
     LOG_EVERY_N_SEC(WARNING, 5)
-        << "Art-Net universe " << port_address << ": " << status;
+        << "Art-Net " << what << " to " << ToString(to) << ": " << status;
   }
 }
 

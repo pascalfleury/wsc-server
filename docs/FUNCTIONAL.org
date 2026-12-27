@@ -22,7 +22,7 @@ A WSC gateway server that:
   |-----------------+--------+----------------------------------------------------------------------------|
   |                 |        | <40>                                                                       |
   | STREAM_CHANNELS | 0x1000 | Forward, latest-value shaping                                              |
-  | STREAM_TIMECODE | 0x1003 | Forward, latest-value shaping                                              |
+  | STREAM_TIMECODE | 0x1003 | Forward, latest value, as MTC and ArtTimeCode; OSC has no message for it  |
   | CONTROL_CUE     | 0x2000 | Forward, FIFO (never dropped/duplicated)                                   |
   | CONTROL_PARAM   | 0x2001 | Forward, latest-value per address (a write is idempotent: last value wins) |
   | TUNNEL_RAW      | 0xE000 | Forward, FIFO; TD protocol must be RAW                                     |
