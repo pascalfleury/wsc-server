@@ -4,6 +4,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+
+* 0.4.6 (2026-12-27)
 - The documents describe the server as it is: passages about older designs are updated or removed.
 - New in the JSON API: =/state/last_updated= says when a locked range or held universe last came or went. A write to =/state= with =If-Match= is refused instead of ignoring it, and a settings revision from before a restart of the program no longer passes by chance: revisions start at a random number.
 - The Art-Net output sends timecode (ArtTimeCode): 24, 25 and 30 frames a second, and 60 as 30.
