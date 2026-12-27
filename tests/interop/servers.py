@@ -1,4 +1,4 @@
-"""Real processes and sockets for the interop tests."""
+"""Real processes and sockets for the interop and the Gherkin tests."""
 
 import json
 import pathlib
@@ -20,10 +20,10 @@ def free_port():
 
 
 class Process:
-    """A program that listens on a TCP port; stops and checks it at the end."""
+    """A program that listens on a TCP port, once this returns."""
 
-    def __init__(self, test, name, args, port, stop_status=0, breaks=False,
-                 **popen):
+    def __init__(self, name, args, port, stop_status=0, breaks=False,
+                 host="127.0.0.1", **popen):
         """`breaks`: it stops on Ctrl-Break, as wsc-server does on Windows."""
         self.port = port
         self.breaks = breaks
@@ -35,17 +35,18 @@ class Process:
             args, stdout=self.log, stderr=subprocess.STDOUT, **popen)
         self.name = name
         self.stop_status = stop_status
-        test.addCleanup(self._stop, test)
         deadline = time.monotonic() + WAIT
         while time.monotonic() < deadline and self.process.poll() is None:
             try:
-                socket.create_connection(("127.0.0.1", port), 1).close()
+                socket.create_connection((host, port), 1).close()
                 return
             except OSError:
                 time.sleep(0.05)
-        test.fail(f"{name} does not listen on port {port}")
+        self.stop()
+        raise AssertionError(f"{name} does not listen on port {port}")
 
-    def _stop(self, test):
+    def stop(self):
+        """Stops it and prints its log; fails on a wrong exit status."""
         status = self.process.poll()
         if status is None:
             if sys.platform == "win32" and not self.breaks:
@@ -67,13 +68,20 @@ class Process:
         self.log.seek(0)
         log = self.log.read().decode(errors="replace")
         self.log.close()
-        # ctest shows this only when the test fails.
+        # Shown only when the test fails.
         print(f"--- {self.name}, exit status {status}\n{log}", file=sys.stderr)
-        test.assertEqual(status, self.stop_status, f"{self.name} failed")
+        if status != self.stop_status:
+            raise AssertionError(
+                f"{self.name}: exit status {status}, not {self.stop_status}")
 
 
 class InteropTest(unittest.TestCase):
     wsc_server = None  # the program, from the command line
+
+    def start_process(self, *args, **kwargs):
+        process = Process(*args, **kwargs)
+        self.addCleanup(process.stop)
+        return process
 
     def start_server(self, name, *flags, port=None):
         """A server that finds no peers on the network: only those listed.
@@ -87,7 +95,7 @@ class InteropTest(unittest.TestCase):
             json.dumps({"discovery": {"enabled": False}}))
         port = port or free_port()
         api_port = free_port()
-        server = Process(self, name, [
+        server = self.start_process(name, [
             self.wsc_server, f"--state_dir={state.name}", f"--port={port}",
             f"--api_port={api_port}", "--bind_address=127.0.0.1",
             "--wsc_find_peers=false", *flags

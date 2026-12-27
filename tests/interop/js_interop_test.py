@@ -15,7 +15,7 @@ import threading
 import time
 import unittest
 
-from servers import WAIT, InteropTest, Process
+from servers import WAIT, InteropTest
 
 CLIENT = pathlib.Path(__file__).parent / "js" / "client.mjs"
 GATEWAY_PORT = 4515  # fixed in the gateway's code
@@ -51,8 +51,8 @@ class JsInteropTest(InteropTest):
     def start_gateway(self):
         server = self.upstream / "WSC/implementations/js/server"
         loader = self.upstream / "node_modules/tsx/dist/loader.mjs"
-        return Process(
-            self, "JS gateway",
+        return self.start_process(
+            "JS gateway",
             ["node", "--import", loader.as_uri(), "src/main.js"], GATEWAY_PORT,
             # It does not handle Ctrl-C.
             stop_status=-signal.SIGINT,

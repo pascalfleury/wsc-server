@@ -1,0 +1,8 @@
+# What the Gherkin runner needs; run.sh installs it into build/gherkin/venv.
+behave==1.3.3 --hash=sha256:89bdb62af8fb9f147ce245736a5de69f025e5edfb66f1fbe16c5007493f842c0
+colorama==0.4.6 --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
+cucumber-expressions==20.2.0 --hash=sha256:60c965213c4659a36e12fce79a2ba11611d332912c1d6bdd34ed89cac804c905
+cucumber-tag-expressions==11.2.0 --hash=sha256:5760708e55981dab6a8ce5c8c6be074077aba0b9585ebd20775a0225bd472cb6
+parse==1.22.4 --hash=sha256:ae430a4477316eed4a9710f642b2db968ec89d5d82e6b0908b8169673b476847
+parse-type==0.6.6 --hash=sha256:3ca79bbe71e170dfccc8ec6c341edfd1c2a0fc1e5cfd18330f93af938de2348c
+six==1.17.0 --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
