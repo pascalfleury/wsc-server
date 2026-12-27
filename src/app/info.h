@@ -56,7 +56,7 @@ class WallTime {
 };
 
 // What /info/server says about the running generation (CONFIG.org,
-// "Restart"). Thread-safe.
+// "Restart"), and when the state tree last changed. Thread-safe.
 class ServerStatus {
  public:
   explicit ServerStatus(const Clock& clock) : clock_(clock), wall_(clock) {}
@@ -68,6 +68,11 @@ class ServerStatus {
                bool as_asked) ABSL_LOCKS_EXCLUDED(mutex_);
   // A restart could not start the settings asked for.
   void Failed(const absl::Status& error) ABSL_LOCKS_EXCLUDED(mutex_);
+
+  // An entry of the state tree came, went or changed.
+  void StateChanged() ABSL_LOCKS_EXCLUDED(mutex_);
+  // When it last did (UTC), as text.
+  [[nodiscard]] std::string StateUpdated() const ABSL_LOCKS_EXCLUDED(mutex_);
 
   [[nodiscard]] uint64_t generation() const ABSL_LOCKS_EXCLUDED(mutex_);
   // generation, started, port, api_port, last_restart (null after a
@@ -85,6 +90,7 @@ class ServerStatus {
   mutable absl::Mutex mutex_;
   uint64_t generation_ ABSL_GUARDED_BY(mutex_) = 0;
   absl::Time started_ ABSL_GUARDED_BY(mutex_);
+  absl::Time state_changed_ ABSL_GUARDED_BY(mutex_);
   uint16_t ws_port_ ABSL_GUARDED_BY(mutex_) = 0;
   uint16_t api_port_ ABSL_GUARDED_BY(mutex_) = 0;
   std::optional<Failure> last_restart_ ABSL_GUARDED_BY(mutex_);
@@ -147,6 +153,11 @@ std::vector<DeviceTable::Device> MidiDevices(const MidiPorts::Table& outputs,
 // Runs its argument on an output's strand with the output's streams.
 using WithStreams = std::function<void(
     absl::AnyInvocable<void(std::span<UniverseStream* const>)>)>;
+
+// Registers the state node /last_updated: when a node of the state tree last
+// changed, or the generation started.
+absl::Status RegisterStateUpdated(config::LiveNodes& state,
+                                  const ServerStatus& status);
 
 // Registers the state node /outputs/{output}/locks: those of `locks` that
 // are the output's (D-23), keyed "<universe>:<first>-<last>@<where>". A merge

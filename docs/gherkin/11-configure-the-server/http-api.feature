@@ -81,11 +81,37 @@ Feature: JSON API over HTTP
       When client A sends PATCH with If-Match "5"
       Then it gets 412 with the code stale_revision and the expected and the actual revision
 
-    @doc_differs
+    @F-70
+    Scenario: A revision of an earlier process
+      Given client A read the settings, and the server program was started again since
+      When client A sends PATCH with that revision in If-Match
+      Then it gets 412 with the code stale_revision, however many changes there were
+
+    @F-70
     Scenario: State and info have no revision
-      # CONFIG.org says that each tree has one, returned as the ETag.
       When a client reads "/api/v1/state" or "/api/v1/info"
       Then the answer has no ETag
+
+    @F-70
+    Scenario Outline: If-Match on the state
+      When a client patches "/api/v1/state/outputs/sacn/locks" with If-Match <value>
+      Then <result>
+
+      Examples:
+        | value | result                                                     |
+        | "5"   | it gets 412 with the code no_revision, and nothing changes |
+        | *     | the change is made                                         |
+
+    @F-70
+    Scenario Outline: When the state last changed
+      When <event>
+      Then "/api/v1/state/last_updated" is the time of that event in UTC
+
+      Examples:
+        | event                                   |
+        | the server starts or restarts           |
+        | a range is locked or released           |
+        | a universe is held, fed again, or ended |
 
   Rule: Errors
 
@@ -104,6 +130,7 @@ Feature: JSON API over HTTP
         | the path does not exist                                | 404    | not_found         |
         | the path cannot be written                             | 405    | read_only         |
         | If-Match has an old revision                           | 412    | stale_revision    |
+        | If-Match on a tree without one                         | 412    | no_revision       |
         | too many clients read the stream of changes            | 503    | too_many_streams  |
         | the settings cannot be saved                           | 500    | internal          |
 

@@ -2,8 +2,10 @@
 #define WSC_SERVER_SRC_APP_LOCK_FILE_H_
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "absl/base/thread_annotations.h"
@@ -31,6 +33,12 @@ class LockFile {
   ~LockFile();
 
   [[nodiscard]] RangeLocks& locks() { return locks_; }
+  // Calls `on_change` after each change of the locks, on the thread that made
+  // it.
+  void OnChange(std::function<void()> on_change) ABSL_LOCKS_EXCLUDED(mutex_) {
+    const absl::MutexLock lock(mutex_);
+    on_change_ = std::move(on_change);
+  }
 
  private:
   LockFile(std::filesystem::path file, absl::Duration retry,
@@ -44,6 +52,7 @@ class LockFile {
   absl::Mutex mutex_;
   bool changed_ ABSL_GUARDED_BY(mutex_) = false;
   bool stop_ ABSL_GUARDED_BY(mutex_) = false;
+  std::function<void()> on_change_ ABSL_GUARDED_BY(mutex_);
   RangeLocks locks_;
   std::thread writer_;
 };

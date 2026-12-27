@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -12,6 +13,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "httplib.h"
@@ -73,6 +75,9 @@ class ApiServerTest : public testing::Test {
     std::filesystem::remove_all(dir_, ignored_);
   }
 
+  static std::string Etag(uint64_t revision) {
+    return absl::StrCat("\"", revision, "\"");
+  }
   static Json Body(const httplib::Result& result) {
     return Json::parse(result->body, nullptr, false);
   }
@@ -117,7 +122,7 @@ TEST_F(ApiServerTest, ReadsTreesLayersAndSchemas) {
   ASSERT_TRUE(cfg);
   EXPECT_EQ(cfg->status, 200);
   EXPECT_EQ(Body(cfg), Json({{"merge", "htp"}, {"sync", true}}));
-  EXPECT_EQ(cfg->get_header_value("ETag"), "\"1\"");
+  EXPECT_EQ(cfg->get_header_value("ETag"), Etag(store_->revision()));
 
   EXPECT_EQ(Body(client_->Get("/api/v1/cfg/outputs/artnet?layer=defaults")),
             Json({{"merge", "htp"}, {"sync", false}}));
@@ -133,12 +138,13 @@ TEST_F(ApiServerTest, ReadsTreesLayersAndSchemas) {
 }
 
 TEST_F(ApiServerTest, PatchesCfgAndReturnsTheNewValue) {
+  const uint64_t before = store_->revision();
   httplib::Result result =
       Patch("/api/v1/cfg/outputs/artnet", {{"merge", "ltp"}});
   ASSERT_TRUE(result);
   EXPECT_EQ(result->status, 200);
   EXPECT_EQ(Body(result), Json({{"merge", "ltp"}, {"sync", true}}));
-  EXPECT_EQ(result->get_header_value("ETag"), "\"2\"");
+  EXPECT_EQ(result->get_header_value("ETag"), Etag(before + 1));
   EXPECT_EQ(store_->Get("/outputs/artnet/merge").value(), "ltp");
 }
 
@@ -220,19 +226,45 @@ TEST_F(ApiServerTest, PatchesStateNodes) {
 }
 
 TEST_F(ApiServerTest, StaleIfMatchIsRejected) {
-  ASSERT_EQ(
-      Patch("/api/v1/cfg/outputs/artnet/sync", false, {{"If-Match", "\"1\""}})
-          ->status,
-      200);
+  const uint64_t seen = store_->revision();
+  const httplib::Headers if_seen = {{"If-Match", Etag(seen)}};
+  ASSERT_EQ(Patch("/api/v1/cfg/outputs/artnet/sync", false, if_seen)->status,
+            200);
   httplib::Result stale =
-      Patch("/api/v1/cfg/outputs/artnet/sync", true, {{"If-Match", "\"1\""}});
+      Patch("/api/v1/cfg/outputs/artnet/sync", true, if_seen);
   EXPECT_EQ(stale->status, 412);
   EXPECT_EQ(Body(stale)["error"]["params"],
-            Json({{"expected", 1}, {"actual", 2}}));
+            Json({{"expected", seen}, {"actual", seen + 1}}));
   EXPECT_EQ(
       Patch("/api/v1/cfg/outputs/artnet/sync", true, {{"If-Match", "garbage"}})
           ->status,
       412);
+}
+
+// The state has no revision: a client must not think it is protected.
+TEST_F(ApiServerTest, RefusesIfMatchOnTheState) {
+  Json locks = {{"a", 1}};
+  ASSERT_TRUE(state_
+                  .Register({.path = "/locks",
+                             .schema = {{"type", "object"}},
+                             .get = [&locks] { return locks; },
+                             .patch =
+                                 [&locks](const Json& patch) {
+                                   locks.merge_patch(patch);
+                                   return absl::OkStatus();
+                                 }})
+                  .ok());
+  const Json release = {{"a", nullptr}};
+  const httplib::Result refused =
+      Patch("/api/v1/state/locks", release, {{"If-Match", "\"1\""}});
+  EXPECT_EQ(refused->status, 412);
+  EXPECT_EQ(Body(refused)["error"]["code"], "no_revision");
+  EXPECT_EQ(locks, Json({{"a", 1}}));
+  // "*" asks only that it is there.
+  EXPECT_EQ(Patch("/api/v1/state/locks", release, {{"If-Match", "*"}})->status,
+            200);
+  EXPECT_EQ(locks, Json::object());
+  state_.Unregister("/locks");  // `locks` goes before the server
 }
 
 TEST_F(ApiServerTest, StreamsCfgChanges) {
@@ -259,7 +291,7 @@ TEST_F(ApiServerTest, StreamsCfgChanges) {
   EXPECT_EQ(event["tree"], "cfg");
   EXPECT_EQ(event["path"], "/outputs/artnet");
   EXPECT_TRUE(event["patch"].contains("merge"));
-  EXPECT_GE(event["revision"], 2);
+  EXPECT_EQ(event["revision"], store_->revision());
 }
 
 TEST_F(ApiServerTest, StreamsInfoChanges) {

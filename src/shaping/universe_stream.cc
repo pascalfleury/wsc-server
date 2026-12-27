@@ -32,7 +32,8 @@ UniverseStream::UniverseStream(const UniverseStreamConfig& config,
       locks_(config.locks),
       loss_action_(config.loss_action),
       merge_(MergeConfig(config, name_)),
-      slot_(policy_.rates, counters) {}
+      slot_(policy_.rates, counters),
+      on_held_(config.on_held) {}
 
 absl::Status UniverseStream::Apply(SourceId source, uint8_t priority,
                                    uint16_t start_channel,
@@ -44,6 +45,7 @@ absl::Status UniverseStream::Apply(SourceId source, uint8_t priority,
   }
   // Ignored, with nobody else there: the last frame stays.
   if (!merge_.empty()) Publish();
+  ReportHeld();
   return absl::OkStatus();
 }
 
@@ -63,17 +65,25 @@ UniverseStream::Removal UniverseStream::Remove(SourceId source) {
     last_ = loss;
     slot_.Update(last_);
   }
+  ReportHeld();
   return Removal::kRemaining;
 }
 
 bool UniverseStream::End() {
   if (held() && merge_.Locks().empty()) ended_ = true;
+  ReportHeld();
   return ended_;
 }
 
 bool UniverseStream::Release(uint16_t first, uint16_t last) {
   if (locks_ != nullptr) locks_->Release(name_, first, last);
   return merge_.Release(first, last);
+}
+
+void UniverseStream::ReportHeld() {
+  if (held() == reported_held_) return;
+  reported_held_ = held();
+  if (on_held_) on_held_();
 }
 
 void UniverseStream::Publish() {

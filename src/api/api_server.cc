@@ -359,6 +359,14 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
                                         {{"tree", tree}}));
           return;
         }
+        const std::optional<uint64_t> if_match = IfMatch(req);
+        if (tree == "state" && if_match) {
+          ReplyError(res, config::Error(config::kNoRevision,
+                                        "the state tree has no revision for "
+                                        "If-Match to compare",
+                                        {{"tree", tree}}));
+          return;
+        }
         const absl::StatusOr<Json> patch = config::ParseJson(req.body);
         if (!patch.ok()) {
           ReplyError(res, patch.status());
@@ -374,7 +382,7 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
           return;
         }
         const absl::StatusOr<uint64_t> revision =
-            trees.cfg.Patch(path, *patch, IfMatch(req));
+            trees.cfg.Patch(path, *patch, if_match);
         if (!revision.ok()) {
           ReplyError(res, revision.status());
           return;

@@ -22,6 +22,7 @@ inline constexpr std::string_view kForbidden = "forbidden";
 inline constexpr std::string_view kNotFound = "not_found";
 inline constexpr std::string_view kReadOnly = "read_only";
 inline constexpr std::string_view kStaleRevision = "stale_revision";
+inline constexpr std::string_view kNoRevision = "no_revision";
 inline constexpr std::string_view kTooManyStreams = "too_many_streams";
 inline constexpr std::string_view kInternal = "internal";
 

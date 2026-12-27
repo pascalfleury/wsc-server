@@ -46,6 +46,7 @@ The paths each component owns:
 | =info=  | =/placement=              | what this server reaches, for its peers: =id=, =port=, =outputs=, =networks=, =dongles= (D-46)                                                                                    | peers             |
 | =info=  | =/peers=                  | the peers that answered the last poll, each as its =/placement=                                                                                                                   | peers             |
 | =info=  | =/metrics=                | =since_start=, =since_restart=: the counters (below)                                                                                                                              | =App=             |
+| =state= | =/last_updated=           | when an entry of =state= last changed, or the server started (UTC)                                                                                                                | =App=             |
 | =state= | =/outputs/{output}/locks= | the locked exclusive ranges of =sacn=, =artnet=, =dmx512=; =null= releases one; kept in =<state_dir>/locks.json= (D-49)                                                                                                    | each output       |
 | =state= | =/outputs/{output}/held= | the streams of =sacn=, =artnet=, =dmx512= that no source feeds and that go on with their last levels (D-23); =null= ends one, once its locked ranges are released | each output |
 
@@ -165,13 +166,15 @@ A =cfg= patch applies fully or not at all:
 1. the store merges the patch into a copy of the stored layer and recomputes the effective tree;
 2. every node whose subtree changed validates it; one rejection rejects the patch, with each node's reasons;
 3. the store writes the stored layer to =<state_dir>/config.json= (temporary file, then rename);
-4. the store increments the tree's revision and hands each changed subtree to its owner's apply callback.
+4. the store increments the revision of =cfg= and hands each changed subtree to its owner's apply callback.
 
 A =state= patch goes to the nodes it reaches, each node's handler getting its own part as a merge patch of its subtree; a patch above several nodes is split among them. A key that reaches no node fails the patch (=validation_failed=), and so does a node without a handler (=read_only=). The nodes apply their parts one after the other: =state= has no transactions, and each node's handler checks its own part. The answer is the value at the path afterwards.
 
 Every response carries the server's ID (=/info/server/id=) in =X-WSC-Server-Id=, so a client sees at once when an address now reaches another server.
 
-Each tree has a revision number, returned as the =ETag=. A write may carry =If-Match=: a stale revision fails with 412, so two clients cannot overwrite each other unknowingly.
+=cfg= has a revision number, returned as the =ETag=. A write may carry =If-Match=: a stale revision fails with 412 (=stale_revision=), so two clients cannot overwrite each other unknowingly. Each change raises the revision by 1. It starts at a random number when the process starts, so that one read before never matches by chance.
+
+=state= and =info= have no revision, since they change by themselves. A write to =state= only takes entries away, and one that is gone already is no error, so two clients cannot harm each other there; with an =If-Match= other than =*= it is refused with 412 (=no_revision=). =/state/last_updated= says when an entry of =state= last came, went or changed, or when the server last started (UTC).
 
 * HTTP API
 Served by cpp-httplib (D-11) under =/api/v1=.
@@ -221,6 +224,7 @@ Top-level codes, with their HTTP status:
 | =not_found=         | 404    | =path=                   |
 | =read_only=         | 405    | =tree= or =path=         |
 | =stale_revision=    | 412    | =expected=, =actual=     |
+| =no_revision=       | 412    | =tree=                   |
 | =too_many_streams=  | 503    | =limit=                  |
 | =internal=          | 500    | (none)                   |
 

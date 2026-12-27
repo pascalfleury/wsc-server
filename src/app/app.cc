@@ -189,7 +189,9 @@ App::App(const Uuid& server_id, Options options,
       locks_(std::move(locks)),
       cfg_(std::move(cfg)),
       settings_(std::move(settings)),
-      network_(options_.interfaces) {}
+      network_(options_.interfaces) {
+  locks_->OnChange([this] { status_.StateChanged(); });
+}
 
 App::~App() = default;
 
@@ -416,6 +418,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   sacn_config.stream.loss_action = settings_.sacn_loss_action;
   sacn_config.stream.ranges = settings_.sacn_ranges;
   sacn_config.stream.locks = &locks_->locks();
+  sacn_config.stream.on_held = [this] { status_.StateChanged(); };
   sacn_config.max_streams = live_->streams;
   SacnAdapter sacn(
       io.get_executor(), clock, std::move(sacn_config), **udp, metrics_,
@@ -458,6 +461,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   artnet_config.stream.loss_action = settings_.artnet_loss_action;
   artnet_config.stream.ranges = settings_.artnet_ranges;
   artnet_config.stream.locks = &locks_->locks();
+  artnet_config.stream.on_held = [this] { status_.StateChanged(); };
   artnet_config.max_streams = live_->streams;
   artnet_config.max_nodes = live_->artnet_nodes;
   artnet_config.poll_interval = live_->artnet_poll;
@@ -576,6 +580,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   dmx512_config.merge.max_sources = live_->universe_sources;
   dmx512_config.ranges = settings_.dmx512_ranges;
   dmx512_config.locks = &locks_->locks();
+  dmx512_config.on_held = [this] { status_.StateChanged(); };
   Dmx512Adapter dmx512(io.get_executor(), clock, std::move(dmx512_config),
                        usb_dmx, metrics_, {.devices = &dmx512_devices});
   RETURN_IF_ERROR(router.Register(dmx512));
@@ -746,6 +751,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   config::LiveNodes state(state_);
   locks_->locks().Pause(false);
   const absl::Cleanup pause_locks = [this] { locks_->locks().Pause(true); };
+  status_.StateChanged();  // no stream is held any more
+  RETURN_IF_ERROR(RegisterStateUpdated(state, status_));
 
   const auto with = [](auto& adapter) {
     return [&adapter](auto use) { adapter.WithStreams(std::move(use)); };

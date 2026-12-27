@@ -261,6 +261,16 @@ void ServerStatus::Failed(const absl::Status& error) {
   last_restart_ = {.error = std::string(error.message()), .at = clock_.Now()};
 }
 
+void ServerStatus::StateChanged() {
+  const absl::MutexLock lock(mutex_);
+  state_changed_ = clock_.Now();
+}
+
+std::string ServerStatus::StateUpdated() const {
+  const absl::MutexLock lock(mutex_);
+  return Timestamp(wall_.Of(state_changed_));
+}
+
 uint64_t ServerStatus::generation() const {
   const absl::MutexLock lock(mutex_);
   return generation_;
@@ -511,6 +521,18 @@ std::string HeldKey(const StreamName& name) {
 }
 
 }  // namespace
+
+absl::Status RegisterStateUpdated(config::LiveNodes& state,
+                                  const ServerStatus& status) {
+  return state.Register(
+      {.path = "/last_updated",
+       .schema = {{"type", "string"},
+                  {"format", "date-time"},
+                  {"description",
+                   "When an entry of the state tree last came, went or "
+                   "changed, or the server last started (UTC)."}},
+       .get = [&status] { return Json(status.StateUpdated()); }});
+}
 
 absl::Status RegisterLocks(config::LiveNodes& state, std::string_view output,
                            RangeLocks& locks, const WithStreams& with_streams) {

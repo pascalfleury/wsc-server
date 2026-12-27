@@ -50,6 +50,8 @@ struct UniverseStreamConfig {
   // Keeps the locked ranges of the streams that go; null: nobody does. Must
   // outlive the streams.
   RangeLocks* locks = nullptr;
+  // Called when a stream begins or ends to be held() without having ended.
+  std::function<void()> on_held = nullptr;
 };
 
 // One DMX-family output stream: the merge of its sources (D-22), shaped by a
@@ -77,7 +79,7 @@ class UniverseStream {
   Removal Remove(SourceId source);
 
   // No source feeds it any more; the loss action keeps it going.
-  [[nodiscard]] bool held() const { return merge_.empty(); }
+  [[nodiscard]] bool held() const { return merge_.empty() && !ended_; }
   // Ends a held stream, unless it has a locked range. Returns whether the
   // stream ends: its output drops it when it next sends.
   bool End();
@@ -104,6 +106,8 @@ class UniverseStream {
 
  private:
   void Publish();
+  // After whatever may change held() or ended().
+  void ReportHeld();
 
   StreamName name_;
   UniversePolicy policy_;
@@ -114,6 +118,8 @@ class UniverseStream {
   UniverseFrame last_;  // last published
   uint8_t priority_ = 0;
   bool ended_ = false;
+  std::function<void()> on_held_;
+  bool reported_held_ = false;
 };
 
 }  // namespace wsc_server

@@ -128,6 +128,7 @@ LockFile::LockFile(std::filesystem::path file, absl::Duration retry,
              [this] {
                const absl::MutexLock lock(mutex_);
                changed_ = true;
+               if (on_change_) on_change_();
              }),
       writer_([this] { WriteChanges(); }) {}
 

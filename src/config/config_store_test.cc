@@ -195,6 +195,20 @@ TEST_F(ConfigStoreTest, StaleRevisionIsRejected) {
   EXPECT_EQ(store->Get("/server/name").value(), "a");
 }
 
+// The process starts again, and as many changes follow as before.
+TEST_F(ConfigStoreTest, ARevisionOfAnEarlierProcessIsStale) {
+  uint64_t seen = 0;
+  {
+    const auto store = OpenStore();
+    seen = store->Patch("/server/name", "a").value();
+  }
+  const auto store = OpenStore();
+  ASSERT_TRUE(store->Patch("/server/name", "b").ok());
+  EXPECT_EQ(ErrorCode(store->Patch("/server/name", "c", seen).status()),
+            "stale_revision");
+  EXPECT_EQ(store->Get("/server/name").value(), "b");
+}
+
 TEST_F(ConfigStoreTest, UnchangedPatchKeepsTheRevision) {
   const auto store = OpenStore();
   ASSERT_TRUE(store->Patch("/server/name", "a").ok());

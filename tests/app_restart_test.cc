@@ -828,6 +828,42 @@ TEST_F(RangeLocksTest, StayUntilReleasedWhateverRestarts) {
   EXPECT_TRUE(server.Locks().empty());
 }
 
+TEST_F(RangeLocksTest, TheStateSaysWhenItLastChanged) {
+  Server server(dir_);
+  const auto updated = [&server] {
+    absl::Time time;
+    std::string error;
+    EXPECT_TRUE(absl::ParseTime(
+        absl::RFC3339_full,
+        server->state().Get("/last_updated").value().get<std::string>(), &time,
+        &error))
+        << error;
+    return time;
+  };
+  const absl::Time started = updated();
+  EXPECT_LT(absl::AbsDuration(absl::Now() - started), absl::Minutes(1));
+  Client other(server.Url());
+  {
+    Client owner(server.Url());
+    EXPECT_FALSE(Play(owner, {10, 20, 30, 40, 50}).empty());
+    EXPECT_EQ(updated(), started);  // levels are no state
+  }
+  const config::Json locks = server.WaitForLocks();
+  ASSERT_EQ(locks.size(), 1u);
+  // The universe is held from then on too, a moment later.
+  while (server->state().Get("/outputs/sacn/held").value().empty()) {
+    absl::SleepFor(absl::Milliseconds(1));
+  }
+  const absl::Time locked = updated();
+  EXPECT_GT(locked, started);
+  EXPECT_FALSE(Play(other, {99, 99, 99, 99, 78}).empty());
+  const absl::Time fed = updated();
+  EXPECT_GT(fed, locked);  // no longer held
+  ASSERT_TRUE(
+      server->state().Patch(kLocks, {{locks.begin().key(), nullptr}}).ok());
+  EXPECT_GT(updated(), fed);
+}
+
 // The server ends the sessions itself then: their consoles are not lost.
 TEST_F(RangeLocksTest, ARestartLocksNothing) {
   Server server(dir_);

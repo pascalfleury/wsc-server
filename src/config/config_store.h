@@ -90,6 +90,7 @@ class ConfigStore {
                                  std::optional<uint64_t> if_match = {})
       ABSL_LOCKS_EXCLUDED(commit_, mutex_);
 
+  // Starts anywhere, never at 0: a revision of an earlier process is stale.
   [[nodiscard]] uint64_t revision() const ABSL_LOCKS_EXCLUDED(mutex_);
 
   // The x-restart values whose effective value differs from the one the
@@ -128,8 +129,10 @@ class ConfigStore {
     bool api = false;
   };
 
-  explicit ConfigStore(std::filesystem::path file, Json stored)
-      : file_(std::move(file)), stored_(std::move(stored)) {}
+  ConfigStore(std::filesystem::path file, Json stored, uint64_t revision)
+      : file_(std::move(file)),
+        stored_(std::move(stored)),
+        revision_(revision) {}
 
   // defaults, then flags, then `stored`'s subtree.
   static Json Effective(const Node& node, const Json& stored);
@@ -167,7 +170,7 @@ class ConfigStore {
   int next_listener_ ABSL_GUARDED_BY(commit_) = 0;
   // The file holds values that Register() dropped.
   bool dropped_ ABSL_GUARDED_BY(commit_) = false;
-  uint64_t revision_ ABSL_GUARDED_BY(mutex_) = 1;
+  uint64_t revision_ ABSL_GUARDED_BY(mutex_);
 };
 
 }  // namespace wsc_server::config

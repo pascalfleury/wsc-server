@@ -20,6 +20,7 @@ absl::StatusCode StatusCodeFor(std::string_view code) {
   if (code == kNotFound) return absl::StatusCode::kNotFound;
   if (code == kReadOnly) return absl::StatusCode::kPermissionDenied;
   if (code == kStaleRevision) return absl::StatusCode::kFailedPrecondition;
+  if (code == kNoRevision) return absl::StatusCode::kFailedPrecondition;
   if (code == kTooManyStreams) return absl::StatusCode::kResourceExhausted;
   if (code == kInternal) return absl::StatusCode::kInternal;
   return absl::StatusCode::kInvalidArgument;

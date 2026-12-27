@@ -157,6 +157,33 @@ TEST(UniverseStreamTest, AnIgnoredWriteKeepsTheHeldFrame) {
 
 // The stream of before a restart locked it; also the settings may have lost
 // the range table since, as those of a fallback.
+TEST(UniverseStreamTest, TellsWhenItIsHeldAndNoLongerIs) {
+  int changes = 0;
+  UniverseStreamConfig config;
+  config.on_held = [&changes] { ++changes; };
+  UniverseStream stream(config, {.output = "sacn", .where = "", .universe = 1});
+  const std::vector<uint8_t> values = {1};
+  ASSERT_TRUE(stream.Apply(SourceId{1}, 100, 1, values).ok());
+  ASSERT_TRUE(stream.Apply(SourceId{2}, 100, 1, values).ok());
+  stream.Remove(SourceId{1});
+  EXPECT_EQ(changes, 0);  // a source is left
+  stream.Remove(SourceId{2});
+  EXPECT_EQ(changes, 1);
+  ASSERT_TRUE(stream.Apply(SourceId{3}, 100, 1, values).ok());
+  EXPECT_EQ(changes, 2);
+  stream.Remove(SourceId{3});
+  ASSERT_TRUE(stream.End());
+  EXPECT_EQ(changes, 4);
+  EXPECT_FALSE(stream.held());
+
+  config.loss_action = LossAction::kRelease;
+  UniverseStream released(config,
+                          {.output = "sacn", .where = "", .universe = 2});
+  ASSERT_TRUE(released.Apply(SourceId{1}, 100, 1, values).ok());
+  released.Remove(SourceId{1});
+  EXPECT_EQ(changes, 4);  // it was never held
+}
+
 TEST(UniverseStreamTest, StartsWithTheLocksOfItsName) {
   const RangeLock lock = {.stream = kName,
                           .range = {.first = 1,

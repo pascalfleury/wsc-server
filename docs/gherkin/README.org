@@ -42,16 +42,15 @@ Settings that are described but do not exist:
 
 Behaviour that differs:
 4. F-11: =TUNNEL_RAW= has no output here. It goes to a next hop or gets =NO_ROUTE=. The adapter table in ADAPTERS.org lists RAW too.
-5. CONFIG.org: "Each tree has a revision number, returned as the ETag". Only =cfg= has one.
-6. USB_DMX.org: "A configured device that is not plugged in is logged once". It is not logged, and it is in no list until it was plugged in once.
+5. USB_DMX.org: "A configured device that is not plugged in is logged once". It is not logged, and it is in no list until it was plugged in once.
 
 Texts that describe an older design or a plan:
-7. ADAPTERS.org, "Interfaces": =AdapterRegistry=, =caps()=, =Emit()= and =InputTranslator= do not exist in this form.
-8. ADAPTERS.org, Art-Net: the broadcast addresses are "listed once at startup". They follow the network interfaces (D-47).
-9. ADAPTERS.org, "Building blocks": =GET /outputs/{id}= does not exist.
-10. PLATFORM.org, "Config API": the endpoints are the first plan; the real ones are in CONFIG.org.
-11. PLATFORM.org, platform layer: the systemd unit does not use =sd_notify=.
-12. USB_DMX.org: =default_outputs= is 1 for the ultraDMX Pro; the device itself reports 2.
+6. ADAPTERS.org, "Interfaces": =AdapterRegistry=, =caps()=, =Emit()= and =InputTranslator= do not exist in this form.
+7. ADAPTERS.org, Art-Net: the broadcast addresses are "listed once at startup". They follow the network interfaces (D-47).
+8. ADAPTERS.org, "Building blocks": =GET /outputs/{id}= does not exist.
+9. PLATFORM.org, "Config API": the endpoints are the first plan; the real ones are in CONFIG.org.
+10. PLATFORM.org, platform layer: the systemd unit does not use =sd_notify=.
+11. USB_DMX.org: =default_outputs= is 1 for the ultraDMX Pro; the device itself reports 2.
 
 * Not built
 Scenarios with =@not_built= cover: OSC bundles (F-24), the protocols of F-51, USB DMX interfaces without a driver or without a serial port, DMX input, MIDI 2.0, MMC and MIDI-CI, MTC and pitch bend as feedback, RDM parameters as JSON, an RDMnet Broker or gateway of its own, LLRP, RDM devices and MIDI ports of peers, and access rules for the API (F-72).

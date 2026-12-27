@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "absl/log/log.h"
+#include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -91,6 +92,13 @@ bool RestartOnly(const Json& schema) {
                                 schema.value("x-restart-api", false));
 }
 
+uint64_t FirstRevision() {
+  // Room to count up below 2^53, where JavaScript's integers end.
+  constexpr uint64_t kMax = uint64_t{1} << 48;
+  absl::BitGen gen;
+  return absl::Uniform<uint64_t>(absl::IntervalClosed, gen, 1, kMax);
+}
+
 }  // namespace
 
 absl::StatusOr<std::unique_ptr<ConfigStore>> ConfigStore::Open(
@@ -115,7 +123,7 @@ absl::StatusOr<std::unique_ptr<ConfigStore>> ConfigStore::Open(
   stored = std::move(clean);
   Prune(stored);
   return std::unique_ptr<ConfigStore>(
-      new ConfigStore(std::move(file), std::move(stored)));
+      new ConfigStore(std::move(file), std::move(stored), FirstRevision()));
 }
 
 Json ConfigStore::Effective(const Node& node, const Json& stored) {
