@@ -166,6 +166,7 @@ Steps, each one usable by itself:
 
 * TODO Phase 13 — Remaining protocols (F-51)
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)
+- [ ] RAW output for =TUNNEL_RAW= (F-11), when a device needs it: sends the bytes as they are, in order (kFifo), for example a command string to a projector. UDP first, then TCP (needs the shared connection handling below), then serial ports (speed and format as settings; no port that USB DMX uses). Off by default, and only to targets listed in the settings: without access rules (F-72), any client could otherwise send any bytes to any address. Then the scenario "Raw tunnels are checked but go nowhere here" in =docs/gherkin/05-drive-devices/later-protocols.feature= and the F-11 entry of =docs/gherkin/README.org= change
 - [ ] With the second transactional adapter: extract the transaction policy from the RDM module; with the second connection-based adapter: shared connection handling
 - [ ] Exclusive arbitration and safety rule (F-29) exercised by a machine protocol (Modbus first?)
 - [ ] With the first new protocol: its wiring as a unit of its own that =App= registers, so that =App::RunGeneration()= stops growing with each protocol (Abstract Factory, Component Configurator; =docs/patterns/=)

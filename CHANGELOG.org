@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The plan has an item for an output that sends raw bytes to a device (=TUNNEL_RAW=).
 - The log warns when a console asks for multicast (=MC=) on MIDI, USB DMX or RDM, which have none, as it did for OSC.
 - The answer to a keepalive names the server ID, so a WSC client knows which server it reached. New setting =/server/keepalive_id=, on by default, switches this off, at once.
 - The plan has an item for choosing the network interfaces of each protocol.
