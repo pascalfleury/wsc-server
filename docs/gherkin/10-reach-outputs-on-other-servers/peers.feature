@@ -80,18 +80,23 @@ Feature: Peers share their outputs
       When nothing changes for 6 seconds
       Then the peer was asked every 1.9 to 2.4 seconds
 
+    @D-46
     Scenario: mDNS stops on the server's computer
-      The names that mDNS gave end in .local. Without it the computer does not
-      find the addresses, so these peers are gone until it runs again. Those
-      that are listed by their address stay.
+      The names that mDNS gave end in .local, and without it the computer does
+      not find their addresses. The server goes on with the address where the
+      peer answered last.
 
-      Given server B is there too
+      Given the setting "/outputs/artnet/enabled" is false
+      And server B is there too
       And the computers have an mDNS service
       And "/info/peers" has the placement of server B
       When the mDNS service of the server's computer stops
-      Then "/info/peers" is []
-      When the mDNS service of the server's computer starts again
+      And nothing changes for 4 seconds
       Then "/info/peers" has the placement of server B
+      When client A sends Art-Net Port-Address 5 by broadcast with level 100
+      Then Art-Net Port-Address 5 by broadcast gets level 100 from server B
+      When server B stops
+      Then "/info/peers" is []
 
     Scenario: A peer stops
       Given the setting "/outputs/wsc/peers" is ["10.0.0.2:4516"]
@@ -170,6 +175,7 @@ Feature: Peers share their outputs
       Given a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
       And a peer with the USB DMX interface 16c0:0483 that plays the universes 5
       And a peer with the USB DMX interface 0403:6001 that plays the universes 7
+      And "/info/peers" has 3 entries
       When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over USB
       Then peer 1 gets STREAM_CHANNELS
       And peer 2 gets STREAM_CHANNELS
@@ -179,6 +185,7 @@ Feature: Peers share their outputs
     Scenario: A certain USB ID
       Given a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
       And a peer with the USB DMX interface 16c0:0483 that plays the universes 5
+      And "/info/peers" has 2 entries
       When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over USB at 16c0:0483
       Then peer 2 gets STREAM_CHANNELS
       And peer 1 gets nothing
@@ -186,6 +193,7 @@ Feature: Peers share their outputs
     @D-46
     Scenario: A port number means this server
       Given a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
+      And "/info/peers" has 1 entries
       When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over SERIAL at port 0 with ACK = 1
       Then client A gets STATE_ERROR(NO_ROUTE)
       And peer 1 gets nothing
@@ -194,6 +202,7 @@ Feature: Peers share their outputs
     Scenario: Peers come before the next hop
       Given the server has a next hop
       And a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
+      And "/info/peers" has 1 entries
       When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over USB
       Then peer 1 gets STREAM_CHANNELS
       And the next hop gets nothing
@@ -206,6 +215,7 @@ Feature: Peers share their outputs
       Given the server has a next hop
       And a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
       And client A is a peer of the server
+      And "/info/peers" has 1 entries
       When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over USB with ACK = 1
       Then client A gets STATE_ERROR(NO_ROUTE)
       And peer 1 gets nothing
@@ -219,6 +229,7 @@ Feature: Peers share their outputs
       And a peer with the USB DMX interface 16c0:0483 that plays the universes 5
       And peer 1 replies <first>
       And peer 2 replies <second>
+      And "/info/peers" has 2 entries
       When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over USB with ACK = 1
       Then client A gets <answer>
       And client A gets no answer

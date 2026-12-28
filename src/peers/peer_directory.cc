@@ -11,10 +11,12 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/log/log.h"
 #include "absl/status/statusor.h"
@@ -39,10 +41,11 @@ constexpr std::string_view kPlacementPath = "/api/v1/info/placement";
 // Far more than any server reaches.
 constexpr size_t kMaxAnswerBytes = size_t{1024} * 1024;
 
-// What the server whose JSON API is at `api` reaches; nullopt when it does
-// not answer with one.
-std::optional<Reach> Fetch(const HostPort& api) {
+// What the server whose JSON API is at `api` reaches, asked at the IP address
+// `address` of its host; nullopt when it does not answer with one.
+std::optional<Reach> Fetch(const HostPort& api, const std::string& address) {
   httplib::Client client(api.host, api.port);
+  client.set_direct_hostname_addr_map({{api.host, address}});
   client.set_connection_timeout(std::chrono::milliseconds(500));
   client.set_read_timeout(std::chrono::seconds(1));
   // For the whole answer: the read timeout starts again at each byte.
@@ -67,28 +70,78 @@ std::optional<Reach> Fetch(const HostPort& api) {
   return *reach;
 }
 
-using PeerAnswer = std::pair<HostPort, std::optional<Reach>>;
+// A server that answered, and the IP address where it did.
+struct Answered {
+  std::string address;
+  Reach reach;
+};
+
+// By the server's JSON API, "host:port".
+using LastAnswers = absl::flat_hash_map<std::string, Answered>;
+
+// Asks at the address of the last answer, if any, then at those of the name.
+std::optional<Answered> Ask(const HostPort& api,
+                            const std::optional<Answered>& last,
+                            const PeerDirectory::Resolve& resolve) {
+  if (last) {
+    std::optional<Reach> reach = Fetch(api, last->address);
+    // Another server may have got the address.
+    if (reach && reach->id == last->reach.id) {
+      return Answered{.address = last->address, .reach = *std::move(reach)};
+    }
+  }
+  for (std::string& address : resolve(api.host)) {
+    if (std::optional<Reach> reach = Fetch(api, address)) {
+      return Answered{.address = std::move(address),
+                      .reach = *std::move(reach)};
+    }
+  }
+  return std::nullopt;
+}
+
+struct PeerAnswer {
+  std::string name;  // as in LastAnswers
+  std::optional<Answered> answered;
+};
 
 // Asks all at once, so a peer that does not answer costs its timeout once,
 // not once for each peer after it. shortcut: a thread per address and poll,
 // fine to dozens of peers; past that, a fixed pool of fetchers.
-std::vector<PeerAnswer> FetchAll(const std::vector<std::string>& addresses) {
-  std::vector<std::pair<HostPort, std::future<std::optional<Reach>>>> asked;
-  for (const std::string& address : addresses) {
-    absl::StatusOr<HostPort> api = ParseHostPort(address);
+std::vector<PeerAnswer> AskAll(const std::vector<std::string>& names,
+                               const LastAnswers& last,
+                               const PeerDirectory::Resolve& resolve) {
+  std::vector<std::pair<std::string, std::future<std::optional<Answered>>>>
+      asked;
+  for (const std::string& name : names) {
+    absl::StatusOr<HostPort> api = ParseHostPort(name);
     if (!api.ok()) continue;
-    auto answer = std::async(std::launch::async, Fetch, *api);
-    asked.emplace_back(*std::move(api), std::move(answer));
+    const auto it = last.find(name);
+    asked.emplace_back(
+        name,
+        std::async(std::launch::async, Ask, *std::move(api),
+                   it == last.end() ? std::nullopt : std::optional(it->second),
+                   resolve));
   }
   std::vector<PeerAnswer> answers;
   answers.reserve(asked.size());
-  for (auto& [api, answer] : asked) {
-    answers.emplace_back(std::move(api), answer.get());
+  for (auto& [name, answer] : asked) {
+    answers.push_back({.name = std::move(name), .answered = answer.get()});
   }
   return answers;
 }
 
 }  // namespace
+
+std::vector<std::string> PeerDirectory::ResolveHost(const std::string& host) {
+  asio::io_context io;
+  std::error_code error;  // then there are no results
+  std::vector<std::string> addresses;
+  for (const auto& entry :
+       asio::ip::tcp::resolver(io).resolve(host, "", error)) {
+    addresses.push_back(entry.endpoint().address().to_string());
+  }
+  return addresses;
+}
 
 PeerDirectory::PeerDirectory(asio::any_io_executor executor, const Clock& clock,
                              Options options, Metrics& metrics)
@@ -134,13 +187,14 @@ std::vector<std::string> PeerDirectory::Addresses() const {
   return addresses;
 }
 
-WscLink* PeerDirectory::LinkTo(const std::string& url) {
-  if (!links_.contains(url) && links_.size() >= options_.max_links) {
-    LOG_EVERY_N_SEC(WARNING, 10) << "peer " << url << " ignored: already "
+WscLink* PeerDirectory::LinkTo(const std::string& name,
+                               const std::string& url) {
+  if (!links_.contains(name) && links_.size() >= options_.max_links) {
+    LOG_EVERY_N_SEC(WARNING, 10) << "peer " << name << " ignored: already "
                                  << options_.max_links << " links";
     return nullptr;
   }
-  std::unique_ptr<WscLink>& link = links_[url];
+  std::unique_ptr<WscLink>& link = links_[name];
   if (link == nullptr) {
     link =
         std::make_unique<WscLink>(executor_, clock_,
@@ -149,6 +203,8 @@ WscLink* PeerDirectory::LinkTo(const std::string& url) {
                                                    .peer = true,
                                                    .silence = options_.silence},
                                   metrics_);
+  } else {
+    link->SetUrl(url);
   }
   return link.get();
 }
@@ -156,29 +212,47 @@ WscLink* PeerDirectory::LinkTo(const std::string& url) {
 void PeerDirectory::Poll(const std::stop_token& stop) {
   std::mutex sleep_mutex;
   std::condition_variable_any sleep;
+  LastAnswers last;
   while (!stop.stop_requested()) {
     std::optional<std::vector<PeerAnswer>> answers = CallOrStop(
-        stop, [addresses = Addresses()] { return FetchAll(addresses); });
+        stop, [names = Addresses(), last, resolve = options_.resolve] {
+          return AskAll(names, last, resolve);
+        });
     if (!answers) return;
-    std::vector<std::pair<Reach, std::string>> found;  // with its WebSocket
+    struct Found {
+      Reach reach;
+      std::string name;  // of the link
+      std::string url;   // of its WebSocket
+    };
+    std::vector<Found> found;
     absl::flat_hash_set<std::string> ids;
-    for (auto& [api, reach] : *answers) {
-      if (!reach || reach->id == options_.self ||
-          !ids.insert(reach->id).second) {
+    LastAnswers asked;  // forgets those that are not asked any more
+    for (auto& [name, answered] : *answers) {
+      if (!answered) {
+        // It may come back to the same address.
+        if (const auto it = last.find(name); it != last.end()) {
+          asked.insert(*it);
+        }
         continue;
       }
+      asked.insert_or_assign(name, *answered);
+      Reach& reach = answered->reach;
+      if (reach.id == options_.self || !ids.insert(reach.id).second) continue;
       std::string url =
-          absl::StrCat("ws://", UrlHost(api.host), ":", reach->port);
-      found.emplace_back(*std::move(reach), std::move(url));
+          absl::StrCat("ws://", UrlHost(answered->address), ":", reach.port);
+      found.push_back({.reach = std::move(reach),
+                       .name = std::move(name),
+                       .url = std::move(url)});
     }
+    last = std::move(asked);
     absl::c_sort(found, [](const auto& a, const auto& b) {
-      return a.first.id < b.first.id;
+      return a.reach.id < b.reach.id;
     });
     auto table = std::make_shared<Table>();
     {
       const absl::MutexLock lock(mutex_);
-      for (auto& [reach, url] : found) {
-        WscLink* const link = LinkTo(url);
+      for (auto& [reach, name, url] : found) {
+        WscLink* const link = LinkTo(name, url);
         if (link == nullptr) continue;
         table->links.push_back(link);
         table->reaches.push_back(std::move(reach));
@@ -220,7 +294,7 @@ Peers::Chosen PeerDirectory::Choose(const wsc::Packet& packet,
 
 void PeerDirectory::RemoveSource(SourceId source) const {
   const absl::MutexLock lock(mutex_);
-  for (const auto& [url, link] : links_) link->RemoveSource(source);
+  for (const auto& [name, link] : links_) link->RemoveSource(source);
 }
 
 std::vector<Reach> PeerDirectory::Known() const {

@@ -92,13 +92,18 @@ constexpr absl::Duration kWait = absl::Seconds(10);
 // A JSON API that answers /api/v1/info/placement with `body`.
 class PlacementServer {
  public:
-  explicit PlacementServer(std::string body, std::string host = "127.0.0.1")
+  explicit PlacementServer(std::string body, std::string host = "127.0.0.1",
+                           int port = 0)
       : body_(std::move(body)), host_(std::move(host)) {
     server_.Get("/api/v1/info/placement",
                 [this](const httplib::Request&, httplib::Response& response) {
                   response.set_content(body_, "application/json");
                 });
-    port_ = server_.bind_to_any_port(host_);
+    if (port == 0) {
+      port_ = server_.bind_to_any_port(host_);
+    } else {
+      port_ = server_.bind_to_port(host_, port) ? port : 0;
+    }
     if (port_ <= 0) return;
     thread_ = std::thread([this] { server_.listen_after_bind(); });
     server_.wait_until_ready();
@@ -166,6 +171,18 @@ class PeerDirectoryTest : public testing::Test {
     directory_ = std::make_unique<PeerDirectory>(
         io_.get_executor(), clock_,
         PeerDirectory::Options{.self = "a", .listed = {}}, metrics_);
+    directory_->Start();
+  }
+
+  // A listed peer whose name `resolve` looks up.
+  void StartNamed(uint16_t port, PeerDirectory::Resolve resolve) {
+    directory_ = std::make_unique<PeerDirectory>(
+        io_.get_executor(), clock_,
+        PeerDirectory::Options{.self = "a",
+                               .listed = {"b.local:" + std::to_string(port)},
+                               .find = false,
+                               .resolve = std::move(resolve)},
+        metrics_);
     directory_->Start();
   }
 
@@ -318,6 +335,48 @@ TEST_F(PeerDirectoryTest, KeepsThePeersFoundWhileDnsSdIsDown) {
   }
   // Over some polls: the peer still answers, so it stays.
   EXPECT_FALSE(WaitKnown(0, 3 * PeerDirectory::kPoll));
+}
+
+// A name under .local has no address any more once the mDNS service stops.
+TEST_F(PeerDirectoryTest, KeepsAPeerWhoseNameIsNoLongerFound) {
+  PlacementServer peer(R"({"id": "b", "port": 8080, "outputs": ["artnet"]})");
+  const auto found = std::make_shared<std::atomic<bool>>(true);
+  StartNamed(peer.port(), [found](const std::string& host) {
+    EXPECT_EQ(host, "b.local");
+    return *found ? std::vector<std::string>{"127.0.0.1"}
+                  : std::vector<std::string>{};
+  });
+  ASSERT_TRUE(WaitKnown(1));
+  *found = false;
+  EXPECT_FALSE(WaitKnown(0, 3 * PeerDirectory::kPoll));
+  peer.Stop();
+  EXPECT_TRUE(WaitKnown(0));
+}
+
+TEST_F(PeerDirectoryTest, LooksANameUpAgainWhenAnotherServerHasItsAddress) {
+  auto peer = std::make_unique<PlacementServer>(
+      R"({"id": "b", "port": 8080, "outputs": ["artnet"]})");
+  PlacementServer moved(R"({"id": "b", "port": 8081, "outputs": ["artnet"]})",
+                        "127.0.0.2", peer->port());
+  if (!moved.listening()) GTEST_SKIP() << "no second loopback address";
+  const auto address = std::make_shared<std::atomic<const char*>>("127.0.0.1");
+  StartNamed(peer->port(), [address](const std::string&) {
+    return std::vector<std::string>{address->load()};
+  });
+  ASSERT_TRUE(WaitKnown(1));
+  EXPECT_THAT(directory_->Known(), ElementsAre(Field(&Reach::port, 8080)));
+  *address = "127.0.0.2";
+  const uint16_t port = peer->port();
+  peer.reset();
+  PlacementServer other(R"({"id": "c", "port": 8082, "outputs": ["artnet"]})",
+                        "127.0.0.1", port);
+  ASSERT_TRUE(other.listening());
+  const absl::Time end = absl::Now() + kWait;
+  while (absl::Now() < end && (directory_->Known().size() != 1 ||
+                               directory_->Known()[0].port != 8081)) {
+    absl::SleepFor(absl::Milliseconds(20));
+  }
+  EXPECT_THAT(directory_->Known(), ElementsAre(Field(&Reach::port, 8081)));
 }
 
 }  // namespace

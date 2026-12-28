@@ -51,9 +51,14 @@ WscLink::WscLink(const asio::any_io_executor& executor, const Clock& clock,
       clock_(clock),
       options_(std::move(options)),
       what_(options_.peer ? "peer" : "next hop"),
+      url_(options_.url),
       sent_(metrics.At({"outputs", "wsc", "sent"})),
       replies_(metrics.At({"outputs", "wsc", "replies"})),
       dropped_(metrics.At({"outputs", "wsc", "dropped"})) {}
+
+void WscLink::SetUrl(std::string url) {
+  asio::post(strand_, [this, url = std::move(url)] { url_ = url; });
+}
 
 void WscLink::Submit(Message message) {
   asio::post(strand_, [this, message = std::move(message)] { Send(message); });
@@ -124,7 +129,7 @@ bool WscLink::Connect(SourceId source, Session& session,
   via.push_back(options_.self);
   const uint64_t generation = ++generations_;
   absl::StatusOr<std::unique_ptr<WsClient>> socket = WsClient::Open(
-      absl::StrCat(options_.url, "/ws?via=", absl::StrJoin(via, ","),
+      absl::StrCat(url_, "/ws?via=", absl::StrJoin(via, ","),
                    options_.peer ? "&peer=1" : ""),
       {.on_open =
            [this, source, generation] {
@@ -233,8 +238,8 @@ void WscLink::Tick() {
   for (auto& [source, session] : sessions_) {
     if (session.socket != nullptr &&
         now - session.last_heard > options_.silence.Get()) {
-      LOG_EVERY_N_SEC(WARNING, 5) << what_ << " " << options_.url
-                                  << ": silent for " << options_.silence.Get();
+      LOG_EVERY_N_SEC(WARNING, 5)
+          << what_ << " " << url_ << ": silent for " << options_.silence.Get();
       Close(session, absl::StrCat("the ", what_, " went silent"));
     }
     if (session.open && now - session.last_sent >= kKeepalive) {

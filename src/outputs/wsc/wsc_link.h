@@ -38,7 +38,7 @@ class WscLink final : public OutputAdapter {
   static constexpr size_t kMaxWaiting = 256;  // packets sent before open
 
   struct Options {
-    std::string url;    // ws://host:port of the next hop
+    std::string url;    // ws://host:port of the next hop; see SetUrl()
     std::string self;   // this server's ID, added to via=
     bool peer = false;  // the server passes nothing on (&peer=1)
     // A link that hears nothing for this long, not even the answer to its
@@ -60,6 +60,9 @@ class WscLink final : public OutputAdapter {
     return Placement::kHere;
   }
   [[nodiscard]] bool TakesQueries() const override { return true; }
+
+  // For the sessions that connect from now on; open ones stay.
+  void SetUrl(std::string url);
 
   void Submit(Message message) override;
   void RemoveSource(SourceId source) override;
@@ -111,7 +114,9 @@ class WscLink final : public OutputAdapter {
   const Clock& clock_;
   const Options options_;
   const std::string_view what_;  // "next hop" or "peer", for messages
-  absl::flat_hash_map<SourceId, Session> sessions_;  // on the strand
+  // On the strand:
+  std::string url_;
+  absl::flat_hash_map<SourceId, Session> sessions_;
   uint64_t generations_ = 0;
   absl::Time next_tick_ = absl::InfiniteFuture();  // armed for
   Counter& sent_;

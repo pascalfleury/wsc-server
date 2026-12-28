@@ -1,6 +1,7 @@
 #ifndef WSC_SERVER_SRC_PEERS_PEER_DIRECTORY_H_
 #define WSC_SERVER_SRC_PEERS_PEER_DIRECTORY_H_
 
+#include <functional>
 #include <memory>
 #include <stop_token>
 #include <string>
@@ -28,19 +29,29 @@ namespace wsc_server {
 // The other servers on the network (DECISIONS.org D-46): those that mDNS
 // announces and those listed in the cfg. Reads what each reaches from its
 // /info/placement every kPoll, on a thread of its own; a server that does
-// not answer is no peer until it does again. Passes packets on over one
-// WscLink per peer. Must outlive the io_context's run, as the adapters.
+// not answer is no peer until it does again. A peer is asked at the address
+// where it answered last, and its name is looked up only when it is not there:
+// names under .local are found no more once the mDNS service of this computer
+// stops. Passes packets on over one WscLink per peer. Must outlive the
+// io_context's run, as the adapters.
 class PeerDirectory final : public Peers {
  public:
   static constexpr absl::Duration kPoll = absl::Seconds(1);
+
+  // The IP addresses of a host, best first; empty when there are none. May
+  // block, and may outlive the directory.
+  using Resolve =
+      std::function<std::vector<std::string>(const std::string& host)>;
+  static std::vector<std::string> ResolveHost(const std::string& host);
 
   struct Options {
     std::string self;                 // this server's ID
     std::vector<std::string> listed;  // the JSON APIs of peers, "host:port"
     bool find = true;                 // also those that mDNS announces
     Live<size_t> max_found = 64;      // of those (MdnsServiceTable)
-    size_t max_links = 1024;          // to addresses ever seen
+    size_t max_links = 1024;          // to names ever seen
     Live<absl::Duration> silence = absl::Seconds(5);  // WscLink::Options
+    Resolve resolve = ResolveHost;
   };
 
   PeerDirectory(asio::any_io_executor executor, const Clock& clock,
@@ -68,8 +79,10 @@ class PeerDirectory final : public Peers {
   void Poll(const std::stop_token& stop);
   // The JSON APIs to poll: those listed, then those found.
   std::vector<std::string> Addresses() const ABSL_LOCKS_EXCLUDED(mutex_);
-  // Null when there are max_links to other addresses.
-  WscLink* LinkTo(const std::string& url) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+  // The link to the peer called `name` (host:port), which is at `url` now.
+  // Null when there are max_links to others.
+  WscLink* LinkTo(const std::string& name, const std::string& url)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
 
   const asio::any_io_executor executor_;
   const Clock& clock_;
@@ -79,8 +92,8 @@ class PeerDirectory final : public Peers {
   std::vector<MdnsService> found_ ABSL_GUARDED_BY(mutex_);
   std::shared_ptr<const Table> known_ ABSL_GUARDED_BY(mutex_) =
       std::make_shared<const Table>();
-  // By URL; kept until the end, since a link must outlive the io_context's
-  // run. shortcut: max_links addresses per generation, when peers move more
+  // By name; kept until the end, since a link must outlive the io_context's
+  // run. shortcut: max_links names per generation, when peers change more
   // than that between restarts, delete a link once its strand is idle.
   absl::flat_hash_map<std::string, std::unique_ptr<WscLink>> links_
       ABSL_GUARDED_BY(mutex_);
