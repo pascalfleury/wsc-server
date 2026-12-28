@@ -9,6 +9,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/time/time.h"
 #include "gtest/gtest.h"
 #include "libwsc/error.h"
 #include "libwsc/packet.h"
@@ -181,9 +182,10 @@ TEST(SacnAdapterTest, SubmitsFromManyThreadsAreSerialisedOnTheStrand) {
       });
     }
   }
-  // Let the posted work finish, then stop the runners.
+  // Let the posted work finish, then stop the runners. On the strand, as the
+  // work is: elsewhere a free runner could be done before it.
   std::promise<void> drained;
-  asio::post(io, [&drained] { drained.set_value(); });
+  adapter.Post([&drained](auto&, absl::Time) { drained.set_value(); });
   drained.get_future().wait();
   work.reset();
   io.stop();

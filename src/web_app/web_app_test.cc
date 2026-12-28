@@ -17,7 +17,10 @@ TEST(WebAppTest, HasAStartPageAndCompressedFiles) {
   EXPECT_EQ(start->type, "text/html; charset=utf-8");
   for (const WebFile& file : files) {
     EXPECT_THAT(file.gzip, testing::StartsWith("\x1f\x8b")) << file.path;
-    EXPECT_THAT(file.etag, testing::MatchesRegex("\"[0-9a-f]+\"")) << file.path;
+    EXPECT_THAT(file.etag,
+                testing::AllOf(testing::SizeIs(18), testing::StartsWith("\""),
+                               testing::EndsWith("\"")))
+        << file.path;
   }
 }
 
