@@ -67,13 +67,29 @@ class EventLog {
     ++readers_;
     return true;
   }
+  // Waits until changes from now on are logged: the watcher knows the values
+  // to compare with. Returns at once when the log is closed.
+  void AwaitWatcher() ABSL_LOCKS_EXCLUDED(mutex_) {
+    const absl::MutexLock lock(mutex_);
+    const auto ready = [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
+      return closed_ || watched_;
+    };
+    mutex_.Await(absl::Condition(&ready));
+  }
   void Leave() ABSL_LOCKS_EXCLUDED(mutex_) {
     const absl::MutexLock lock(mutex_);
     --readers_;
   }
-  [[nodiscard]] int readers() const ABSL_LOCKS_EXCLUDED(mutex_) {
+  // For the watcher: whether anybody reads. If not, a reader that comes waits
+  // for SetWatched().
+  bool HasReaders() ABSL_LOCKS_EXCLUDED(mutex_) {
     const absl::MutexLock lock(mutex_);
-    return readers_;
+    if (readers_ == 0) watched_ = false;
+    return readers_ > 0;
+  }
+  void SetWatched() ABSL_LOCKS_EXCLUDED(mutex_) {
+    const absl::MutexLock lock(mutex_);
+    watched_ = true;
   }
 
   // Wakes every reader and ends their streams.
@@ -111,6 +127,7 @@ class EventLog {
   uint64_t first_ ABSL_GUARDED_BY(mutex_) = 0;  // number of events_.front()
   bool closed_ ABSL_GUARDED_BY(mutex_) = false;
   int readers_ ABSL_GUARDED_BY(mutex_) = 0;
+  bool watched_ ABSL_GUARDED_BY(mutex_) = false;  // see AwaitWatcher()
 };
 
 namespace {
@@ -213,7 +230,7 @@ void WatchTrees(const std::stop_token& stop, const LiveTree& state,
   std::unique_lock lock(mutex);
   while (!never.wait_for(lock, stop, kCoalesce, [] { return false; }) &&
          !stop.stop_requested()) {
-    if (events.readers() == 0) {
+    if (!events.HasReaders()) {
       watching = false;
       round = 0;
       continue;
@@ -244,6 +261,7 @@ void WatchTrees(const std::stop_token& stop, const LiveTree& state,
       for (const auto& [path, value] : last[i]) send(path, nullptr);  // gone
       last[i] = std::move(now);
     }
+    if (!watching) events.SetWatched();
     watching = true;
   }
 }
@@ -411,11 +429,14 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
                                         {{"limit", max_streams}}));
           return;
         }
+        events->AwaitWatcher();
         res.set_header("Cache-Control", "no-cache");
         res.set_chunked_content_provider(
             "text/event-stream",
-            [events, next = events->end()](size_t /*offset*/,
+            [events, next = events->end()](size_t offset,
                                            httplib::DataSink& sink) mutable {
+              // Firefox reports a stream as open once it gets something.
+              if (offset == 0) return sink.write(": open\n\n", 8);
               const std::optional<std::vector<std::string>> batch =
                   events->Wait(next, kKeepAlive);
               if (!batch) {

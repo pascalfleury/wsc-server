@@ -445,7 +445,7 @@ class Stream:
                 with self.changed:
                     if line.startswith(b"data: "):
                         self.events.append((now, json.loads(line[6:])))
-                    elif line.startswith(b":"):
+                    elif line.startswith(b":") and b"open" not in line:
                         self.comments.append(now)
                     self.changed.notify_all()
         except (OSError, ValueError, AttributeError,
@@ -480,7 +480,6 @@ def follow(context, **more):
 def step_follow(context):
     context.world.streams["one"] = follow(context)
     assert context.world.streams["one"].answer.status == 200
-    time.sleep(0.3)  # the server first reads the trees it compares with
 
 
 @step("{count:d} clients follow the stream of changes")

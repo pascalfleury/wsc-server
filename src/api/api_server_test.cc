@@ -267,6 +267,25 @@ TEST_F(ApiServerTest, RefusesIfMatchOnTheState) {
   state_.Unregister("/locks");  // `locks` goes before the server
 }
 
+// The first event in what came from the change stream, or "": comments, which
+// start with a colon, are none.
+std::string EventIn(const std::string& received) {
+  const size_t begin = received.find("data: ");
+  const size_t end = received.find("\n\n", begin);
+  if (end == std::string::npos) return "";
+  return received.substr(begin + 6, end - begin - 6);
+}
+
+TEST_F(ApiServerTest, TellsAtOnceThatTheChangeStreamIsOpen) {
+  std::string received;
+  client_->set_read_timeout(std::chrono::seconds(2));
+  client_->Get("/api/v1/events", [&received](const char* data, size_t size) {
+    received.append(data, size);
+    return false;
+  });
+  EXPECT_EQ(received, ": open\n\n");
+}
+
 TEST_F(ApiServerTest, StreamsCfgChanges) {
   httplib::Client stream_client("127.0.0.1", api_->port());
   std::string received;  // the reader's until it is done
@@ -274,7 +293,7 @@ TEST_F(ApiServerTest, StreamsCfgChanges) {
   std::thread reader([&] {
     stream_client.Get("/api/v1/events", [&](const char* data, size_t size) {
       received.append(data, size);
-      return received.find("\n\n") == std::string::npos;  // one event
+      return EventIn(received).empty();
     });
     done = true;
   });
@@ -285,9 +304,8 @@ TEST_F(ApiServerTest, StreamsCfgChanges) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
   reader.join();
-  ASSERT_TRUE(received.starts_with("data: ")) << received;
-  const Json event = Json::parse(received.substr(6, received.find("\n\n") - 6),
-                                 nullptr, false);
+  ASSERT_FALSE(EventIn(received).empty()) << received;
+  const Json event = Json::parse(EventIn(received));
   EXPECT_EQ(event["tree"], "cfg");
   EXPECT_EQ(event["path"], "/outputs/artnet");
   EXPECT_TRUE(event["patch"].contains("merge"));
@@ -311,7 +329,7 @@ TEST_F(ApiServerTest, StreamsInfoChanges) {
   std::thread reader([&] {
     stream_client.Get("/api/v1/events", [&](const char* data, size_t size) {
       received.append(data, size);
-      return received.find("\n\n") == std::string::npos;
+      return EventIn(received).empty();
     });
     done = true;
   });
@@ -321,12 +339,38 @@ TEST_F(ApiServerTest, StreamsInfoChanges) {
   }
   reader.join();
   info_.Unregister("/count");
-  ASSERT_TRUE(received.starts_with("data: ")) << received;
-  const Json event = Json::parse(received.substr(6, received.find("\n\n") - 6));
+  ASSERT_FALSE(EventIn(received).empty()) << received;
+  const Json event = Json::parse(EventIn(received));
   EXPECT_EQ(event["tree"], "info");
   EXPECT_EQ(event["path"], "/count");
   EXPECT_EQ(event["patch"].size(), 1u) << event;  // only what changed
   EXPECT_TRUE(event["patch"]["n"].is_number()) << event;
+}
+
+// A client opens the stream, loads the trees and applies the events to them:
+// no change after the stream opened may be missing.
+TEST_F(ApiServerTest, StreamsAChangeRightAfterTheStreamOpened) {
+  std::atomic<int> count = 0;
+  ASSERT_TRUE(info_
+                  .Register({.path = "/count",
+                             .schema = {{"type", "integer"}},
+                             .get = [&count] { return Json(count.load()); }})
+                  .ok());
+  httplib::Client stream_client("127.0.0.1", api_->port());
+  stream_client.set_read_timeout(std::chrono::seconds(2));
+  std::string received;
+  stream_client.Get(
+      "/api/v1/events",
+      [&count](const httplib::Response& /*response*/) {
+        count = 1;
+        return true;
+      },
+      [&received](const char* data, size_t size) {
+        received.append(data, size);
+        return EventIn(received).empty();
+      });
+  info_.Unregister("/count");
+  EXPECT_THAT(received, testing::HasSubstr(R"("path":"/count")"));
 }
 
 TEST_F(ApiServerTest, ReadsSlowNodesLessOftenForTheChangeStream) {

@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Change stream (=/api/v1/events=): a change right after the first client connected is no longer lost, and Firefox sees at once that the stream is open.
 
 * 0.4.7 (2026-12-28)
 - Peers found by mDNS stay in use when the mDNS service of the server's own computer stops.
