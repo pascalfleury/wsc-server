@@ -1,6 +1,6 @@
 # The application object: the only target that may depend on every module.
 add_library(wsc_app app.cc app.h feedback_settings.cc feedback_settings.h
-  info.cc info.h lock_file.cc lock_file.h midi_settings.cc midi_settings.h
+  info.cc info.h info_schema.cc info_schema.h lock_file.cc lock_file.h midi_settings.cc midi_settings.h
   osc_settings.cc osc_settings.h
   settings.cc settings.h target_map_settings.cc target_map_settings.h
   universe_settings.cc universe_settings.h)

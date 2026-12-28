@@ -114,6 +114,7 @@ Feature: Lists of the devices behind the server
 
       Given an Art-Net node that plays the Port-Addresses 5, 6
       Then "/info/artnet/devices" is [{"protocol": "artnet", "id": "10.0.0.9/1", "name": "Gherkin node", "address": {"ip": "10.0.0.9", "bind_index": 1}, "details": {"short_name": "node", "ports": [{"port": 1, "output": 5}, {"port": 2, "output": 6}], "rdm": false, "firmware": 258, "oem": "1234", "esta": "6574", "mac": "02:00:00:00:00:01"}}]
+      And the schema describes every value of "/info/artnet/devices"
 
     @F-55
     Scenario: A node without a long name
@@ -130,6 +131,7 @@ Feature: Lists of the devices behind the server
       Given the server runs
       When an sACN source with the ID 11111111-2222-4333-8444-555555555555 announces the universes 7, 1
       Then "/info/sacn/devices" is [{"protocol": "sacn", "id": "11111111-2222-4333-8444-555555555555", "name": "Gherkin console", "address": {"ip": "10.0.0.9"}, "details": {"universes": [1, 7]}}]
+      And the schema describes every value of "/info/sacn/devices"
 
     @F-55
     Scenario: Only complete lists
@@ -147,6 +149,7 @@ Feature: Lists of the devices behind the server
       Given the server runs
       When an sACN source with the ID 11111111-2222-4333-8444-555555555555 announces the universes 1 to 2560 on 5 pages
       Then "/info/sacn/devices" has an entry with 2048 universes and "more_universes"
+      And the schema describes every value of "/info/sacn/devices"
 
     @F-55
     Scenario: A source is gone when it is silent for 25 seconds
@@ -204,6 +207,7 @@ Feature: Lists of the devices behind the server
       And the server runs
       When an OSCQuery device "Mixer" has the method {"FULL_PATH": "/fader", "TYPE": "f", "ACCESS": 3, "RANGE": [{"MIN": 0, "MAX": 1}], "DESCRIPTION": "Main"}
       Then the entry "Mixer" of "/info/osc/devices" has the details {"osc_ip": "10.0.0.9", "osc_port": 8000, "osc_transport": "UDP", "methods": [{"path": "/fader", "type": "f", "access": 3, "range": [{"MIN": 0, "MAX": 1}], "description": "Main"}]}
+      And the schema describes every value of "/info/osc/devices"
 
     @F-55
     Scenario: The methods are read again

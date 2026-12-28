@@ -4,13 +4,17 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/time/time.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "libwsc_server/testing/fake_clock.h"
+#include "src/app/info_schema.h"
 #include "src/common/config_error.h"
+#include "src/config/schema_check.h"
 #include "src/shaping/range_locks.h"
 #include "src/shaping/source_id.h"
 #include "src/shaping/universe_stream.h"
@@ -22,12 +26,25 @@ using config::Json;
 
 const absl::Time kNoon = absl::FromUnixSeconds(1765454400);  // 2025-12-11 12:00
 
+// What `schema` does not say about `value`, one line each. The schemas are
+// closed: a key without a description is in here too.
+std::vector<std::string> Undescribed(const Json& schema, const Json& value) {
+  std::vector<std::string> lines;
+  for (const config::ValueError& e : config::CheckSchema(schema, value, "")) {
+    lines.push_back(e.path + ": " + e.message);
+  }
+  return lines;
+}
+
 TEST(InfoTest, SessionsCarryTransportPeerAndStart) {
-  EXPECT_EQ(
+  const Json sessions =
       SessionsJson({{.transport = WsServer::SessionInfo::Transport::kWebRtc,
                      .peer = "10.0.0.5:51000",
-                     .since = kNoon}}),
-      Json::parse(R"([{"transport": "webrtc", "peer": "10.0.0.5:51000",
+                     .since = kNoon}});
+  EXPECT_THAT(Undescribed(info_schema::Sessions(), sessions),
+              testing::IsEmpty());
+  EXPECT_EQ(sessions,
+            Json::parse(R"([{"transport": "webrtc", "peer": "10.0.0.5:51000",
                              "since": "2025-12-11T12:00:00+00:00"}])"));
 }
 
@@ -58,6 +75,7 @@ TEST(InfoTest, UsbDmxTableUsesStableNames) {
                             .devices = {"a", "b"},
                             .message = "two devices report serial EN1"});
   const Json json = UsbDmxJson(table);
+  EXPECT_THAT(Undescribed(info_schema::UsbDmx(), json), testing::IsEmpty());
   const Json& device = json["devices"][0];
   EXPECT_EQ(device["usb_id"], "0403:6001");
   EXPECT_EQ(device["state"], "no_access");
@@ -96,6 +114,8 @@ TEST(InfoTest, UsbDmxDevicesCountTheirOutputsAcrossDevices) {
     table.devices.push_back(device);
   }
   const Json entries = Entries(UsbDmxDevices(table));
+  EXPECT_THAT(Undescribed(info_schema::Dmx512(), {{"devices", entries}}),
+              testing::IsEmpty());
   EXPECT_EQ(entries[1], Json::parse(R"({
       "protocol": "test", "id": "EN2", "name": "DMX USB PRO",
       "address": {"usb": "0403:6001", "port": "/dev/ttyUSB0",
@@ -118,7 +138,10 @@ TEST(InfoTest, AMidiDeviceHasBothItsDirections) {
       {.id = "Synth", .name = "Synth", .ports = {}}};
   MidiPorts::Table inputs;
   inputs.devices = {{.id = "Desk@usb-1", .name = "Desk", .ports = {3}}};
-  EXPECT_EQ(Entries(MidiDevices(outputs, inputs)), Json::parse(R"([
+  const Json entries = Entries(MidiDevices(outputs, inputs));
+  EXPECT_THAT(Undescribed(info_schema::Midi(), {{"devices", entries}}),
+              testing::IsEmpty());
+  EXPECT_EQ(entries, Json::parse(R"([
       {"protocol": "test", "id": "Desk@usb-1", "name": "Desk",
        "address": {"port_index": [0], "input_index": [3]},
        "details": {"output": true, "input": true, "manufacturer": "002029",
@@ -129,18 +152,18 @@ TEST(InfoTest, AMidiDeviceHasBothItsDirections) {
 }
 
 TEST(InfoTest, RdmListsDevicesByUid) {
-  EXPECT_EQ(
-      RdmJson(
-          {.manufacturer = 0x7FF0, .device = 0x12},
-          {{.uid = {.manufacturer = 0x6574, .device = 1},
-            .port = GatewayPort{.ip = {10, 0, 0, 5}, .port_address = 3},
-            .last_seen = kNoon},
-           {.uid = {.manufacturer = 0x6574, .device = 2},
-            .port = UsbPort{.port_id = 4,
-                            .usb_id = {.vendor = 0x0403, .product = 0x6001}},
-            .last_seen = kNoon}},
-          rdmnet::BrokerAddress{.ip = {10, 0, 0, 9}, .port = 8888}),
-      Json::parse(R"({"uid": "7ff0:00000012",
+  const Json rdm = RdmJson(
+      {.manufacturer = 0x7FF0, .device = 0x12},
+      {{.uid = {.manufacturer = 0x6574, .device = 1},
+        .port = GatewayPort{.ip = {10, 0, 0, 5}, .port_address = 3},
+        .last_seen = kNoon},
+       {.uid = {.manufacturer = 0x6574, .device = 2},
+        .port = UsbPort{.port_id = 4,
+                        .usb_id = {.vendor = 0x0403, .product = 0x6001}},
+        .last_seen = kNoon}},
+      rdmnet::BrokerAddress{.ip = {10, 0, 0, 9}, .port = 8888});
+  EXPECT_THAT(Undescribed(info_schema::Rdm(), rdm), testing::IsEmpty());
+  EXPECT_EQ(rdm, Json::parse(R"({"uid": "7ff0:00000012",
                       "rdmnet_broker": "10.0.0.9:8888",
                       "devices": [
                         {"protocol": "rdm", "id": "6574:00000001",

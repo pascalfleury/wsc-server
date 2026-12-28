@@ -84,8 +84,10 @@ Json LossActionSchema() {
                    "(keep sending the last levels) or release (stop)."}});
 }
 
-// The channel range tables of an output's universes (D-23).
-Json RangesSchema(Universes universes) {
+// The channel range tables of an output's universes (D-23); `outside` says
+// how the channels outside every range merge.
+Json RangesSchema(Universes universes,
+                  std::string_view outside = "as `merge` says") {
   const Json channel = {{"type", "integer"}, {"minimum", 1}, {"maximum", 512}};
   return Restart(
       {{"type", "object"},
@@ -94,8 +96,9 @@ Json RangesSchema(Universes universes) {
                      "), its channel ranges: how each merges (htp, ltp, or "
                      "exclusive: one owner) and what it does when its sources "
                      "are lost (hold, or safe_value: one value per channel). "
-                     "Channels outside every range merge by `merge` and "
-                     "hold. An exclusive range needs on_loss, and its "
+                     "Channels outside every range merge ",
+                     outside,
+                     " and hold. An exclusive range needs on_loss, and its "
                      "owner's loss locks it until released in "
                      "state.")},
        {"x-error-codes",
@@ -646,7 +649,7 @@ std::vector<Node> Nodes() {
        .settings = {{"", none, UsbDmxDevicesSchema(),
                      Into(&Settings::usb_dmx, ReadUsbDmxDevices)}}},
       {.path = "/outputs/dmx512",
-       .settings = {{"ranges", none, RangesSchema(kWscUniverses),
+       .settings = {{"ranges", none, RangesSchema(kWscUniverses, "htp"),
                      Into(&Settings::dmx512_ranges, ToRanges)}},
        .error_codes = rate_errors,
        .check = CheckOutput("/outputs/dmx512", kWscUniverses)},

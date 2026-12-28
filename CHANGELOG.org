@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The schema of =/info= describes every value, also those inside the lists, and the help text of the USB DMX channel ranges no longer names a setting that does not exist.
 
 * 0.4.8 (2026-12-28)
 - Two tests no longer fail on Windows or on a busy computer, which stopped the packages from being built.

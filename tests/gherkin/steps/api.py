@@ -275,6 +275,23 @@ def step_all_bounded(context):
     check(context.world.server.get("/schema/cfg"), "")
 
 
+@step('the schema describes every value of "{path:Path}"')
+def step_all_described(context, path):
+    def check(schema, value, at):
+        assert schema.get("description") or "properties" in schema, at
+        if isinstance(value, dict) and "properties" in schema:
+            for key, member in value.items():
+                assert key in schema["properties"], f"{at}/{key}"
+                check(schema["properties"][key], member, f"{at}/{key}")
+        elif isinstance(value, list) and "items" in schema:
+            for member in value:
+                check(schema["items"], member, f"{at}/*")
+    server = context.world.server
+    value = server.value(path)
+    assert value, path
+    check(server.get(f"/schema{path}"), value, path)
+
+
 # Requests in detail
 
 

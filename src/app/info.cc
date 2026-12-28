@@ -17,6 +17,7 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "libwsc/status_macros.h"
+#include "src/app/info_schema.h"
 #include "src/common/host_port.h"
 #include "src/core/version.h"
 #include "src/midi/midi.h"
@@ -79,15 +80,6 @@ const char* Name(IdentityWarningKind kind) {
   }
   return "unknown";
 }
-
-Json Object(Json properties) {
-  return {{"type", "object"}, {"properties", std::move(properties)}};
-}
-
-const Json kString = {{"type", "string"}};
-const Json kInteger = {{"type", "integer"}};
-const Json kArray = {{"type", "array"}};
-const Json kObject = {{"type", "object"}};
 
 }  // namespace
 
@@ -307,43 +299,35 @@ absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
                                  const ServerStatus& status,
                                  const Metrics& metrics,
                                  const NetworkInterfaces& network) {
-  RETURN_IF_ERROR(info.Register(
-      {.path = "/metrics",
-       .schema = Object({{"since_start", kObject}, {"since_restart", kObject}}),
-       .get = [&metrics] { return MetricsJson(metrics.Read()); },
-       .slow = true}));
-  RETURN_IF_ERROR(info.Register(
-      {.path = "/server",
-       .schema = Object({{"id", kString},
-                         {"name", kString},
-                         {"version", kString},
-                         {"generation", kInteger},
-                         {"started", kString},
-                         {"port", kInteger},
-                         {"api_port", kInteger},
-                         {"last_restart", {{"type", {"object", "null"}}}}}),
-       .get = [id = server_id.ToString(), &name, &status] {
-         Json server = status.ToJson();
-         server["id"] = id;
-         server["name"] = name.Get();
-         server["version"] = Version();
-         return server;
-       }}));
   RETURN_IF_ERROR(
-      info.Register({.path = "/config",
-                     .schema = Object({{"pending_restart", kArray},
-                                       {"api_restart", {{"type", "boolean"}}}}),
-                     .get = [&store] {
-                       Json pending = store.PendingRestart();
-                       bool api = false;
-                       for (const Json& value : pending) {
-                         api = api || value["api"] == true;
-                       }
-                       return Json({{"pending_restart", std::move(pending)},
-                                    {"api_restart", api}});
+      info.Register({.path = "/metrics",
+                     .schema = info_schema::Metrics(),
+                     .get = [&metrics] { return MetricsJson(metrics.Read()); },
+                     .slow = true}));
+  RETURN_IF_ERROR(
+      info.Register({.path = "/server",
+                     .schema = info_schema::Server(),
+                     .get = [id = server_id.ToString(), &name, &status] {
+                       Json server = status.ToJson();
+                       server["id"] = id;
+                       server["name"] = name.Get();
+                       server["version"] = Version();
+                       return server;
                      }}));
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/config", .schema = info_schema::Config(), .get = [&store] {
+         Json pending = store.PendingRestart();
+         bool api = false;
+         for (const Json& value : pending) {
+           api = api || value["api"] == true;
+         }
+         return Json(
+             {{"pending_restart", std::move(pending)}, {"api_restart", api}});
+       }}));
   return info.Register(
-      {.path = "/interfaces", .schema = kArray, .get = [&network] {
+      {.path = "/interfaces",
+       .schema = info_schema::Interfaces(),
+       .get = [&network] {
          Json list = Json::array();
          for (const NetworkInterfaces::Listed& listed : network.All()) {
            Json entry = {{"name", listed.name},
@@ -363,25 +347,24 @@ absl::Status RegisterProcessInfo(config::LiveTree& info, const Uuid& server_id,
 absl::Status RegisterGenerationInfo(config::LiveNodes& info,
                                     GenerationInfo sources) {
   const auto wall = std::make_shared<const WallTime>(sources.clock);
-  RETURN_IF_ERROR(info.Register(
-      {.path = "/sessions", .schema = kArray, .get = [&ws = sources.ws, wall] {
-         std::vector<WsServer::SessionInfo> sessions = ws.Sessions();
-         for (auto& s : sessions) {
-           s.since = wall->Of(s.since);
-         }
-         return SessionsJson(sessions);
-       }}));
-  RETURN_IF_ERROR(info.Register(
-      {.path = "/usb_dmx",
-       .schema = Object({{"devices", kArray}, {"warnings", kArray}}),
-       .get = [&usb_dmx = sources.usb_dmx] {
-         return UsbDmxJson(usb_dmx.Table());
-       }}));
+  RETURN_IF_ERROR(info.Register({.path = "/sessions",
+                                 .schema = info_schema::Sessions(),
+                                 .get = [&ws = sources.ws, wall] {
+                                   std::vector<WsServer::SessionInfo> sessions =
+                                       ws.Sessions();
+                                   for (auto& s : sessions) {
+                                     s.since = wall->Of(s.since);
+                                   }
+                                   return SessionsJson(sessions);
+                                 }}));
+  RETURN_IF_ERROR(info.Register({.path = "/usb_dmx",
+                                 .schema = info_schema::UsbDmx(),
+                                 .get = [&usb_dmx = sources.usb_dmx] {
+                                   return UsbDmxJson(usb_dmx.Table());
+                                 }}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/midi",
-       .schema = Object({{"devices", kArray},
-                         {"outputs", {{"type", "object"}}},
-                         {"inputs", {{"type", "object"}}}}),
+       .schema = info_schema::Midi(),
        .get = [&midi = sources.midi, &devices = sources.midi_devices] {
          return Json{{"devices", devices.Entries()},
                      {"outputs", MidiJson(midi.Outputs())},
@@ -389,9 +372,7 @@ absl::Status RegisterGenerationInfo(config::LiveNodes& info,
        }}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/rdm",
-       .schema = Object({{"uid", kString},
-                         {"rdmnet_broker", {{"type", {"string", "null"}}}},
-                         {"devices", kArray}}),
+       .schema = info_schema::Rdm(),
        .get = [&rdm = sources.rdm, rdmnet = sources.rdmnet, wall] {
          // The devices live on the output's strand. Shared: the post may run
          // after a timed-out wait.
@@ -413,11 +394,7 @@ absl::Status RegisterGenerationInfo(config::LiveNodes& info,
        }}));
   RETURN_IF_ERROR(info.Register(
       {.path = "/placement",
-       .schema = Object({{"id", kString},
-                         {"port", {{"type", "integer"}}},
-                         {"outputs", kArray},
-                         {"networks", kArray},
-                         {"dongles", kArray}}),
+       .schema = info_schema::Placement(),
        .get = [&usb_dmx = sources.usb_dmx, &network = sources.network,
                id = std::move(sources.id), port = sources.port,
                outputs = std::move(sources.outputs)] {
@@ -428,28 +405,31 @@ absl::Status RegisterGenerationInfo(config::LiveNodes& info,
                             LocalNetworks({})),
                         .dongles = DonglesOf(usb_dmx.Table())});
        }}));
-  RETURN_IF_ERROR(info.Register(
-      {.path = "/peers", .schema = kArray, .get = [peers = sources.peers] {
-         Json list = Json::array();
-         if (peers != nullptr) {
-           for (const Reach& reach : peers->Known()) {
-             list.push_back(ToJson(reach));
-           }
-         }
-         return list;
-       }}));
-  for (const auto& [path, table] :
-       {std::pair{"/dmx512", &sources.dmx512_devices},
-        std::pair{"/osc", &sources.osc_devices},
-        std::pair{"/sacn", &sources.sacn_devices}}) {
-    RETURN_IF_ERROR(info.Register(
-        {.path = path, .schema = Object({{"devices", kArray}}), .get = [table] {
-           return Json{{"devices", table->Entries()}};
-         }}));
-  }
+  RETURN_IF_ERROR(info.Register({.path = "/peers",
+                                 .schema = info_schema::Peers(),
+                                 .get = [peers = sources.peers] {
+                                   Json list = Json::array();
+                                   if (peers != nullptr) {
+                                     for (const Reach& reach : peers->Known()) {
+                                       list.push_back(ToJson(reach));
+                                     }
+                                   }
+                                   return list;
+                                 }}));
+  const auto devices = [&info](std::string path, Json schema,
+                               const DeviceTable& table) {
+    return info.Register(
+        {.path = std::move(path), .schema = std::move(schema), .get = [&table] {
+           return Json{{"devices", table.Entries()}};
+         }});
+  };
+  RETURN_IF_ERROR(
+      devices("/dmx512", info_schema::Dmx512(), sources.dmx512_devices));
+  RETURN_IF_ERROR(devices("/osc", info_schema::Osc(), sources.osc_devices));
+  RETURN_IF_ERROR(devices("/sacn", info_schema::Sacn(), sources.sacn_devices));
   return info.Register(
       {.path = "/artnet",
-       .schema = Object({{"devices", kArray}, {"broadcast", kArray}}),
+       .schema = info_schema::Artnet(),
        .get = [&devices = sources.artnet_devices, &network = sources.network] {
          Json broadcast = Json::array();
          const auto current = network.current();  // keeps the list alive
@@ -461,6 +441,10 @@ absl::Status RegisterGenerationInfo(config::LiveNodes& info,
 }
 
 namespace {
+
+Json Object(Json properties) {
+  return {{"type", "object"}, {"properties", std::move(properties)}};
+}
 
 using Streams = std::span<UniverseStream* const>;
 

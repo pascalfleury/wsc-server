@@ -38,6 +38,7 @@
 #include "src/common/config_error.h"
 #include "src/config/config_store.h"
 #include "src/config/param.h"
+#include "src/config/schema_check.h"
 #include "src/memory/frame_pool.h"
 #include "src/platform/net_interfaces.h"
 #include "src/usb_dmx/usb_dmx_config.h"
@@ -437,6 +438,23 @@ TEST_F(AppTest, RunReturnsAtOnceWhenStopWasAlreadyRequested) {
   EXPECT_TRUE((*app)->Run(stop.get_token()).ok());
 }
 
+// The USB output has no `merge` of its own.
+TEST_F(AppTest, RangesSayHowTheOtherChannelsMerge) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  const auto text = [&](std::string_view path) {
+    return (*app)
+        ->store()
+        .Schema(path)
+        .value()["description"]
+        .get<std::string>();
+  };
+  EXPECT_THAT(text("/outputs/sacn/ranges"),
+              testing::HasSubstr("every range merge as `merge` says and hold"));
+  EXPECT_THAT(text("/outputs/dmx512/ranges"),
+              testing::HasSubstr("every range merge htp and hold"));
+}
+
 TEST_F(AppTest, RunReturnsWhenStopIsRequestedFromAnotherThread) {
   const auto app = App::Create(options_);
   ASSERT_TRUE(app.ok()) << app.status();
@@ -472,6 +490,23 @@ class RunningApp {
   absl::Status result_;
   std::thread thread_;
 };
+
+// Every value of the running server's info tree is in its schema.
+TEST_F(AppTest, InfoSchemasDescribeTheirValues) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  // One setting that waits for a restart.
+  ASSERT_TRUE(
+      (*app)->store().Patch("/outputs/sacn/merge", config::Json("ltp")).ok());
+  const config::Json info = (*app)->info().Get("").value();
+  EXPECT_EQ(info["config"]["pending_restart"].size(), 1u);
+  for (const config::ValueError& error :
+       config::CheckSchema((*app)->info().Schema("").value(), info, "")) {
+    ADD_FAILURE() << error.path << ": " << error.message;
+  }
+}
 
 TEST_F(AppTest, RestartBuildsANewGenerationFromTheSavedSettings) {
   const auto app = App::Create(options_);

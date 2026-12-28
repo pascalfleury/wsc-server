@@ -170,6 +170,8 @@ A =cfg= patch applies fully or not at all:
 
 A =state= patch goes to the nodes it reaches, each node's handler getting its own part as a merge patch of its subtree; a patch above several nodes is split among them. A key that reaches no node fails the patch (=validation_failed=), and so does a node without a handler (=read_only=). The nodes apply their parts one after the other: =state= has no transactions, and each node's handler checks its own part. The answer is the value at the path afterwards.
 
+The =info= schemas carry a =description= for each value, also for the entries of the lists (=src/app/info_schema.h=), so a client can label what it shows. Only the counters of =/info/metrics= are described as a whole. In =cfg= and =state=, each setting has one, but not each part inside it.
+
 Every response carries the server's ID (=/info/server/id=) in =X-WSC-Server-Id=, so a client sees at once when an address now reaches another server.
 
 =cfg= has a revision number, returned as the =ETag=. A write may carry =If-Match=: a stale revision fails with 412 (=stale_revision=), so two clients cannot overwrite each other unknowingly. Each change raises the revision by 1. It starts at a random number when the process starts, so that one read before never matches by chance.
