@@ -1,5 +1,6 @@
 # Sources: FUNCTIONAL.org F-40, F-41, ADAPTERS.org "MidiToWsc", CONFIG.org;
 # src/translators/midi/midi_to_wsc.cc, src/midi/midi.cc, src/midi_ports/*
+@unit
 Feature: MIDI input as feedback
 
   Background:

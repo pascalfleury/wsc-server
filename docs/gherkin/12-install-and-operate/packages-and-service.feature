@@ -1,5 +1,6 @@
 # Sources: FUNCTIONAL.org F-80..F-82, PLATFORM.org, D-41, D-42; packaging/*,
 # cmake/Packaging.cmake, src/service/service_*.cc
+@checked_elsewhere
 Feature: Packages and the service
   The packages install the server as a service of the operating system. It
   stays off until the user turns it on.

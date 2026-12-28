@@ -44,6 +44,17 @@ def encode_sync(cid, address, sequence=0):
     return _ACN + _length(2 + len(root)) + root
 
 
+def encode_discovery(cid, universes, page=0, last=0, name=b"Gherkin console"):
+    """A page of the list of the universes that a source sends."""
+    listed = struct.pack("!IBB", 1, page, last) + struct.pack(
+        f"!{len(universes)}H", *universes)
+    framing = (struct.pack("!I64sI", 2, name, 0) +
+               _length(2 + len(listed)) + listed)
+    root = struct.pack("!I", 8) + cid.bytes + _length(
+        2 + len(framing)) + framing
+    return _ACN + _length(2 + len(root)) + root
+
+
 def decode(packet):
     """A data packet, or None for all others."""
     if packet[:16] != _ACN or packet[18:22] != b"\0\0\0\x04":
@@ -114,6 +125,10 @@ class Console:
 
     def send_sync(self, address):
         self._send(encode_sync(self.cid, address), address)
+
+    def announce(self, universes, **page):
+        """A universe discovery packet, once."""
+        self._send(encode_discovery(self.cid, universes, **page), 64214)
 
     def fall_silent(self):
         with self._lock:

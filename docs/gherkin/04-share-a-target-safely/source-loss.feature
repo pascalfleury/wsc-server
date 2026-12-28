@@ -7,121 +7,167 @@ Feature: What happens when a source is lost
   Rule: A lost source leaves at once
 
     @F-28
-    Scenario Outline: How a source is lost
-      When <event>
-      Then its levels leave the merge immediately
-
-      Examples:
-        | event                                                       |
-        | a client closes its session                                 |
-        | a client is silent for more than 5 seconds                  |
-        | the sACN input loses its last source of a universe          |
-        | the link from another WSC server closes                     |
+    Scenario: A client closes its session, and other sources go on
+      Given client A sends sACN universe 5 by multicast with level 100
+      And client B sends sACN universe 5 by multicast with level 200
+      And sACN universe 5 by multicast gets level 200
+      When client B disconnects
+      Then sACN universe 5 by multicast gets level 100 0 to 0.2 seconds later
 
     @F-28
-    Scenario: Other sources go on
-      Given sources A and B on one universe
-      When source A is lost
-      Then the output has the levels of source B alone
+    Scenario: A client is silent for more than 5 seconds
+      Given client A sends sACN universe 5 by multicast with level 100
+      And client B sends sACN universe 5 by multicast with level 200
+      And sACN universe 5 by multicast gets level 200
+      When client B falls silent
+      Then sACN universe 5 by multicast gets level 100 3.9 to 6.3 seconds later
+
+    @F-28
+    Scenario: The sACN input loses its last source of a universe
+      Given the setting "/inputs/sacn/routes" is ["1:5"]
+      And client A sends sACN universe 5 by multicast with level 100
+      And source A sends universe 1 with level 200
+      And sACN universe 5 by multicast gets level 200
+      When source A falls silent
+      Then sACN universe 5 by multicast gets level 100 2.4 to 3.2 seconds later
 
   Rule: The last source of a universe is lost
 
     @F-28 @D-23
     Scenario: Hold is the default
+      The last levels are sent on, once a second.
+
       Given "/outputs/sacn/loss_action" is "hold"
-      When the last source of a universe is lost
-      Then its last levels are sent on, once a second
-      But channels in a range with on_loss "safe_value" go to their safe values
+      And client A sends sACN universe 5 by multicast with level 100
+      When client A disconnects
+      Then sACN universe 5 by multicast is still sent with level 100
+
+    @F-28 @D-23
+    Scenario: Channels with a safe value go to it
+      Given universe 5 of the sACN output has the exclusive range 1 to 10 with on_loss "safe_value" and the safe level 20
+      And client A sends sACN universe 5 by multicast with level 100
+      When client A disconnects
+      Then sACN universe 5 by multicast gets level 20 in the channels 1 to 10
+      And sACN universe 5 by multicast is still sent with level 100 in the channels 11 to 512
 
     @F-28
     Scenario: Release a sACN stream
-      Given "/outputs/sacn/loss_action" is "release"
-      When the last source of a universe is lost
-      Then the server sends 3 packets with the option Stream_Terminated
-      And sends nothing more for this universe
+      Given the setting "/outputs/sacn/loss_action" is "release"
+      And client A sends sACN universe 5 by multicast with level 100
+      When client A disconnects
+      Then sACN universe 5 by multicast ends with Stream_Terminated
+      And sACN universe 5 by multicast got 3 packets with Stream_Terminated
 
     @F-28
     Scenario: Release an Art-Net stream
-      Given "/outputs/artnet/loss_action" is "release"
-      When the last source of a universe is lost
-      Then the server stops sending ArtDmx for it
+      Given the setting "/outputs/artnet/loss_action" is "release"
+      And client A sends Art-Net Port-Address 5 by broadcast with level 100
+      When client A disconnects
+      Then nothing more is sent to Art-Net Port-Address 5 by broadcast
 
-    @F-28
+    @F-28 @unit
     Scenario: A USB DMX port always holds
       When the last source of a USB DMX port is lost
       Then the port keeps its last levels
 
     @F-28
     Scenario: A new source takes a held universe over
-      Given a universe that is held
-      When a source sends levels
-      Then the output has the levels of that source
+      Given client A sends sACN universe 5 by multicast with level 200
+      And client A disconnects
+      And "/state/outputs/sacn/held" has the keys ["5@239.255.0.5:5568"]
+      When client B sends sACN universe 5 by multicast with level 50
+      Then sACN universe 5 by multicast gets level 50
+      And "/state/outputs/sacn/held" is {}
 
   Rule: A held universe can be ended by hand
 
     @F-28
-    Scenario: Held universes are visible
-      Given a universe that is held
-      When a client reads "/api/v1/state/outputs/sacn/held"
-      Then it finds an entry "<universe>@<where>" that says whether a range is locked
-
-    @F-28
-    Scenario: End a held universe
-      Given a universe that is held and has no locked range
-      When a client patches its entry with null
-      Then the stream ends as with the loss action release
+    Scenario: Held universes are visible, and can be ended
+      Given client A sends sACN universe 5 by multicast with level 100
+      When client A disconnects
+      Then "/state/outputs/sacn/held" is {"5@239.255.0.5:5568": {"universe": 5, "where": "239.255.0.5:5568", "locked": false}}
+      When a client removes the entry "/outputs/sacn/held/5@239.255.0.5:5568" of the state
+      Then the change is accepted
+      And sACN universe 5 by multicast ends with Stream_Terminated
+      And "/state/outputs/sacn/held" is {}
 
     @F-29
     Scenario: A locked range keeps the universe
-      Given a held universe with a locked range
-      When a client patches its entry with null
-      Then the change is refused with a message that says "release them first"
+      Given universe 5 of the sACN output has the exclusive range 1 to 10 with on_loss "hold"
+      And the sACN range 1 to 10 of universe 5 by multicast is locked
+      When a client removes the entry "/outputs/sacn/held/5@239.255.0.5:5568" of the state
+      Then the change is refused with the code locked
+      And "/state/outputs/sacn/held" has the keys ["5@239.255.0.5:5568"]
 
     Scenario: An entry can only be ended
-      When a client patches a held entry with anything but null
+      Given client A sends sACN universe 5 by multicast with level 100
+      And client A disconnects
+      And "/state/outputs/sacn/held" has the keys ["5@239.255.0.5:5568"]
+      When a client sends PATCH /api/v1/state/outputs/sacn/held with the body {"5@239.255.0.5:5568": {"locked": true}}
       Then the change is refused with the code end_only
 
   Rule: Parameters of machines
 
     @F-26 @F-29
-    Scenario Outline: Domains that are exclusive
-      Given a parameter whose address begins with "<domain>"
-      Then <behaviour>
+    Scenario Outline: The first source owns a parameter of <domain>
+      Given the setting "/outputs/osc/map" is [{"address": "<domain>.INDEX.position", "message": "param", "path": "/axis/{index}", "on_loss": "hold"}]
+      When client A sends CONTROL_PARAM(<domain>.1.position = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /axis/1 with float32 0.5
+      When client B sends CONTROL_PARAM(<domain>.1.position = F32 0.7) for OSC over UDP at 10.0.0.9:8000
+      Then client B gets STATE_ERROR(CONFIG_ERROR) with the text "another source controls this parameter"
 
       Examples:
-        | domain   | behaviour                                    |
-        | motion   | the first source owns the parameter          |
-        | env      | the first source owns the parameter          |
-        | lighting | any source can write it, and the last one wins |
-        | audio    | any source can write it, and the last one wins |
-        | video    | any source can write it, and the last one wins |
-        | network  | any source can write it, and the last one wins |
+        | domain      |
+        | motion.axis |
+        | env.zone    |
 
     @F-26
-    Scenario: A second source for an owned parameter
-      Given source A owns "motion.axis.1.position"
-      When source B sends a value for it
-      Then source B gets STATE_ERROR(CONFIG_ERROR) with "another source controls this parameter"
+    Scenario Outline: Any source can write a parameter of <domain>, and the last one wins
+      When client A sends CONTROL_PARAM(<domain>.1.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /<domain>/1/level with float32 0.5
+      When client B sends CONTROL_PARAM(<domain>.1.level = F32 0.25) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /<domain>/1/level with float32 0.25
+
+      Examples:
+        | domain   |
+        | lighting |
+        | audio    |
+        | video    |
+        | network  |
 
     @F-29
     Scenario: No loss action is configured
-      Given no target map entry with on_loss for "motion.axis.1.position"
-      When a client sends a value for it to the OSC output
-      Then the server answers STATE_ERROR(CONFIG_ERROR)
+      When client A sends CONTROL_PARAM(motion.axis.1.position = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      Then client A gets STATE_ERROR(CONFIG_ERROR) with the text "a motion or env parameter needs an entry with on_loss"
+      And 10.0.0.9:8000 gets no OSC message
 
     @F-28 @F-29
-    Scenario Outline: The owner is lost
-      Given the map entry has on_loss "<on_loss>"
-      When the owner of the parameter is lost
-      Then <result>
-      And another source can take the parameter
+    Scenario: The owner is lost: the device gets the safe value
+      Another source can take the parameter then.
 
-      Examples:
-        | on_loss    | result                                    |
-        | safe_value | the device gets the safe value of the entry |
-        | hold       | the device gets nothing and keeps its value |
+      Given the setting "/outputs/osc/map" is [{"address": "motion.axis.INDEX.speed", "message": "param", "path": "/axis/{index}", "type": "float32", "on_loss": "safe_value", "safe_value": 0}]
+      And client A sends CONTROL_PARAM(motion.axis.1.speed = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      And 10.0.0.9:8000 gets the OSC message /axis/1 with float32 0.5
+      When client A disconnects
+      Then 10.0.0.9:8000 gets the OSC message /axis/1 with float32 0
+      When client B sends CONTROL_PARAM(motion.axis.1.speed = F32 0.75) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /axis/1 with float32 0.75
+
+    @F-28 @F-29
+    Scenario: The owner is lost: the device keeps its value
+      Given the setting "/outputs/osc/map" is [{"address": "motion.axis.INDEX.speed", "message": "param", "path": "/axis/{index}", "on_loss": "hold"}]
+      And client A sends CONTROL_PARAM(motion.axis.1.speed = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      And 10.0.0.9:8000 gets the OSC message /axis/1 with float32 0.5
+      When client A disconnects
+      Then 10.0.0.9:8000 gets only these OSC messages, in this order
+        | message                  |
+        | /axis/1 with float32 0.5 |
+      When client B sends CONTROL_PARAM(motion.axis.1.speed = F32 0.75) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /axis/1 with float32 0.75
 
     @F-26
     Scenario: Cues are never arbitrated
-      When two sources send cues to the same device
-      Then the device gets all of them
+      When client A sends CONTROL_CUE(motion.cue.1 START) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /motion/cue/1/START
+      When client B sends CONTROL_CUE(motion.cue.1 STOP) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /motion/cue/1/STOP

@@ -146,23 +146,23 @@ CLOSED: [2026-12-22 Tue 00:17]
 - [ ] API authentication (F-72): the access rules (ACL) are still to be decided
 - [X] Packaging per OS (D-41): deb and rpm, a macOS =.pkg=, MSI, built with CPack from the =WSC_*= metadata (=assets/=)
 
-* TODO Phase 12b — Run the Gherkin specification (on a developer's Linux machine)
+* DONE Phase 12b — Run the Gherkin specification (on a developer's Linux machine)
 The scenarios of [[file:gherkin/README.org][docs/gherkin/]] run against the real =wsc-server= program. Not in CTest, so CI never runs them; they add no dependency to the build.
 - Tool: =behave= (Python), pinned, in a venv under =build/=. It reads all 40 files as they are, =Rule= included, filters by tag, and lists steps without code. pytest-bdd would stop at the first of those. A C++ runner (cucumber-cpp, CWT-Cucumber) would need a new vcpkg package and a rebuild for each changed step, and =tests/interop/servers.py= already starts servers from Python.
 - Private networks: =podman unshare unshare --net --mount= gives each run two networks of its own, without root, so that multicast and broadcast never reach a real lighting network. Each server has a host of its own on them (10.0.0.1, 10.0.0.2), the consoles and devices are at 10.0.0.9. The system's D-Bus (Avahi), USB, serial and MIDI devices are hidden from the servers. (Plain =unshare= and =bwrap= are blocked on Ubuntu 24.04.)
-- The scenarios' wording is the largest part of the work: 1393 cases, with each Examples row counted, have about 2000 different step texts, and 1748 of them are used once. Steps with the same meaning get the same words and take values as parameters; the meaning of a scenario does not change.
-- What a separate process cannot show stays with the C++ tests and gets the tag =@unit=: USB DMX and RDM widgets (they need a USB device in the kernel), Windows and macOS, installed packages, memory use, exact line timing. The run leaves out =@unit= and =@not_built=.
+- Steps with the same meaning have the same words and take values as parameters (the rules are in the README of the scenarios).
+- What a separate process cannot show stays with the C++ tests and gets the tag =@unit=: USB DMX and RDM widgets (they need a USB device in the kernel), Windows and macOS, memory use, exact line timing. The packages, the service and the qualities have =@checked_elsewhere=. The run leaves these two and =@not_built= out.
 Steps, each one usable by itself:
 - [X] Frame: =tests/gherkin/= with =run.sh= (venv, private networks, =behave=; passes on tags and paths), =environment.py= (a fresh server and state directory for each scenario, stopped cleanly after it), and a link to =docs/gherkin/=, since =behave= wants the steps beside the features. =Process= of =servers.py= is made usable without =unittest=
 - [X] First use case, =06-keep-a-legacy-sacn-console= (46 cases run, 1 is =@unit=): needs only sockets and shows whether the wording rules work
-- [ ] =@unit= tags in all folders, and a check that lists the steps that have no code yet
-- [ ] =11-configure-the-server= (188 cases): HTTP only
-- [ ] =02-control-from-a-wsc-console= (299 cases): a WSC client in Python for WebSocket, with packets built from the scenario; WebRTC cases stay =@unit=
-- [ ] =03=, =04= and the sACN, Art-Net and OSC files of =05=: receivers for the three protocols
-- [ ] =07=, =09= and =10=: feedback, device lists, and several servers at once. MIDI through ALSA's sequencer, if it can be opened from the private network's user; mDNS needs an =avahi-daemon= of its own there, else =@unit=
-- [ ] =01=, =08= (Art-Net gateways only), =12= (command line, state directory, log) and =13=
-- [ ] The decision in DECISIONS.org
-- Milestone: =tests/gherkin/run.sh= passes, with every scenario either run or tagged =@unit= or =@not_built=
+- [X] =@unit= tags in all folders, and a check that lists the steps that have no code: =run.sh --dry-run=
+- [X] =11-configure-the-server=: HTTP only
+- [X] =02-control-from-a-wsc-console=: a WSC client in Python for WebSocket, with packets built from the scenario; the WebRTC cases are =@unit=
+- [X] =03=, =04= and the sACN, Art-Net and OSC files of =05=: receivers for the three protocols
+- [X] =07=, =09= and =10=: feedback, device lists, and several servers at once, with an =avahi-daemon= of their own for mDNS. MIDI is =@unit=
+- [X] =01=, =08= (Art-Net gateways only), =12= (command line, state directory, log, counters) and =13=
+- [X] The decision: D-50
+- Milestone: =tests/gherkin/run.sh= passes, with every scenario either run or tagged =@unit=, =@checked_elsewhere= or =@not_built= (1071 of 1451 cases run)
 
 * TODO Phase 13 — Remaining protocols (F-51)
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)

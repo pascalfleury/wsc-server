@@ -1,4 +1,5 @@
 # Sources: DATAPATH.org, D-26; src/memory/frame_pool.cc, frame_pool.h
+@unit
 Feature: Memory for received packets
   Received packets live in pooled frames that are reused, so that steady
   traffic allocates nothing.

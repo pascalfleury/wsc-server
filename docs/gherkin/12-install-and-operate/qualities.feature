@@ -1,5 +1,6 @@
 # Sources: FUNCTIONAL.org "Non-functional" N-01..N-06, F-80, CODING.org,
 # PLATFORM.org "CI", D-02, D-25, D-30, D-32; .github/workflows/ci.yml
+@checked_elsewhere
 Feature: Qualities of the program
   Rules for the program as a whole. Tools check them, not a client.
 

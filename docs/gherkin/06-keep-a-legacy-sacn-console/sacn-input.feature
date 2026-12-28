@@ -73,10 +73,10 @@ Feature: A sACN console drives WSC outputs
     Scenario: The input is a source among others
       Given the setting "/inputs/sacn/routes" is ["1:5"]
       And source A sends universe 1 with level 100 in the channels 1 to 256 and the priority 100
-      When a WSC client sends sACN universe 5 by multicast with level 50 and the priority 100
+      When client A sends sACN universe 5 by multicast with level 50 and the priority 100
       Then sACN universe 5 by multicast gets level 50 in the channels 257 to 512
       And sACN universe 5 by multicast gets level 100 in the channels 1 to 256
-      When a WSC client sends sACN universe 5 by multicast with level 50 and the priority 101
+      When client A sends sACN universe 5 by multicast with level 50 and the priority 101
       Then sACN universe 5 by multicast gets level 50
 
   Rule: Receiving
@@ -285,5 +285,5 @@ Feature: A sACN console drives WSC outputs
   @F-32
   Scenario: A chain of servers keeps the levels
     Given server B has the setting "/inputs/sacn/routes" with the value ["5:artnet/3"]
-    When a WSC client sends sACN universe 5 by multicast with a ramp of levels and the priority 100
+    When client A sends sACN universe 5 by multicast with a ramp of levels and the priority 100
     Then Art-Net Port-Address 3 by broadcast gets a ramp of levels

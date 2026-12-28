@@ -3,56 +3,87 @@
 # rdm_transactions.cc, src/rdm/discovery.cc, src/usb_dmx/widget_rdm.cc
 Feature: RDM devices are found and watched
 
-  Background:
-    Given "/outputs/rdm/enabled" is true
-
   Rule: The list of devices
 
     @F-42 @F-53
     Scenario: DISCOVER
-      When a client sends STATE_QUERY(DISCOVER) with the protocol RDM
-      Then it gets at once the known devices of that way as a JSON list
-      And each entry has "protocol": "rdm", the UID as "id" and an "address"
+      Given an Art-Net gateway with the RDM device 6574:00000001
+      When client A sends STATE_QUERY(DISCOVER) for RDM over UDP
+      Then client A gets STATE_ANSWER(SUCCESS) with the data [{"protocol": "rdm", "id": "6574:00000001", "address": {"ip": "10.0.0.9", "port_address": 5}}]
 
-    Scenario Outline: Address of an entry
+    @unit
+    Scenario Outline: Address of an entry behind <way>
       Then a device behind <way> has the address keys <keys>
 
       Examples:
         | way                   | keys                 |
-        | an Art-Net gateway    | ip, port_address     |
         | a USB DMX interface   | usb_id, port_id      |
         | an RDMnet gateway     | gateway, endpoint    |
 
     @F-41 @F-53
     Scenario: Changes are feedback
-      When a device appears, moves to another port or disappears
-      Then the sessions get feedback with the source "rdm" and its UID
+      Given an Art-Net gateway with the RDM device 6574:00000001
+      And client A is connected
+      When the gateway gets the RDM device 6574:00000002
+      Then client A gets the feedback {"source": "rdm", "id": "6574:00000002", "value": {"protocol": "rdm", "id": "6574:00000002", "address": {"ip": "10.0.0.9", "port_address": 5}}}
+      When the gateway loses the RDM device 6574:00000002
+      Then client A gets the feedback {"source": "rdm", "id": "6574:00000002", "value": null}
 
   Rule: Art-Net gateways
 
     @F-43 @F-53
-    Scenario: Tables of devices
-      Given a node whose ArtPollReply says that it does RDM
-      Then the server asks each of its output ports for its table every 10 seconds
-      And a table that the node sends without being asked counts as well
+    Scenario: The server asks for the tables
+      It asks each output port of a node whose ArtPollReply says that it does
+      RDM.
+
+      Given an Art-Net gateway with the RDM device 6574:00000001
+      Then the gateway is asked for the table of Port-Address 5 every 10 seconds
+
+    @F-43
+    Scenario: A node that does no RDM
+      Given the setting "/outputs/rdm/enabled" is true
+      And an Art-Net node that plays the Port-Addresses 5
+      And "/info/artnet/devices" has 1 entries
+      When nothing changes for 1 seconds
+      Then the node is asked for no table
 
     @F-53
-    Scenario Outline: A device leaves the list
-      When <event>
-      Then the device is gone
+    Scenario: A table that comes without being asked counts as well
+      The gateway in this scenario does not answer the server's questions.
 
-      Examples:
-        | event                                              |
-        | its port sends a complete table without it         |
-        | its port sent no table for 35 seconds              |
+      Given an Art-Net gateway with the RDM device 6574:00000001 that sends no tables
+      When the gateway sends its table
+      Then "/info/rdm/devices" has 1 entries
+
+    @F-53
+    Scenario: A port that sent no table for 35 seconds
+      Given an Art-Net gateway with the RDM device 6574:00000001
+      When the gateway sends no tables any more
+      And nothing changes for 24 seconds
+      Then "/info/rdm/devices" has 1 entries
+      When nothing changes for 12 seconds
+      Then "/info/rdm/devices" is []
 
     @F-43
     Scenario: Lines without RDM
-      Given "/outputs/rdm/exclude" has the Port-Address 3
-      Then the server sends no RDM to the Port-Address 3
+      Given the setting "/outputs/rdm/exclude" is [5]
+      And the setting "/outputs/rdm/enabled" is true
+      And an Art-Net gateway at the Port-Addresses 5 and 6 with one RDM device each
+      Then "/info/rdm/devices" has 1 entries
+      And the gateway is asked for no table of Port-Address 5
 
     @D-48
-    Scenario Outline: Limits against wrong tables
+    Scenario: Too many devices
+      A table that would make more is dropped.
+
+      Given the setting "/limits/rdm_devices" is 1
+      And the setting "/outputs/rdm/enabled" is true
+      And an Art-Net gateway at the Port-Addresses 5 and 6 with one RDM device each
+      Then "/info/rdm/devices" has 1 entries
+      And the log says "(/limits/rdm_devices)"
+
+    @D-48 @unit
+    Scenario Outline: Limits against wrong tables: <limit>
       Then the server keeps at most <limit>
 
       Examples:
@@ -60,8 +91,8 @@ Feature: RDM devices are found and watched
         | 1024 ports                                    |
         | 16 tables for one Port-Address                |
         | 512 devices in one table                      |
-        | "/limits/rdm_devices" devices in all          |
 
+  @unit
   Rule: USB DMX interfaces
 
     @F-43
@@ -115,13 +146,32 @@ Feature: RDM devices are found and watched
 
     @F-40 @F-41
     Scenario: Somebody changes a device at its front panel
-      Given a device on an Art-Net or USB line
-      When its parameter changes
-      Then the server learns it by asking for QUEUED_MESSAGE
-      And the sessions get {"source": "rdm", "id": "<uid>", "sub_device": 0, "parameter": "00f0", "value": "000a"}
+      The server learns it by asking for QUEUED_MESSAGE.
+
+      Given an Art-Net gateway with the RDM device 6574:00000001
+      And client A is connected
+      When the device then has 00 0A for GET 00F0 in its queue
+      Then client A gets the feedback {"source": "rdm", "id": "6574:00000001", "sub_device": 0, "parameter": "00f0", "value": "000a"}
 
     @F-40
     Scenario: The queues are asked in turns
-      Then each line without waiting requests asks one of its devices each second
-      And a device that says that it has more is asked again at once
-      And a device that refuses QUEUED_MESSAGE is not asked any more
+      Each line without waiting requests asks one of its devices each second.
+
+      Given an Art-Net gateway with the RDM devices 6574:00000001 and 6574:00000002
+      When nothing changes for 7 seconds
+      Then the queue of the device 6574:00000001 was asked every 1.9 to 2.3 seconds
+      And the queue of the device 6574:00000002 was asked every 1.9 to 2.3 seconds
+
+    @F-40
+    Scenario: A device that has more is asked again at once
+      Given an Art-Net gateway with the RDM device 6574:00000001
+      And client A is connected
+      When messages about 5 parameters are in the queue of the device
+      Then client A gets the values of 5 parameters within 0.5 seconds
+
+    @F-40
+    Scenario: A device that refuses QUEUED_MESSAGE is not asked again
+      Given an Art-Net gateway with the RDM device 6574:00000001
+      And the device has no queue
+      When nothing changes for 5 seconds
+      Then the queue of the device 6574:00000001 was asked once

@@ -1,6 +1,7 @@
 """Real processes and sockets for the interop and the Gherkin tests."""
 
 import json
+import os
 import pathlib
 import signal
 import socket
@@ -20,7 +21,8 @@ def free_port():
 
 
 class Process:
-    """A program that listens on a TCP port, once this returns."""
+    """A program that listens on a TCP port, once this returns. Without a
+    port it only has started."""
 
     def __init__(self, name, args, port, stop_status=0, breaks=False,
                  host="127.0.0.1", **popen):
@@ -35,6 +37,8 @@ class Process:
             args, stdout=self.log, stderr=subprocess.STDOUT, **popen)
         self.name = name
         self.stop_status = stop_status
+        if port is None:
+            return
         deadline = time.monotonic() + WAIT
         while time.monotonic() < deadline and self.process.poll() is None:
             try:
@@ -44,6 +48,11 @@ class Process:
                 time.sleep(0.05)
         self.stop()
         raise AssertionError(f"{name} does not listen on port {port}")
+
+    def output(self):
+        """What it has printed so far."""
+        size = os.fstat(self.log.fileno()).st_size
+        return os.pread(self.log.fileno(), size, 0).decode(errors="replace")
 
     def stop(self):
         """Stops it and prints its log; fails on a wrong exit status."""

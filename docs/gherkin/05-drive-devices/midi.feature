@@ -1,5 +1,6 @@
 # Sources: FUNCTIONAL.org F-50, F-56, ADAPTERS.org, CONFIG.org, D-24, D-43;
 # src/outputs/midi/*, src/midi/midi.cc, src/midi_ports/*, src/app/settings.cc
+@unit
 Feature: MIDI output: notes, controllers, programs and MIDI Show Control
   Cues and parameters become MIDI messages on the computer's MIDI ports.
 

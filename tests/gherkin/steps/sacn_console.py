@@ -1,6 +1,5 @@
 """sACN consoles that send to the server."""
 
-import socket
 import time
 
 from behave import step
@@ -116,9 +115,8 @@ def step_nothing_back(context, name):
     assert not back, back
 
 
-@step("another program has UDP port {port:d} of the server's computer")
-def step_port_taken(context, port):
-    with context.world.hosts["A"].inside():
-        taken = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    context.world.on_end(taken.close)
-    taken.bind(("0.0.0.0", port))
+@step('the setting "/inputs/sacn/routes" is a route from each universe'
+      ' {first:d} to {last:d} to universe {to:d}')
+def step_many_routes(context, first, last, to):
+    context.world.set("/inputs/sacn/routes",
+                      [f"{u}:{to}" for u in range(first, last + 1)])

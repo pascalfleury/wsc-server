@@ -2,192 +2,318 @@
 # src/config/*, src/app/settings.cc, settings.h
 Feature: Settings
   All settings are one JSON tree, "cfg". The operator changes it through the
-  API, and the server keeps it across restarts.
+  API, and the server keeps it across restarts. The tree "state" has the values
+  of the running server that a client may change, and "info" has facts.
 
-  Rule: Three trees
-
-    @F-70 @D-39
-    Scenario Outline: What each tree holds
-      Then the tree "<tree>" holds <content> and is written by <writer>
-
-      Examples:
-        | tree  | content                                             | writer                           |
-        | cfg   | the settings that the operator chose                | the API and the command line     |
-        | state | values of the running server that a client may change | the API and the server         |
-        | info  | facts that can only be read                         | the server                       |
-
-    @D-39
-    Scenario: The server does not change the settings by itself
-      Then "cfg" changes only when the operator asks for it
+  @D-39
+  Scenario: The server does not change the settings by itself
+    Given a client notes the revision of the settings
+    When a client restarts the server
+    And client A sends sACN universe 5 by multicast with level 100
+    Then the revision is 0 higher
+    And there is no file "config.json" in the state directory
 
   Rule: Each value comes from a layer
 
     @F-71 @D-39
-    Scenario Outline: The first layer that has the value counts
-      Given a value with the default 1, <flag> on the command line and <stored>
-      Then the server uses <used>
+    Scenario: The default
+      Then "/outputs/sacn/loss_action" is "hold"
 
-      Examples:
-        | flag   | stored    | used |
-        | none   | none      | 1    |
-        | 2      | none      | 2    |
-        | 2      | 3 stored  | 3    |
-        | none   | 3 stored  | 3    |
+    @F-71 @D-39
+    Scenario: The command line counts before the default
+      Given the command line has "--sacn_loss_action=release"
+      Then "/outputs/sacn/loss_action" is "release"
+
+    @F-71 @D-39
+    Scenario: The stored value counts before the command line
+      Given the command line has "--sacn_loss_action=release"
+      And the setting "/outputs/sacn/loss_action" is "hold"
+      Then "/outputs/sacn/loss_action" is "hold"
 
     @D-39
     Scenario: A flag that is set to its default
-      When the server starts with "--sacn_merge=htp"
-      Then the flags layer has no value for it
+      Given the command line has "--sacn_merge=htp"
+      Then the flags layer has "/outputs/sacn/merge" with the value null
 
     @D-39
     Scenario: Remove a stored value
-      When a client patches a setting with null
-      Then the stored value is gone, and the flag or the default counts again
+      Given the command line has "--sacn_loss_action=release"
+      And the setting "/outputs/sacn/loss_action" is "hold"
+      When a client sets "/outputs/sacn/loss_action" to null
+      Then the change is accepted
+      And the stored layer has "/outputs/sacn/loss_action" with the value null
+      And "/outputs/sacn/loss_action" is "release"
 
   Rule: A change is checked, saved and then applied
 
     @F-71
     Scenario: All or nothing
-      When a client sends a patch with one good and one bad value
-      Then nothing changes, and the answer lists every value that was refused
+      When a client sends PATCH /api/v1/cfg with the body {"server": {"name": "stage", "port": 70000}, "outputs": {"sacn": {"merge": "xtp"}}}
+      Then the answer has the status 400 and the code validation_failed
+      And the answer has "/error/params/count" with the value 2
+      And the stored layer has "/server/name" with the value null
 
     @F-71
-    Scenario: Saved before applied
-      When a client changes a setting
-      Then it is written to "config.json" in the state directory, and only then the server uses it
+    Scenario: A change is written to the state directory
+      When a client sets "/server/name" to "stage"
+      Then the file "config.json" has "/server/name" with the value "stage"
+      When the server program starts again
+      Then "/server/name" is "stage"
 
     @F-71
     Scenario: The disk is full
-      Given "config.json" cannot be written
-      When a client changes a setting
-      Then the answer has the code internal and the setting does not change
+      Given a client sets "/server/name" to "stage"
+      And nothing can be written to the state directory
+      When a client sets "/server/name" to "other"
+      Then the answer has the status 500 and the code internal
+      And "/server/name" is still "stage"
 
+    @unit
     Scenario: A crash while saving
       Then "config.json" is always the old or the new file, never a part
 
     Scenario: Nothing changed
-      When a client sends a value that is already stored
-      Then the revision stays the same and nothing is written
+      Given a client sets "/server/name" to "stage"
+      And a client notes the revision of the settings
+      When a client sets "/server/name" to "stage"
+      Then the change is accepted
+      And the revision is 0 higher
 
     @F-71
     Scenario Outline: Codes of refused values
-      When a client sends a value that <fault>
+      When a client sets "<path>" to <value>
       Then the change is refused with the code <code>
 
       Examples:
-        | fault                             | code                 |
-        | has the wrong JSON type           | type                 |
-        | is none of the allowed ones       | enum                 |
-        | is too small                      | minimum              |
-        | is too large                      | maximum              |
-        | is too short a text               | minLength            |
-        | is too long a text                | maxLength            |
-        | does not have the needed form     | pattern              |
-        | misses a key that must be there   | required             |
-        | has a key that nobody knows       | additionalProperties |
-        | is a list with too many items     | maxItems             |
-        | is an object with too many keys   | maxProperties        |
+        | path                      | value                                     | code                 |
+        | /server/port              | "4515"                                    | type                 |
+        | /outputs/sacn/merge       | "xtp"                                     | enum                 |
+        | /server/port              | -1                                        | minimum              |
+        | /server/port              | 65536                                     | maximum              |
+        | /server/name              | ""                                        | minLength            |
+        | /outputs/wsc/next         | "http://10.0.0.2"                         | pattern              |
+        | /outputs/sacn/ranges      | {"1": [{"first": 1, "last": 2}]}          | required             |
+        | /server/colour            | "red"                                     | additionalProperties |
+
+    @F-71
+    Scenario: A text that is too long
+      When a client sets "/server/name" to a text of 63 characters
+      Then the change is accepted
+      When a client sets "/server/name" to a text of 64 characters
+      Then the change is refused with the code maxLength
+
+    @F-71
+    Scenario: A list or a table that is too large
+      When a client sets "/server/api_hosts" to a list of 17 times "a.example"
+      Then the change is refused with the code maxItems
+      When a client sets "/usb_dmx/devices" to a table of 65 keys with {"rdm": false}
+      Then the change is refused with the code maxProperties
 
     Scenario: Every setting has limits
-      Then each text, number, list and table of the settings has a largest size in its schema
+      Then every value of the settings has a largest size in the schema
 
   Rule: Most settings wait for a restart
 
     @F-71 @D-48
-    Scenario Outline: When a setting applies
-      When a client changes "<path>"
-      Then it applies <when>
+    Scenario Outline: A setting that applies at once
+      When a client sets "<path>" to <value>
+      Then the change is accepted
+      And "<path>" does not wait for a restart
 
       Examples:
-        | path                                | when                                |
-        | /server/name                        | at once                             |
-        | /server/keepalive_id                | at once                             |
-        | /server/interfaces                  | at once, within 5 seconds           |
-        | /outputs/artnet/poll_ms             | at once                             |
-        | /outputs/sacn/max_rate_hz           | at once                             |
-        | /outputs/artnet/partial_dmx         | at once                             |
-        | /outputs/artnet/universes           | at once                             |
-        | /discovery/osc_refresh_s            | at once                             |
-        | /discovery/osc_timeout_ms           | at once                             |
-        | /limits/streams                     | at once                             |
-        | /server/port                        | at the next restart                 |
-        | /server/api_port                    | at the next restart, with the API   |
-        | /server/bind_address                | at the next restart, with the API   |
-        | /server/api_hosts                   | at the next restart, with the API   |
-        | /server/max_event_streams           | at the next restart, with the API   |
-        | /outputs/sacn/merge                 | at the next restart                 |
-        | /outputs/osc/map                    | at the next restart                 |
-        | /inputs/sacn/routes                 | at the next restart                 |
-        | /usb_dmx/devices                    | at the next restart                 |
+        | path                                | value                          |
+        | /server/name                        | "stage"                        |
+        | /server/keepalive_id                | false                          |
+        | /server/interfaces                  | ["net0"]                       |
+        | /outputs/artnet/poll_ms             | 5000                           |
+        | /outputs/sacn/max_rate_hz           | 30                             |
+        | /outputs/artnet/partial_dmx         | true                           |
+        | /outputs/artnet/universes           | {"3": {"max_rate_hz": 20}}     |
+        | /discovery/osc_refresh_s            | 30                             |
+        | /discovery/osc_timeout_ms           | 1000                           |
+        | /limits/streams                     | 2000                           |
+
+    @F-71 @D-48
+    Scenario Outline: A setting that applies at the next restart
+      "api" says that the API restarts too, and its clients have to reconnect.
+
+      When a client sets "<path>" to <value>
+      Then the change is accepted
+      And "<path>" waits for a restart, "api" being <api>
+      And "/info/config/api_restart" is <api>
+
+      Examples:
+        | path                                | value                          | api   |
+        | /server/port                        | 4600                           | false |
+        | /server/api_port                    | 4601                           | true  |
+        | /server/bind_address                | "10.0.0.1"                     | true  |
+        | /server/api_hosts                   | ["stage.example.org"]          | true  |
+        | /server/max_event_streams           | 2                              | true  |
+        | /outputs/sacn/merge                 | "ltp"                          | false |
+        | /outputs/osc/map                    | [{"address": "audio.level", "message": "param", "path": "/level"}] | false |
+        | /inputs/sacn/routes                 | ["1:5"]                        | false |
+        | /usb_dmx/devices                    | {"EN1": {"universes": [1]}}    | false |
 
     @F-71 @D-39
     Scenario: What waits for a restart
-      Given a client changed "/server/port" from 4515 to 4600
-      When a client reads "/api/v1/info/config"
-      Then "pending_restart" has the path, the saved value 4600, the running value 4515 and "api": false
+      When a client sets "/server/port" to 4600
+      Then "/info/config/pending_restart" is [{"path": "/server/port", "saved": 4600, "running": 4515, "api": false}]
+      When a client restarts the server
+      Then "/info/config/pending_restart" is []
+      And "/info/server/port" is 4600
 
   Rule: The settings and their values
 
     @F-70
-    Scenario Outline: Server, outputs, inputs and discovery
-      Then "<path>" is <values> and starts as <default>
+    Scenario Outline: Numbers
+      Then "<path>" is <default>
+      When a client sets "<path>" to <least>
+      Then the change is accepted
+      When a client sets "<path>" to one less than <least>
+      Then the change is refused with the code minimum
+      When a client sets "<path>" to <most>
+      Then the change is accepted
+      When a client sets "<path>" to one more than <most>
+      Then the change is refused with the code maximum
+
+      Examples: 0 is any free port
+        | path                          | default | least | most  |
+        | /server/port                  | 4515    | 0     | 65535 |
+        | /server/api_port              | 4516    | 0     | 65535 |
+
+      Examples: 0 is no port
+        | path                          | default | least | most  |
+        | /inputs/osc/port              | 0       | 0     | 65535 |
+
+      Examples: 0 is no limit
+        | path                          | default | least | most  |
+        | /outputs/osc/max_rate_hz      | 250     | 0     | 1000  |
+        | /outputs/midi/max_rate_hz     | 250     | 0     | 1000  |
+
+      Examples: others
+        | path                          | default | least | most  |
+        | /server/max_event_streams     | 4       | 0     | 64    |
+        | /outputs/sacn/max_rate_hz     | 44      | 1     | 44    |
+        | /outputs/sacn/min_rate_hz     | 1       | 1     | 44    |
+        | /outputs/artnet/poll_ms       | 2500    | 1000  | 10000 |
+        | /outputs/artnet/max_rate_hz   | 44      | 1     | 44    |
+        | /outputs/artnet/min_rate_hz   | 1       | 1     | 44    |
+        | /outputs/dmx512/max_rate_hz   | 44      | 1     | 44    |
+        | /outputs/dmx512/min_rate_hz   | 1       | 1     | 44    |
+        | /discovery/osc_refresh_s      | 60      | 5     | 86400 |
+        | /discovery/osc_timeout_ms     | 2000    | 100   | 30000 |
+
+    @F-70
+    Scenario Outline: The lowest rate of the events is not above the highest
+      Then "<path>/min_rate_hz" is 0
+      When a client sets "<path>/min_rate_hz" to 250
+      Then the change is accepted
+      When a client sets "<path>/min_rate_hz" to 251
+      Then the change is refused with the code min_above_max
+      When a client sets "<path>" to {"max_rate_hz": 1000, "min_rate_hz": 1001}
+      Then the change is refused with the code maximum
 
       Examples:
-        | path                          | values                                   | default       |
-        | /server/name                  | 1 to 63 characters                       | the host name |
-        | /server/keepalive_id          | true or false                            | true          |
-        | /server/port                  | 0 to 65535, 0 for any free port          | 4515          |
-        | /server/api_port              | 0 to 65535, 0 for any free port          | 4516          |
-        | /server/bind_address          | an IP address, or empty for all          | empty         |
-        | /server/api_hosts             | up to 16 host names                      | empty         |
-        | /server/max_event_streams     | 0 to 64                                  | 4             |
-        | /server/interfaces            | up to 64 names, empty for all            | empty         |
-        | /outputs/sacn/merge           | "htp" or "ltp"                           | "htp"         |
-        | /outputs/sacn/loss_action     | "hold" or "release"                      | "hold"        |
-        | /outputs/sacn/max_rate_hz     | 1 to 44                                  | 44            |
-        | /outputs/sacn/min_rate_hz     | 1 to 44, not above max_rate_hz           | 1             |
-        | /outputs/sacn/partial_dmx     | true or false                            | false         |
-        | /outputs/artnet/enabled       | true or false                            | true          |
-        | /outputs/artnet/merge         | "htp" or "ltp"                           | "htp"         |
-        | /outputs/artnet/loss_action   | "hold" or "release"                      | "hold"        |
-        | /outputs/artnet/sync          | true or false                            | false         |
-        | /outputs/artnet/strict        | true or false                            | false         |
-        | /outputs/artnet/poll_ms       | 1000 to 10000                            | 2500          |
-        | /outputs/artnet/max_rate_hz   | 1 to 44                                  | 44            |
-        | /outputs/artnet/min_rate_hz   | 1 to 44, not above max_rate_hz           | 1             |
-        | /outputs/artnet/partial_dmx   | true or false                            | false         |
-        | /outputs/dmx512/max_rate_hz   | 1 to 44                                  | 44            |
-        | /outputs/dmx512/min_rate_hz   | 1 to 44, not above max_rate_hz           | 1             |
-        | /outputs/dmx512/partial_dmx   | true or false                            | false         |
-        | /outputs/osc/max_rate_hz      | 0 to 1000, 0: no limit                   | 250           |
-        | /outputs/osc/min_rate_hz      | 0 to 1000, not above max_rate_hz         | 0             |
-        | /outputs/midi/max_rate_hz     | 0 to 1000, 0: no limit                   | 250           |
-        | /outputs/midi/min_rate_hz     | 0 to 1000, not above max_rate_hz         | 0             |
-        | /outputs/rdm/enabled          | true or false                            | false         |
-        | /outputs/rdm/exclude          | Port-Addresses, 0 to 32767               | empty         |
-        | /outputs/rdm/rdmnet_scope     | 1 to 62 bytes                            | "default"     |
-        | /outputs/rdm/rdmnet_broker    | host:port, or empty to search            | empty         |
-        | /outputs/wsc/next             | ws://host:port, or empty                 | empty         |
-        | /outputs/wsc/peers            | up to 64 host:port                       | empty         |
-        | /outputs/wsc/find_peers       | true or false                            | true          |
-        | /inputs/osc/port              | 0 to 65535, 0 for none                   | 0             |
-        | /discovery/enabled            | true or false                            | true          |
-        | /discovery/osc_refresh_s      | 5 to 86400                               | 60            |
-        | /discovery/osc_timeout_ms     | 100 to 30000                             | 2000          |
+        | path          |
+        | /outputs/osc  |
+        | /outputs/midi |
+
+    @F-70
+    Scenario Outline: The lowest rate of a universe is not above the highest
+      When a client sets "<path>" to {"max_rate_hz": 20, "min_rate_hz": 21}
+      Then the change is refused with the code min_above_max
+
+      Examples:
+        | path            |
+        | /outputs/sacn   |
+        | /outputs/artnet |
+        | /outputs/dmx512 |
+
+    @F-70
+    Scenario Outline: Choices
+      Then "<path>" is <default>
+      When a client sets "<path>" to <other>
+      Then the change is accepted
+      And "<path>" is <other>
+      When a client sets "<path>" to <bad>
+      Then the change is refused with the code <code>
+
+      Examples:
+        | path                          | default | other     | bad       | code |
+        | /server/keepalive_id          | true    | false     | "no"      | type |
+        | /outputs/sacn/merge           | "htp"   | "ltp"     | "latest"  | enum |
+        | /outputs/sacn/loss_action     | "hold"  | "release" | "stop"    | enum |
+        | /outputs/sacn/partial_dmx     | false   | true      | 1         | type |
+        | /outputs/artnet/enabled       | true    | false     | 0         | type |
+        | /outputs/artnet/merge         | "htp"   | "ltp"     | "latest"  | enum |
+        | /outputs/artnet/loss_action   | "hold"  | "release" | "stop"    | enum |
+        | /outputs/artnet/sync          | false   | true      | 1         | type |
+        | /outputs/artnet/strict        | false   | true      | 1         | type |
+        | /outputs/artnet/partial_dmx   | false   | true      | 1         | type |
+        | /outputs/dmx512/partial_dmx   | false   | true      | 1         | type |
+        | /outputs/rdm/enabled          | false   | true      | 1         | type |
+        | /outputs/wsc/find_peers       | true    | false     | 0         | type |
+        | /discovery/enabled            | true    | false     | 0         | type |
+
+    @F-70
+    Scenario Outline: Texts and lists
+      Then "<path>" is <default>
+      When a client sets "<path>" to <good>
+      Then the change is accepted
+      When a client sets "<path>" to <bad>
+      Then the change is refused with the code <code>
+
+      Examples:
+        | path                          | default   | good                   | bad                   | code        |
+        | /server/api_hosts             | []        | ["stage.example.org"]  | ["stage:80"]          | pattern     |
+        | /server/interfaces            | []        | ["net0"]               | [""]                  | minLength   |
+        | /outputs/rdm/exclude          | []        | [0, 32767]             | [32768]               | maximum     |
+        | /outputs/rdm/rdmnet_scope     | "default" | "stage"                | ""                    | minLength   |
+        | /outputs/rdm/rdmnet_broker    | ""        | "10.0.0.2:8888"        | "10.0.0.2"            | bad_address |
+        | /outputs/wsc/next             | ""        | "ws://10.0.0.2:4515"   | "10.0.0.2:4515"       | pattern     |
+        | /outputs/wsc/peers            | []        | ["10.0.0.2:4516"]      | ["10.0.0.2"]          | pattern     |
+
+    @F-70
+    Scenario: The address to listen on
+      A text that is no address is saved, but the server cannot start with it.
+
+      Then "/server/bind_address" is ""
+      When a client sets "/server/bind_address" to "stage"
+      Then the change is accepted
+      When a client restarts the server
+      Then "/info/server/last_restart" has an error with "stage"
+
+    @F-70
+    Scenario: The name of the server is the name of the computer
+      Then "/server/name" is the host name of the computer
 
     @F-70 @D-34
     Scenario Outline: A USB DMX interface
-      Then an entry of "/usb_dmx/devices" has "<key>" with <values>
+      When a client sets "/usb_dmx/devices/EN1" to <value>
+      Then the change is <result>
 
       Examples:
-        | key            | values                                          |
-        | kind           | "auto" or one of the kinds of interfaces        |
-        | universes      | up to 32 universes, 0 to 65535                  |
-        | rdm            | true or false, at first true                    |
-        | rdm_timeout_ms | 5 to 1000, at first 100                         |
+        | value                                         | result                          |
+        | {"kind": "auto", "universes": [0, 65535]}     | accepted                        |
+        | {"kind": "enttec_pro_2"}                      | refused with the code enum      |
+        | {"universes": [65536]}                        | refused with the code maximum   |
+        | {"rdm": false, "rdm_timeout_ms": 5}           | accepted                        |
+        | {"rdm_timeout_ms": 1000}                      | accepted                        |
+        | {"rdm_timeout_ms": 4}                         | refused with the code minimum   |
+        | {"rdm_timeout_ms": 1001}                      | refused with the code maximum   |
+
+    @F-70 @D-34
+    Scenario Outline: Defaults and sizes of a USB DMX interface
+      Then the schema of "/usb_dmx/devices" has "/additionalProperties/properties/<key>" with the value <value>
+
+      Examples:
+        | key                    | value |
+        | rdm/default            | true  |
+        | rdm_timeout_ms/default | 100   |
+        | universes/maxItems     | 32    |
 
     Scenario Outline: Form of host:port
-      When a client saves the peer "<text>"
+      When a client sets "/outputs/wsc/peers" to ["<text>"]
       Then the change is <result>
 
       Examples:
@@ -195,7 +321,7 @@ Feature: Settings
         | 10.0.0.2:4516       | accepted                          |
         | stage-b.lan:4516    | accepted                          |
         | [fd00::2]:4516      | accepted                          |
-        | stage-b.lan         | refused with the code bad_address |
+        | stage-b.lan         | refused with the code pattern     |
         | stage-b.lan:0       | refused with the code bad_address |
         | stage_b!:4516       | refused with the code bad_address |
         | 10.0.0.300:4516     | refused with the code bad_address |
@@ -204,29 +330,39 @@ Feature: Settings
 
     @F-71
     Scenario: The file is no JSON object
-      Given "config.json" is not a JSON object
-      When the server starts
-      Then the start fails with a message that says to fix or remove it
+      Given the file "config.json" in the state directory contains [1, 2]
+      Then the server program ends at once with an error that says "is not a JSON object; fix or remove it"
 
     @F-71
     Scenario: Some values no longer fit
-      Given "config.json" was changed by hand and has a bad value in "/outputs/sacn"
-      When the server starts
-      Then the log says why, and the stored values of "/outputs/sacn" are not used
-      And all other stored values are used
-      And the file keeps the bad values until the next change
-      And before that change is saved, the file is copied to "config.json.bak"
+      Given the file "config.json" in the state directory contains {"outputs": {"sacn": {"merge": "xtp", "partial_dmx": true}}, "server": {"name": "stage"}}
+      When the server runs
+      Then the log says "dropping the stored values of /outputs/sacn"
+      And "/outputs/sacn/merge" is "htp"
+      And "/server/name" is "stage"
+      And the file "config.json" has "/outputs/sacn/merge" with the value "xtp"
+      And there is no file "config.json.bak" in the state directory
+      When a client sets "/server/name" to "other"
+      Then the file "config.json.bak" has "/outputs/sacn/merge" with the value "xtp"
+      And the file "config.json" has "/server/name" with the value "other"
 
     Scenario: A setting that no longer exists
-      Given "config.json" has the old key "interface" of "/inputs/sacn"
-      Then it is left out with a warning, and the rest is used
+      Given the file "config.json" in the state directory contains {"inputs": {"sacn": {"interface": "eth0", "routes": ["1:5"]}}}
+      When the server runs
+      Then the log says "stored config /inputs/sacn/interface is no longer used"
+      And "/inputs/sacn" is {"routes": ["1:5"]}
 
     @D-26 @F-52
     Scenario Outline: What has no setting
-      When a client reads the schema of "cfg"
-      Then it finds no setting for <what>
+      Neither the network interface of one protocol (F-52) nor the frame pool
+      (D-26) can be chosen.
+
+      When a client sets "<path>" to <value>
+      Then the change is refused with the code additionalProperties
 
       Examples:
-        | what                                                  |
-        | the network interface of one protocol (F-52)          |
-        | the sizes and times of the frame pool (D-26)          |
+        | path                         | value  |
+        | /outputs/sacn/interfaces     | ["a"]  |
+        | /outputs/artnet/interfaces   | ["a"]  |
+        | /inputs/sacn/interface       | "a"    |
+        | /limits/max_pool_bytes       | 1000   |

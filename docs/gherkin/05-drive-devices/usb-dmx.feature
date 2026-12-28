@@ -1,5 +1,6 @@
 # Sources: FUNCTIONAL.org F-50, F-14, USB_DMX.org, D-33..D-36;
 # src/usb_dmx/*, src/outputs/dmx512/dmx512_streams.cc
+@unit
 Feature: DMX512 through USB interfaces
   The server finds USB DMX interfaces when they are plugged in, says what they
   are, and plays the universes that the operator gave them.

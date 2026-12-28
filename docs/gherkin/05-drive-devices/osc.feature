@@ -7,157 +7,177 @@ Feature: OSC output
   Rule: Destination
 
     @F-14 @F-50
-    Scenario Outline: Address of the device
-      When a client sends a cue to OSC over UDP with <address>
-      Then the result is <result>
+    Scenario Outline: The IPv4 address <address> gets messages at <to>
+      When client A sends CONTROL_CUE(lighting.cue.42 START) for OSC over UDP at <address>
+      Then <to> gets the OSC message /lighting/cue/42/START
 
       Examples:
-        | address                        | result                         |
-        | the IPv4 address 10.0.0.9:9000 | a message to 10.0.0.9:9000     |
-        | the IPv4 address 10.0.0.9:0    | a message to 10.0.0.9:8000     |
-        | no address                     | STATE_ERROR(VALIDATION_FAILED) |
-        | an IPv6 address                | STATE_ERROR(VALIDATION_FAILED) |
-        | a HOSTNAME address             | STATE_ERROR(VALIDATION_FAILED) |
+        | address       | to            |
+        | 10.0.0.9:9000 | 10.0.0.9:9000 |
+        | 10.0.0.9:0    | 10.0.0.9:8000 |
 
-    @F-17
-    Scenario: Multicast is not possible
-      When a client sends a cue with MC = 1 and an IPv4 address
-      Then it goes to that address and the log warns "OSC has no multicast"
+    @F-14 @F-50
+    Scenario Outline: Other addresses are refused: <packet>
+      OSC has no multicast. MC is in the folder 02, "Routing".
+
+      When client A sends CONTROL_CUE(lighting.cue.42 START) for OSC over UDP <address>
+      Then client A gets STATE_ERROR(VALIDATION_FAILED) with the text "OSC needs an IPv4 address"
+
+      Examples:
+        | packet     | address             |
+        | IPv6       | at [fe80::1]:8000   |
+        | HOSTNAME   | at host stage:8000  |
+
+    @F-14 @F-50
+    Scenario: No address is refused
+      When client A sends CONTROL_CUE(lighting.cue.42 START) for OSC over UDP
+      Then client A gets STATE_ERROR(VALIDATION_FAILED) with the text "OSC needs an IPv4 address"
 
     @F-11 @F-14
-    Scenario Outline: Messages that OSC does not take here
-      # The matrix of the WSC specification allows them; OSC has no standard
-      # message for them.
-      When a client sends <type> to OSC over UDP
-      Then the server answers STATE_ERROR(VALIDATION_FAILED)
+    Scenario Outline: OSC does not take <packet>
+      The matrix of the WSC specification allows it, but OSC has no standard
+      message for it.
+
+      When client A sends <packet> for OSC over UDP at 10.0.0.9:8000
+      Then client A gets STATE_ERROR(VALIDATION_FAILED)
 
       Examples:
-        | type            |
+        | packet          |
         | STREAM_CHANNELS |
         | STREAM_TIMECODE |
 
   Rule: Without a map entry the address is the path
 
     @F-56 @D-24
-    Scenario Outline: Address in dot notation as path
-      Given no map entry matches
-      When a client sends <message>
-      Then the device gets the path "<path>" with <arguments>
+    Scenario Outline: Address in dot notation as path: <packet>
+      When client A sends <packet> for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message <message>
 
       Examples:
-        | message                                      | path                     | arguments            |
-        | the cue lighting.cue.42 with the action START | /lighting/cue/42/START  | no argument          |
-        | the cue lighting.cue.42 with the action STOP  | /lighting/cue/42/STOP   | no argument          |
-        | the parameter audio.channel.3.level = F32 0.5 | /audio/channel/3/level  | the float 0.5        |
+        | packet                                      | message                                 |
+        | CONTROL_CUE(lighting.cue.42 START)          | /lighting/cue/42/START                  |
+        | CONTROL_CUE(lighting.cue.42 STOP)           | /lighting/cue/42/STOP                   |
+        | CONTROL_PARAM(audio.channel.3.level = F32 0.5) | /audio/channel/3/level with float32 0.5 |
 
     Scenario: A custom text that OSC does not allow
-      When a client sends an address with a custom segment "main left"
-      Then the server answers STATE_ERROR(VALIDATION_FAILED)
+      When client A sends the bytes 57534321 010100 2000 C000 00000007 0010 000A 000D 02 FE 09 6D61696E206C656674 00 01 15 01 01 0A000009 1F40 00
+      Then client A gets STATE_ERROR(VALIDATION_FAILED) with the text "characters that OSC does not allow"
 
   Rule: The map gives other paths
 
     @F-56 @D-24
     Scenario: A cue with a map entry
-      Given the map
-        """
-        [{"address": "lighting.cue.INDEX", "message": "cue", "action": "start", "path": "/eos/cue/{index}/fire"}]
-        """
-      When a client sends the cue lighting.cue.42 with the action START
-      Then the device gets "/eos/cue/42/fire" without an argument
+      Given the setting "/outputs/osc/map" is [{"address": "lighting.cue.INDEX", "message": "cue", "action": "start", "path": "/eos/cue/{index}/fire"}]
+      When client A sends CONTROL_CUE(lighting.cue.42 START) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /eos/cue/42/fire
 
     @F-56 @D-24
     Scenario: The action in the path
-      Given a map entry for "lighting.cue.INDEX" with the path "/cue/{index}/{action}"
-      When a client sends the cue lighting.cue.7 with the action RELEASE
-      Then the device gets "/cue/7/release"
+      Given the setting "/outputs/osc/map" is [{"address": "lighting.cue.INDEX", "message": "cue", "path": "/cue/{index}/{action}"}]
+      When client A sends CONTROL_CUE(lighting.cue.7 RELEASE) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /cue/7/release
 
     @F-56
-    Scenario Outline: Which entry is used
-      Given a map with several entries
-      Then the first one that matches <what> is used
+    Scenario Outline: The first entry that matches is used: <what>
+      INDEX stands for any number. An entry can be for one action, and for one
+      destination.
+
+      Given the setting "/outputs/osc/map" is [{"address": "audio.cue.INDEX", "message": "cue", "path": "/other"}, {"address": "audio.level", "message": "cue", "path": "/cue"}, {"address": "audio.level", "message": "param", "destination": "10.0.0.9:9000", "path": "/to9000"}, {"address": "audio.level", "message": "param", "path": "/param"}, {"address": "video.cue.INDEX", "message": "cue", "action": "stop", "path": "/halt"}, {"address": "video.cue.INDEX", "message": "cue", "path": "/video"}, {"address": "video.cue.7", "message": "cue", "path": "/late"}]
+      When client A sends <packet> for OSC over UDP at 10.0.0.9:<port>
+      Then 10.0.0.9:<port> gets the OSC message <message>
 
       Examples:
-        | what                                                                   |
-        | the address, with INDEX for any number and the same number of segments |
-        | the kind of message, "cue" or "param"                                  |
-        | the action, if the entry has one                                       |
-        | the destination, if the entry has one                                  |
+        | what                    | packet                           | port | message                      |
+        | the number of segments  | CONTROL_CUE(audio.cue.1.level START) | 8000 | /audio/cue/1/level/START     |
+        | any number              | CONTROL_CUE(audio.cue.300 START) | 8000 | /other                       |
+        | the kind: a cue         | CONTROL_CUE(audio.level START)   | 8000 | /cue                         |
+        | the kind: a parameter   | CONTROL_PARAM(audio.level = U8 1) | 8000 | /param with int32 1         |
+        | the destination         | CONTROL_PARAM(audio.level = U8 1) | 9000 | /to9000 with int32 1        |
+        | the action              | CONTROL_CUE(video.cue.7 STOP)    | 8000 | /halt                        |
+        | any other action        | CONTROL_CUE(video.cue.7 START)   | 8000 | /video                       |
 
   Rule: Values
 
     @F-56
-    Scenario Outline: Without a type, the smallest OSC type that fits
-      When a client sends a parameter with <value>
-      Then its argument is <argument>
+    Scenario Outline: Without a type, the smallest OSC type that fits: <value>
+      When client A sends CONTROL_PARAM(audio.level = <value>) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /audio/level with <argument>
 
       Examples:
-        | value                    | argument          |
-        | U8 200                   | int32 200         |
-        | I32 -5                   | int32 -5          |
-        | U32 4000000000           | int64 4000000000  |
-        | F32 0.5                  | float32 0.5       |
-        | BOOL true                | int32 1           |
-        | BOOL false               | int32 0           |
-        | STRING "hello"           | string "hello"    |
+        | value          | argument         |
+        | U8 200         | int32 200        |
+        | I32 -5         | int32 -5         |
+        | U32 4000000000 | int64 4000000000 |
+        | F32 0.5        | float32 0.5      |
+        | BOOL true      | int32 1          |
+        | BOOL false     | int32 0          |
+        | STRING "hello" | string "hello"   |
 
     @F-56
-    Scenario Outline: With a type
-      Given a map entry with the type "<type>"
-      When a client sends a parameter with <value>
-      Then the result is <result>
+    Scenario Outline: With the type <type>: <value>
+      Given the setting "/outputs/osc/map" is [{"address": "audio.level", "message": "param", "path": "/level", "type": "<type>"}]
+      When client A sends CONTROL_PARAM(audio.level = <value>) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /level with <argument>
 
       Examples:
-        | type    | value          | result                         |
-        | int32   | F32 1.6        | int32 2                        |
-        | float32 | U8 3           | float32 3                      |
-        | bool    | U8 1           | the type tag T                 |
-        | bool    | U8 0           | the type tag F                 |
-        | int32   | STRING "hello" | STATE_ERROR(VALIDATION_FAILED) |
-        | int32   | U64 5000000000 | STATE_ERROR(VALIDATION_FAILED) |
+        | type    | value   | argument       |
+        | int32   | F32 1.6 | int32 2        |
+        | float32 | U8 3    | float32 3      |
+        | bool    | U8 1    | the type tag T |
+        | bool    | U8 0    | the type tag F |
+
+    @F-56
+    Scenario Outline: A value that is not an int32: <value>
+      Given the setting "/outputs/osc/map" is [{"address": "audio.level", "message": "param", "path": "/level", "type": "int32"}]
+      When client A sends CONTROL_PARAM(audio.level = <value>) for OSC over UDP at 10.0.0.9:8000
+      Then client A gets STATE_ERROR(VALIDATION_FAILED)
+
+      Examples:
+        | value          |
+        | STRING "hello" |
+        | U64 5000000000 |
 
     Scenario: A text with a 0 byte
-      When a client sends a STRING that holds a 0 byte
-      Then the server answers STATE_ERROR(VALIDATION_FAILED)
+      When client A sends CONTROL_PARAM(audio.level = STRING "a\0b") for OSC over UDP at 10.0.0.9:8000
+      Then client A gets STATE_ERROR(VALIDATION_FAILED) with the text "0 byte"
 
     @F-50
-    Scenario: Form of a message
-      Then a message is the path, the type tags and the argument, each filled with 0 bytes to a multiple of 4
-      And a message without an argument has the empty type tags ","
+    Scenario Outline: Form of a message: <what>
+      It is the path, the type tags and the argument, each filled with 0 bytes to
+      a multiple of 4.
 
-  Rule: Machines
+      When client A sends <packet> for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the bytes <bytes>
 
-    @F-29
-    Scenario: A motion or env parameter needs a loss action
-      Given no map entry with on_loss for "env.hvac.1.level"
-      When a client sends a value for it
-      Then the server answers STATE_ERROR(CONFIG_ERROR) with "a motion or env parameter needs an entry with on_loss"
-
-    @F-28 @F-29
-    Scenario: The safe value is sent when the owner is lost
-      Given a map entry for "motion.axis.INDEX.speed" with the type "float32", on_loss "safe_value" and safe_value 0
-      And a client that has sent the speed 0.8 for axis 1
-      When the session of the client ends
-      Then the device gets the float 0 on the path of axis 1
+      Examples:
+        | what                | packet                            | bytes                                                          |
+        | an argument         | CONTROL_PARAM(audio.level = F32 0.5) | 2F617564 696F2F6C 6576656C 00000000 2C660000 3F000000       |
+        | a text              | CONTROL_PARAM(audio.level = STRING "on") | 2F617564 696F2F6C 6576656C 00000000 2C730000 6F6E0000   |
+        | no argument         | CONTROL_CUE(audio.cue START)      | 2F617564 696F2F63 75652F53 54415254 00000000 2C000000          |
 
   Rule: The map is checked before it is saved
+    What happens to machines when their source is lost is in the folder 04.
 
     @F-56 @F-71
-    Scenario Outline: Entries that are refused
-      When a client saves a map entry <fault>
+    Scenario Outline: An entry is refused: <fault>
+      When a client sets "/outputs/osc/map" to [<entry>]
       Then the change is refused with the code <code>
 
       Examples:
-        | fault                                                                   | code            |
-        | whose address does not begin with a domain                              | bad_address     |
-        | whose destination is not "a.b.c.d[:port]"                               | bad_destination |
-        | whose path does not begin with "/"                                      | bad_path        |
-        | whose path has a space or one of the characters # * , ? [ ]             | bad_path        |
-        | whose path has more "{index}" than the address has INDEX                | bad_path        |
-        | for a parameter with "{action}" in the path                             | bad_path        |
-        | for a cue with type, on_loss or safe_value                              | wrong_message   |
-        | for a parameter with action                                             | wrong_message   |
-        | for a motion or env parameter without on_loss                           | no_loss_action  |
-        | with on_loss "safe_value" and no safe_value, or one of another type     | bad_safe_value  |
+        | fault                                        | code            | entry                                                                                                                             |
+        | the address does not begin with a domain     | bad_address     | {"address": "cue.INDEX", "message": "cue", "path": "/a"}                                                                          |
+        | the destination is no IPv4 address           | bad_destination | {"address": "audio.cue", "message": "cue", "path": "/a", "destination": "desk:8000"}                                              |
+        | the path does not begin with "/"             | bad_path        | {"address": "audio.cue", "message": "cue", "path": "a"}                                                                           |
+        | the path has a space                         | bad_path        | {"address": "audio.cue", "message": "cue", "path": "/a b"}                                                                        |
+        | the path has one of # * , ? [ ]              | bad_path        | {"address": "audio.cue", "message": "cue", "path": "/a*"}                                                                         |
+        | more "{index}" than INDEX                    | bad_path        | {"address": "audio.cue.INDEX", "message": "cue", "path": "/{index}/{index}"}                                                      |
+        | a parameter with "{action}" in the path      | bad_path        | {"address": "audio.level", "message": "param", "path": "/{action}"}                                                               |
+        | a cue with a type                            | wrong_message   | {"address": "audio.cue", "message": "cue", "path": "/a", "type": "int32"}                                                         |
+        | a cue with on_loss                           | wrong_message   | {"address": "audio.cue", "message": "cue", "path": "/a", "on_loss": "hold"}                                                       |
+        | a parameter with an action                   | wrong_message   | {"address": "audio.level", "message": "param", "path": "/a", "action": "start"}                                                   |
+        | a motion or env parameter without on_loss    | no_loss_action  | {"address": "env.level", "message": "param", "path": "/a"}                                                                        |
+        | on_loss "safe_value" without safe_value      | bad_safe_value  | {"address": "env.level", "message": "param", "path": "/a", "type": "int32", "on_loss": "safe_value"}                              |
+        | a safe_value of another type                 | bad_safe_value  | {"address": "env.level", "message": "param", "path": "/a", "type": "int32", "on_loss": "safe_value", "safe_value": "x"}           |
 
     Scenario: Size of the map
-      Then the map has at most 1024 entries
+      Then the schema of "/outputs/osc/map" has "/maxItems" with the value 1024

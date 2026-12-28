@@ -3,164 +3,265 @@
 # src/outputs/osc/osc_devices.cc, osc_query.cc, src/midi_ports/*
 Feature: Lists of the devices behind the server
   The server finds devices with the means of each protocol, and shows them to
-  consoles and in the config API.
+  consoles and in the config API. Changes in the lists go to the consoles as
+  feedback, see the folder 07. RDM devices are in the folder 08.
 
   Rule: One question for every protocol
 
+    @F-53 @F-54 @D-20
+    Scenario: DISCOVER and the config API have the same list
+      The answer comes at once.
+
+      Given an Art-Net node that plays the Port-Addresses 5
+      And "/info/artnet/devices" has 1 entries
+      When client A sends STATE_QUERY(DISCOVER) for ARTNET over UDP
+      Then client A gets STATE_ANSWER(SUCCESS) with the list of "/info/artnet/devices"
+
     @F-53 @D-20
-    Scenario Outline: DISCOVER
-      When a client sends STATE_QUERY(DISCOVER) with GW = 1 for the protocol <protocol>
-      Then it gets at once a STATE_ANSWER with the format JSON and the list of <devices>
+    Scenario Outline: No devices: <protocol> over <interface>
+      When client A sends STATE_QUERY(DISCOVER) for <protocol> over <interface>
+      Then client A gets STATE_ANSWER(SUCCESS) with the data []
+      And "/info/<name>/devices" is []
 
       Examples:
-        | protocol             | devices                                    |
-        | ARTNET over UDP      | nodes that answered an ArtPoll             |
-        | SACN over UDP        | sources that send universe discovery       |
-        | OSC over UDP         | services found over mDNS                   |
-        | MIDI over USB        | MIDI devices of the computer               |
-        | DMX512 over USB      | USB DMX interfaces, also configured ones that were unplugged since the start |
-        | RDM                  | RDM devices of the chosen way              |
+        | protocol | interface | name   |
+        | ARTNET   | UDP       | artnet |
+        | SACN     | UDP       | sacn   |
+        | OSC      | UDP       | osc    |
+        | MIDI     | USB       | midi   |
+        | DMX512   | USB       | dmx512 |
 
     @F-53
-    Scenario: Form of an entry
-      Then each entry has "protocol", "id" and "address"
-      And "name" and "details" if they are known
+    Scenario Outline: Ask for the devices at <address>
+      The port of the address does not matter.
+
+      Given an Art-Net node that plays the Port-Addresses 5
+      And "/info/artnet/devices" has 1 entries
+      When client A sends STATE_QUERY(DISCOVER) for ARTNET over UDP at <address>
+      Then client A gets STATE_ANSWER(SUCCESS) with <count> entries
+
+      Examples:
+        | address       | count |
+        | 10.0.0.9:6454 | 1     |
+        | 10.0.0.9:1    | 1     |
+        | 10.0.0.8:6454 | 0     |
 
     @F-53
-    Scenario Outline: Ask for one device
+    Scenario Outline: A list that cannot be narrowed so: <protocol> at <address>
+      When client A sends STATE_QUERY(DISCOVER) for <protocol> over UDP at <address>
+      Then client A gets STATE_ERROR(VALIDATION_FAILED) with the text "cannot be narrowed"
+
+      Examples:
+        | protocol | address       |
+        | OSC      | 10.0.0.9:8000 |
+        | ARTNET   | 0403:6001     |
+
+    @F-53 @unit
+    Scenario Outline: Ask for one USB device: <protocol> with <address>
       When a client sends DISCOVER for <protocol> with <address>
       Then the result is <result>
 
       Examples:
         | protocol | address               | result                                      |
-        | ARTNET   | an IPv4 address       | only entries with this IP address           |
-        | SACN     | an IPv4 address       | only entries with this IP address           |
         | DMX512   | a USB address         | only interfaces with this USB ID            |
         | DMX512   | a SERIAL address      | only the interface with this port number    |
         | MIDI     | a SERIAL address      | only the device with this port number       |
-        | OSC      | an IPv4 address       | STATE_ERROR(VALIDATION_FAILED)              |
-        | ARTNET   | a USB address         | STATE_ERROR(VALIDATION_FAILED)              |
 
     @F-53
     Scenario: The list is too long for one answer
-      Given a list of more than 65527 bytes
-      When a client asks for it
-      Then the answer has the status PARTIAL
-      And entries that do not fit are sent without details, and the last ones are left out
+      An answer has at most 65527 bytes. Entries that do not fit are sent without
+      "details". If even that does not fit, the last ones are left out.
 
-    @F-54
-    Scenario Outline: The same lists in the config API
-      When a client reads "/api/v1/info/<name>/devices"
-      Then it gets the same entries as from DISCOVER
-
-      Examples:
-        | name   |
-        | artnet |
-        | sacn   |
-        | osc    |
-        | midi   |
-        | dmx512 |
-        | rdm    |
-
-    @F-41 @F-53
-    Scenario: Changes
-      When an entry is added, changes or goes
-      Then the sessions get it as feedback, once
+      Given the computers have an mDNS service
+      And an OSCQuery device "Mixer 1" with 300 methods of 100 bytes
+      And an OSCQuery device "Mixer 2" with 300 methods of 100 bytes
+      And an OSCQuery device "Mixer 3" with 300 methods of 100 bytes
+      And the server knows the methods of 3 OSCQuery devices
+      When client A sends STATE_QUERY(DISCOVER) for OSC over UDP
+      Then client A gets STATE_ANSWER(PARTIAL) with 3 entries, of which 1 have no details
 
   Rule: The search can be switched off
 
     @F-53
-    Scenario Outline: Discovery is off
+    Scenario: No sACN sources and OSC services without discovery
+      What this means for polling Art-Net nodes is in the folder 05.
+
+      Given the setting "/discovery/enabled" is false
+      And the computers have an mDNS service
+      And the server runs
+      When another computer announces "Mixer" as _osc._udp
+      And an sACN source with the ID 11111111-2222-4333-8444-555555555555 announces the universes 1, 7
+      And nothing changes for 2 seconds
+      Then "/info/osc/devices" is []
+      And "/info/sacn/devices" is []
+
+    @F-53 @unit
+    Scenario Outline: USB and MIDI without discovery: <effect>
       Given "/discovery/enabled" is false
       Then <effect>
 
       Examples:
-        | effect                                                                     |
-        | the server lists no sACN sources                                           |
-        | the server searches for no OSC services                                    |
-        | the server sends no MIDI Identity Request                                  |
-        | the server polls Art-Net nodes only while the output or RDM needs them     |
-        | the server still lists USB DMX interfaces                                  |
+        | effect                                      |
+        | the server sends no MIDI Identity Request   |
+        | the server still lists USB DMX interfaces   |
 
   Rule: Art-Net nodes
 
     @F-55
-    Scenario: Entry
-      Then the "id" is the IP address and the bind index, such as "10.0.0.9/1"
-      And the "name" is the long name, or the short name if that is empty
-      And the details are short_name, ports with their Port-Addresses, rdm, firmware, oem, esta and mac if it is given
+    Scenario: Entry of an Art-Net node
+      The "id" is the IP address and the bind index. The "name" is the long
+      name. When a node is gone is in the folder 05.
+
+      Given an Art-Net node that plays the Port-Addresses 5, 6
+      Then "/info/artnet/devices" is [{"protocol": "artnet", "id": "10.0.0.9/1", "name": "Gherkin node", "address": {"ip": "10.0.0.9", "bind_index": 1}, "details": {"short_name": "node", "ports": [{"port": 1, "output": 5}, {"port": 2, "output": 6}], "rdm": false, "firmware": 258, "oem": "1234", "esta": "6574", "mac": "02:00:00:00:00:01"}}]
 
     @F-55
-    Scenario: Gone
-      Then a node is gone when it was silent for two polls and half a second
+    Scenario: A node without a long name
+      Given an Art-Net node that plays the Port-Addresses 5
+      When the node has no long name
+      Then "/info/artnet/devices" has an entry with the name "node"
 
   Rule: sACN sources
 
     @F-55
-    Scenario: Entry
-      Then the "id" is the CID of the source
-      And the details list the universes that it sends
+    Scenario: Entry of an sACN source
+      The "id" is the CID of the source.
+
+      Given the server runs
+      When an sACN source with the ID 11111111-2222-4333-8444-555555555555 announces the universes 7, 1
+      Then "/info/sacn/devices" is [{"protocol": "sacn", "id": "11111111-2222-4333-8444-555555555555", "name": "Gherkin console", "address": {"ip": "10.0.0.9"}, "details": {"universes": [1, 7]}}]
 
     @F-55
     Scenario: Only complete lists
-      Given a source whose list has several pages
-      Then it appears once all pages have come
+      Given the server runs
+      When an sACN source with the ID 11111111-2222-4333-8444-555555555555 announces page 1 of 2 with the universes 1 to 512
+      And nothing changes for 1 seconds
+      Then "/info/sacn/devices" is []
+      When an sACN source with the ID 11111111-2222-4333-8444-555555555555 announces page 2 of 2 with the universes 513 to 600
+      Then "/info/sacn/devices" has an entry with 600 universes
 
     @F-55 @D-48
-    Scenario Outline: Limits
-      Given <situation>
-      Then <result>
+    Scenario: A source with very many universes
+      Only 2048 are listed.
 
-      Examples:
-        | situation                                       | result                                           |
-        | a source is silent for 25 seconds               | it is gone                                       |
-        | a source sends more than 2048 universes         | 2048 are listed and "more_universes" is true     |
-        | "/limits/sacn_discovered" sources are known     | one more is left out                             |
-        | the source is this server                       | it is not listed                                 |
+      Given the server runs
+      When an sACN source with the ID 11111111-2222-4333-8444-555555555555 announces the universes 1 to 2560 on 5 pages
+      Then "/info/sacn/devices" has an entry with 2048 universes and "more_universes"
+
+    @F-55
+    Scenario: A source is gone when it is silent for 25 seconds
+      Given the server runs
+      When an sACN source with the ID 11111111-2222-4333-8444-555555555555 announces the universes 1, 7
+      Then "/info/sacn/devices" has 1 entries
+      When nothing changes for 24 seconds
+      Then "/info/sacn/devices" has 1 entries
+      When nothing changes for 2 seconds
+      Then "/info/sacn/devices" is []
+
+    @F-55 @D-48
+    Scenario: Too many sources
+      Given the setting "/limits/sacn_discovered" is 1
+      And the server runs
+      When an sACN source with the ID 11111111-2222-4333-8444-555555555555 announces the universes 1, 7
+      And an sACN source with the ID 99999999-2222-4333-8444-555555555555 announces the universes 2, 3
+      And nothing changes for 1 seconds
+      Then "/info/sacn/devices" has 1 entries
+
+    @F-55
+    Scenario: The server does not list itself
+      When client A sends sACN universe 1 by multicast with level 100
+      Then the server announces the sACN universes 1 for the first time 9 to 11 seconds later
+      And "/info/sacn/devices" is []
 
     @F-55
     Scenario: The socket for the search cannot be opened
-      Then the log warns and the rest of the server runs
+      Given another program has UDP port 5568 of the server's computer
+      When the server runs
+      Then the log says "sACN sources are not listed"
+      And client A can send sACN universe 5 by multicast with level 100
 
   Rule: OSC devices
 
     @F-55
-    Scenario Outline: Services
-      Then the server looks for the service "<type>"
+    Scenario Outline: The server looks for the service <type>
+      Given the computers have an mDNS service
+      And the server runs
+      When another computer announces "Mixer" as <type>
+      Then "/info/osc/devices" has an entry with the name "Mixer"
 
       Examples:
-        | type           |
-        | _osc._udp      |
-        | _osc._tcp      |
-        | _oscjson._tcp  |
+        | type          |
+        | _osc._udp     |
+        | _osc._tcp     |
+        | _oscjson._tcp |
 
     @F-55
     Scenario: Methods of an OSCQuery device
-      Given a device with the service "_oscjson._tcp"
-      Then the server reads its list of methods over HTTP
-      And the details have the address, type, access, range and description of each
-      And the server reads it again every "/discovery/osc_refresh_s" seconds
+      The server reads them over HTTP, and OSC_PORT, OSC_IP and OSC_TRANSPORT
+      from HOST_INFO.
+
+      Given the computers have an mDNS service
+      And the server runs
+      When an OSCQuery device "Mixer" has the method {"FULL_PATH": "/fader", "TYPE": "f", "ACCESS": 3, "RANGE": [{"MIN": 0, "MAX": 1}], "DESCRIPTION": "Main"}
+      Then the entry "Mixer" of "/info/osc/devices" has the details {"osc_ip": "10.0.0.9", "osc_port": 8000, "osc_transport": "UDP", "methods": [{"path": "/fader", "type": "f", "access": 3, "range": [{"MIN": 0, "MAX": 1}], "description": "Main"}]}
 
     @F-55
-    Scenario Outline: Devices with much or no answer
-      When <event>
-      Then <result>
+    Scenario: The methods are read again
+      Given the setting "/discovery/osc_refresh_s" is 5
+      And the computers have an mDNS service
+      And an OSCQuery device "Mixer" with 1 methods of 100 bytes
+      And the server knows the methods of 1 OSCQuery devices
+      When the OSCQuery device has 2 methods of 100 bytes
+      Then the entry "Mixer" of "/info/osc/devices" has 2 methods
+      And the OSCQuery device was asked each 5 seconds
 
-      Examples:
-        | event                                                          | result                                              |
-        | the methods take more than 32 KiB                              | the rest is only counted in "methods_left_out"      |
-        | the answer is larger than 1 MiB                                | it is not used                                      |
-        | the device does not answer within "/discovery/osc_timeout_ms"  | the methods it told before are kept                 |
+    @F-55
+    Scenario: Very many methods
+      The entry has at most 32 KiB of them. The rest is counted.
+
+      Given the computers have an mDNS service
+      When an OSCQuery device "Mixer" with 1000 methods of 100 bytes
+      Then the entry "Mixer" of "/info/osc/devices" has 200 to 350 methods, and counts the rest up to 1000 in "methods_left_out"
+
+    @F-55
+    Scenario: An answer of more than 1 MiB is not used
+      Given the computers have an mDNS service
+      When an OSCQuery device "Mixer" with 12000 methods of 100 bytes
+      And the server runs
+      Then the log says "OSCQuery at"
+      And the entry "Mixer" of "/info/osc/devices" has no details
+
+    @F-55
+    Scenario: A device that does not answer keeps its methods
+      It has "/discovery/osc_timeout_ms" for the answer.
+
+      Given the setting "/discovery/osc_refresh_s" is 5
+      And the setting "/discovery/osc_timeout_ms" is 500
+      And the computers have an mDNS service
+      And an OSCQuery device "Mixer" with 1 methods of 100 bytes
+      And the server knows the methods of 1 OSCQuery devices
+      When the OSCQuery device no longer answers
+      Then the log says "OSCQuery at"
+      And the entry "Mixer" of "/info/osc/devices" has 1 methods
 
     @D-48
     Scenario: Too many services
-      Given "/limits/mdns_services" services are known
-      Then one more is left out until another goes, and the log says so
+      Given the setting "/limits/mdns_services" is 1
+      And the computers have an mDNS service
+      And the server runs
+      When another computer announces "Mixer" as _osc._udp
+      And "/info/osc/devices" has an entry with the name "Mixer"
+      And another computer announces "Lamp" as _osc._udp
+      Then the log says "(/limits/mdns_services)"
+      And "/info/osc/devices" has 1 entries
+      When the other computer no longer announces "Mixer"
+      Then "/info/osc/devices" has an entry with the name "Lamp"
 
+  @unit
   Rule: MIDI devices
 
     @F-55
-    Scenario: Entry
+    Scenario: Entry of a MIDI device
       Then each device has one entry for both directions
       And the address has "port_index" and "input_index": its numbers in the configuration
 
@@ -175,8 +276,10 @@ Feature: Lists of the devices behind the server
     Scenario: A device that is not configured in both directions
       Then it is listed without these details, since the server opens no other port
 
+  Rule: Searches that are missing
+
     @F-55 @not_built
-    Scenario Outline: Searches that are missing
+    Scenario Outline: The server does not find devices through <means>
       Then the server does not find devices through <means>
 
       Examples:

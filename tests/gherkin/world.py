@@ -1,19 +1,22 @@
 """What the steps of one scenario share: the servers, and all around them."""
 
 import collections
+import http.client
 import json
 import os
 import pathlib
 import re
+import signal
+import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 
 import e131
+import mdns
 import network
 import wsc
+from levels import Levels  # noqa: F401 (for the steps)
 
 sys.path.append(str(pathlib.Path(__file__).parents[1] / "interop"))
 from servers import Process  # noqa: E402 (needs the path)
@@ -21,35 +24,11 @@ from servers import Process  # noqa: E402 (needs the path)
 WAIT = 10.0  # upper bound for what should happen at once
 QUIET = 0.5  # how long to look for what must not happen: 20 DMX frames
 PROGRAM = os.path.join(os.environ["WSC_BUILD"], "src", "wsc-server")
-RAMP = bytes(i % 256 for i in range(512))
 ART_NET_PORT = 6454
+HOSTS = {"A": 1, "B": 2, "C": 3}  # 10.0.0.1 and so on
 
-Answer = collections.namedtuple("Answer", "status body")
-Sent = collections.namedtuple("Sent", "time priority options levels cid")
-
-
-class Levels:
-    """The levels of a step, such as "level 50 in the channels 1 to 100"."""
-
-    PATTERN = r"level \d+(?: in the channels \d+ to \d+)?|a ramp of levels"
-
-    def __init__(self, text):
-        self.text = text
-        if text.startswith("a ramp"):
-            self.first, self.values = 1, RAMP
-            return
-        level, *channels = map(int, re.findall(r"\d+", text))
-        self.first, last = channels or (1, 512)
-        self.values = bytes([level]) * (last - self.first + 1)
-
-    def packet(self):
-        if self.first != 1:
-            raise AssertionError("a sACN packet starts with channel 1")
-        return self.values
-
-    def match(self, levels):
-        start = self.first - 1
-        return levels[start:start + len(self.values)] == self.values
+Answer = collections.namedtuple("Answer", "status body headers")
+Sent = collections.namedtuple("Sent", "time priority options levels cid data")
 
 
 class Output:
@@ -69,9 +48,12 @@ class Output:
             (e131.group(self.universe), e131.PORT) if self.sacn else
             ("10.0.0.255", ART_NET_PORT))
 
-    def read(self, datagram):
+    def read(self, datagram, net=0):
         """What the datagram sends to this universe, or None."""
-        if (datagram.to, datagram.port) != self.to:
+        to = self.to
+        if to[0] == "10.0.0.255":
+            to = (f"10.{net}.0.255", to[1])
+        if (datagram.to, datagram.port) != to:
             return None
         data = datagram.payload
         if self.sacn:
@@ -79,36 +61,74 @@ class Output:
             if packet is None or packet.universe != self.universe:
                 return None
             return Sent(datagram.time, packet.priority, packet.options,
-                        packet.levels, packet.cid)
+                        packet.levels, packet.cid, data)
         if (data[:10] != b"Art-Net\0\x00\x50" or
                 int.from_bytes(data[14:16], "little") != self.universe):
             return None
-        return Sent(datagram.time, None, 0, data[18:], None)
+        return Sent(datagram.time, None, 0, data[18:], None, data)
 
 
 class Server:
-    """A wsc-server on a host of its own, with the default ports."""
+    """A wsc-server on a host of its own, with the default ports. Its state
+    directory stays when the program is started again."""
 
-    def __init__(self, name, host, settings):
-        self.address = host.address
-        self._state = tempfile.TemporaryDirectory()
-        pathlib.Path(self._state.name, "config.json").write_text(
-            json.dumps(settings))
-        with host.inside():
+    def __init__(self, name):
+        self.name = name
+        self.host = network.Host(HOSTS[name])
+        self.address = self.host.address
+        self.settings = {}  # the stored settings of the first start
+        self.flags = []
+        self.environment = {}
+        self.has_state_flag = True
+        self._directory = tempfile.TemporaryDirectory()
+        self.state = pathlib.Path(self._directory.name)
+        self.process = None
+        self.old_logs = ""
+        self.mdns = None    # the mDNS service of its computer
+
+    def start(self, wait=True):
+        config = self.state / "config.json"
+        if self.settings and not config.exists():
+            config.write_text(json.dumps(self.settings))
+        with self.host.inside():
             self.process = Process(
-                f"server {name}", [PROGRAM, f"--state_dir={self._state.name}"],
-                4515, host=host.address)
+                f"server {self.name}", self.command(),
+                4515 if wait else None, host=self.address)
 
-    def request(self, method, path, body=None):
-        request = urllib.request.Request(
-            f"http://{self.address}:4516/api/v1{path}", method=method,
-            data=None if body is None else json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"})
+    def command(self):
+        # Mounts of its own, so that a step can take its disk away.
+        command = ["env", *(f"{k}={v}" for k, v in self.environment.items()),
+                   PROGRAM, *self.flags]
+        if self.has_state_flag:
+            command.append(f"--state_dir={self.state}")
+        return (self.mdns.command(*command) if self.mdns else
+                ["unshare", "--mount", *command])
+
+    def fail_to_start(self):
+        """Runs the program, which has to end with an error; its output."""
+        with self.host.inside():
+            done = subprocess.run(
+                self.command(), stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, timeout=60)
+        assert done.returncode not in (0, -signal.SIGABRT, -signal.SIGSEGV), (
+            f"exit status {done.returncode}\n{done.stdout}")
+        return done.stdout
+
+    def log(self):
+        return self.old_logs + (self.process.output() if self.process else "")
+
+    def request(self, method, path, body=None, headers=(), raw=None):
+        """A request to the API; `path` begins after /api/v1."""
+        connection = http.client.HTTPConnection(self.address, 4516, WAIT)
+        data = raw if body is None else json.dumps(body).encode()
         try:
-            with urllib.request.urlopen(request, timeout=WAIT) as answer:
-                return Answer(answer.status, json.load(answer))
-        except urllib.error.HTTPError as error:
-            return Answer(error.code, json.load(error))
+            connection.request(method, f"/api/v1{path}", data, dict(headers))
+            answer = connection.getresponse()
+            text = answer.read()
+        finally:
+            connection.close()
+        return Answer(answer.status, json.loads(text) if text else None,
+                      {k.lower(): v for k, v in answer.getheaders()})
 
     def get(self, path):
         answer = self.request("GET", path)
@@ -116,17 +136,31 @@ class Server:
             raise AssertionError(f"GET {path}: {answer}")
         return answer.body
 
+    def value(self, path):
+        """Of "/info/...", "/state/..." or else of a setting."""
+        tree = path.split("/")[1]
+        return self.get(path if tree in ("info", "state") else f"/cfg{path}")
+
     def stop(self):
+        process, self.process = self.process, None
+        if process:
+            self.old_logs += process.output()
+            process.stop()
+
+    def close(self):
         try:
-            self.process.stop()
+            self.stop()
         finally:
-            self._state.cleanup()
+            if self.mdns:
+                self.mdns.close()
+            self.host.close()
+            self._directory.cleanup()
 
 
 def nested(path, value):
     """{"a": {"b": value}} for "/a/b"."""
-    for key in reversed(path.strip("/").split("/")):
-        value = {key: value}
+    for key in reversed(path.split("/")[1:]):
+        value = {key.replace("~1", "/").replace("~0", "~"): value}
     return value
 
 
@@ -138,18 +172,35 @@ def merge(into, patch):
             into[key] = value
 
 
+def eventually(condition, what, seconds=WAIT):
+    """Waits until condition() is true; returns its value."""
+    deadline = time.monotonic() + seconds
+    while not (value := condition()):
+        if time.monotonic() > deadline:
+            raise AssertionError(what() if callable(what) else what)
+        time.sleep(0.02)
+    return value
+
+
 class World:
-    def __init__(self, hosts):
-        self.hosts = hosts
-        self.settings = {"A": {}}
+    def __init__(self):
+        self._cleanups = []
         self.servers = {}
+        self.running = False
         self.capture = network.Capture()
-        self.consoles = {}
-        self.client = None
+        self.on_end(self.capture.close)
+        self.consoles = {}   # sACN sources
+        self.clients = {}    # WSC clients
+        self.streams = {}    # clients of the change stream
         self.next_hop = None
+        self.peers = []      # simulated ones
+        self.node = None     # an Art-Net node or controller
         self.answer = None   # of the last request to the API
         self.event = None    # when the last thing happened that others follow
-        self._cleanups = [self.capture.close]
+        self.changed_at = None  # the last /state/last_updated that was seen
+        self.mdns = None     # of the computer that all others run on
+        self.noted = {}      # what one step keeps for a later one
+        self.configure("A")
 
     def on_end(self, cleanup):
         self._cleanups.append(cleanup)
@@ -168,17 +219,23 @@ class World:
     # The servers start with the first step that needs them, so that the
     # steps before can choose their settings.
 
-    def set(self, path, value, server="A"):
-        if self.servers:
+    def configure(self, name="A"):
+        """The server of this name, before it runs."""
+        if name not in self.servers:
+            self.servers[name] = Server(name)
+            self.on_end(self.servers[name].close)
+        if self.running:
             raise AssertionError("the server runs already: use the API")
-        merge(self.settings.setdefault(server, {}), nested(path, value))
+        return self.servers[name]
 
-    def start(self):
-        if self.servers:
-            return
-        for name, settings in self.settings.items():
-            self.servers[name] = Server(name, self.hosts[name], settings)
-            self.on_end(self.servers[name].stop)
+    def set(self, path, value, server="A"):
+        merge(self.configure(server).settings, nested(path, value))
+
+    def start(self, wait=True):
+        if not self.running:
+            self.running = True
+            for server in reversed(self.servers.values()):
+                server.start(wait)
 
     @property
     def server(self):
@@ -192,19 +249,37 @@ class World:
             self.on_end(self.consoles[name].close)
         return self.consoles[name]
 
-    def wsc_client(self):
-        if self.client is None:
-            self.client = wsc.Client(self.server.address)
-            self.on_end(self.client.close)
-        return self.client
+    def client(self, name="A", path="/ws", server="A", source=None):
+        """`source` is the address it connects from, such as 10.1.0.9."""
+        if name not in self.clients:
+            self.start()
+            address = self.servers[server].address
+            if source:  # over the network of this address
+                address = ".".join(source.split(".")[:3] +
+                                   address.split(".")[3:])
+            self.clients[name] = wsc.Client(address, path=path, source=source)
+            self.on_end(self.clients[name].close)
+        return self.clients[name]
+
+    def start_mdns(self):
+        """An mDNS service for each server, and one for the others."""
+        for name, server in self.servers.items():
+            if server.mdns is None:
+                server.mdns = mdns.Avahi(f"host-{name.lower()}",
+                                         ["net0", "net1"], server.host.inside)
+        if self.mdns is None:
+            self.mdns = mdns.Avahi("here", ["show0", "show1"])
+            self.on_end(self.mdns.close)
 
     # What the servers send.
 
-    def sent(self, output):
+    def sent(self, output, net=0, source=None):
         """All that the servers sent to `output` so far."""
         return [packet for datagram in self.capture.datagrams()
-                if datagram.source != network.HERE and
-                (packet := output.read(datagram)) is not None]
+                if datagram.net == net and
+                datagram.source not in network.NETWORKS.values() and
+                source in (None, datagram.source) and
+                (packet := output.read(datagram, net)) is not None]
 
     def wait_for_levels(self, output, levels, seconds=WAIT):
         """Until the last packet has `levels`; returns the first that did."""
@@ -225,6 +300,7 @@ class World:
         return first
 
     def check_levels_stay(self, output, levels, seconds=QUIET):
+        time.sleep(0.1)  # what was sent just before arrives
         begin = time.monotonic()
         time.sleep(seconds)
         sent = self.sent(output)

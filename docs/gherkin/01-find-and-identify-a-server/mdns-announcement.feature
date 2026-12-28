@@ -4,97 +4,118 @@ Feature: Announcement over mDNS
   A client on the local network finds the server without typing an address.
   The server uses the DNS-SD service of the operating system.
 
-  Background:
-    Given a running server with the name "Stage left"
-
   Rule: Two services are announced
 
+    Background:
+      Given the setting "/server/name" is "Stage left"
+      And the computers have an mDNS service
+
     @F-60
-    Scenario Outline: Service types
-      Then the service "<type>" is announced as "Stage left" with the port of <port>
+    Scenario Outline: The <port of> is announced
+      Then a client finds "Stage left" as <type> with the port <port>
 
       Examples:
-        | type          | port                |
-        | _wsc._tcp     | the WSC WebSocket   |
-        | _wsc-api._tcp | the config API      |
+        | type          | port of           | port |
+        | _wsc._tcp     | WSC WebSocket     | 4515 |
+        | _wsc-api._tcp | config API        | 4516 |
 
     @F-60 @F-02 @F-03
-    Scenario Outline: TXT record of both services
-      Then the TXT record has the key "<key>" with <value>
+    Scenario Outline: The TXT record of <type>
+      It has the server's ID, its name, the version of the protocol, the
+      enabled outputs and the port of the config API.
+
+      Then a client finds "Stage left" as <type> with "id" being "/info/server/id"
+      And a client finds "Stage left" as <type> with "name" being "Stage left"
+      And a client finds "Stage left" as <type> with "ver" being "1.1.0"
+      And a client finds "Stage left" as <type> with "outputs" being "artnet,dmx512,midi,osc,sacn"
+      And a client finds "Stage left" as <type> with "api" being "4516"
 
       Examples:
-        | key     | value                                              |
-        | id      | the server's ID                                    |
-        | name    | the display name                                   |
-        | ver     | the protocol version                               |
-        | outputs | the enabled outputs, sorted and joined with commas |
-        | api     | the port of the config API                         |
+        | type          |
+        | _wsc._tcp     |
+        | _wsc-api._tcp |
 
     @F-60
-    Scenario Outline: Outputs that are listed
-      Then "outputs" holds "<output>" <when>
+    Scenario Outline: The outputs with Art-Net <artnet> and RDM <rdm>
+      Given the setting "/outputs/artnet/enabled" is <artnet>
+      And the setting "/outputs/rdm/enabled" is <rdm>
+      Then a client finds "Stage left" as _wsc._tcp with "outputs" being "<outputs>"
 
       Examples:
-        | output | when                                 |
-        | artnet | if "/outputs/artnet/enabled" is true |
-        | dmx512 | always                               |
-        | midi   | always                               |
-        | osc    | always                               |
-        | rdm    | if "/outputs/rdm/enabled" is true    |
-        | sacn   | always                               |
+        | artnet | rdm   | outputs                         |
+        | false  | false | dmx512,midi,osc,sacn            |
+        | true   | true  | artnet,dmx512,midi,osc,rdm,sacn |
 
     @F-60
     Scenario: Long values are cut
-      Then the instance name has at most 63 bytes
-      And each entry of the TXT record has at most 255 bytes
-      And a text is never cut inside a character
+      An instance name has at most 63 bytes, and is never cut inside a
+      character. This name has 40 characters of 2 bytes each.
+
+      Given the setting "/server/name" is "öööööööööööööööööööööööööööööööööööööööö"
+      Then a client finds "ööööööööööööööööööööööööööööööö" as _wsc._tcp with the port 4515
 
     @F-60
     Scenario: The server listens on one address only
-      Given "/server/bind_address" is an address of one interface
-      Then the server is announced on that interface only
-
-  Rule: Changes and conflicts
+      Given the setting "/server/bind_address" is "10.0.0.1"
+      Then a client finds "Stage left" as _wsc._tcp only on the network 10.0.0.0/24
 
     @F-03 @F-60
     Scenario: A new name is announced at once
-      When the display name changes
-      Then the old name is withdrawn and the new one announced without a restart
+      Given a client finds "Stage left" as _wsc._tcp with the port 4515
+      When a client sets "/server/name" to "Stage right"
+      Then a client finds "Stage right" as _wsc._tcp with the port 4515
+      And a client no longer finds "Stage left" as _wsc._tcp
+      And "/info/server/generation" is 1
 
     @F-60
-    Scenario Outline: Another program has the name already
-      Given <taken>
-      When the server announces itself as "Stage left"
-      Then it uses the name "<used>"
-
-      Examples:
-        | taken                                       | used           |
-        | "Stage left" is taken                       | Stage left (2) |
-        | "Stage left" and "Stage left (2)" are taken | Stage left (3) |
+    Scenario: Another program on this computer has the name already
+      Given another program on the server's computer announces "Stage left" as _wsc._tcp
+      Then a client finds "Stage left (2)" as _wsc._tcp with the port 4515
+      And a client finds "Stage left (2)" as _wsc-api._tcp with the port 4516
 
     @F-60
+    Scenario: Another program on this computer has the next name too
+      Given another program on the server's computer announces "Stage left" as _wsc._tcp
+      And another program on the server's computer announces "Stage left (2)" as _wsc._tcp
+      Then a client finds "Stage left (3)" as _wsc._tcp with the port 4515
+
+    @F-60 @F-02
+    Scenario: Another computer has the name already
+      The mDNS services agree on who is renamed, and to what. A client knows the
+      server by its ID.
+
+      Given another computer announces "Stage left" as _wsc._tcp
+      Then a client finds the server's ID as _wsc._tcp with the port 4515
+
+    @F-60 @unit
     Scenario: Too many names are taken
-      # On Linux and macOS the server tries the numbers itself.
+      On Linux and macOS the server tries the numbers itself.
+
       Given the first 20 names are taken
       Then the server is not announced, and tries again after 10 seconds
+
+    @F-61
+    Scenario: The mDNS service stops later
+      Given a client finds "Stage left" as _wsc._tcp with the port 4515
+      When the mDNS service of the server's computer stops
+      Then the log says "Not announced over mDNS as"
+      And client A can send sACN universe 5 by multicast with level 100
+      When the mDNS service of the server's computer starts again
+      Then a client finds "Stage left" as _wsc._tcp with the port 4515
 
   Rule: The server works without mDNS
 
     @F-61
     Scenario: The mDNS service is missing
-      Given the operating system's mDNS service does not run
-      When the server starts
-      Then it runs without being announced
-      And the log warns once with "Not announced over mDNS as"
-      And the server tries again every 10 seconds
+      The server tries again every 10 seconds, but it warns only once.
 
-    @F-61
-    Scenario: The mDNS service stops later
-      Given the server is announced
-      When the mDNS service stops
-      Then the server goes on and announces itself again once the service is back
+      Given the server runs
+      Then the log says "Not announced over mDNS as"
+      And client A can send sACN universe 5 by multicast with level 100
+      When nothing changes for 11 seconds
+      Then the log says "Not announced over mDNS as" 1 times
 
-    @F-61
+    @F-61 @unit
     Scenario Outline: Service that is used
       Given the operating system <os>
       Then the server announces itself through <service>

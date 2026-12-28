@@ -5,15 +5,13 @@
 #   tests/gherkin/run.sh 06
 #   tests/gherkin/run.sh --tags=@F-31 06
 #   tests/gherkin/run.sh --name=Silence
+#   tests/gherkin/run.sh --dry-run         lists the steps that have no code
 #
-# Without a path it runs the folders that have steps (see `ready` below).
 # WSC_BUILD is the build to test, build/dev by default. Needs Linux, podman,
-# iproute2 and Python 3.12; no root. Everything runs in namespaces of its own:
+# iproute2, dbus-daemon, avahi-daemon, avahi-utils and Python 3.12; no root. Everything runs in namespaces of its own:
 # nothing reaches the network, the USB devices, the MIDI ports or the Avahi of
 # this computer.
 set -eu
-
-ready="06"
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$here/../.." && pwd)
@@ -43,15 +41,14 @@ for arg; do
   esac
   set -- "$@" "$arg"
 done
-if [ $paths = 0 ]; then
-  for folder in $ready; do set -- "$@" "$here/features/$folder"-*; done
-fi
+[ $paths = 1 ] || set -- "$@" "$here/features"
 
 cd "$here"
-# The private /run/dbus hides Avahi; the others hide USB, serial and MIDI.
+# The first two hide Avahi, the others USB, serial and MIDI.
 exec podman unshare unshare --net --mount sh -c '
   set -e
-  for dir in /run/dbus /dev/snd /sys/class/tty /sys/bus/usb; do
+  for dir in /run/dbus /run/avahi-daemon /dev/snd /sys/class/tty /sys/bus/usb; do
     [ ! -d $dir ] || mount -t tmpfs none $dir
   done
-  exec "$@"' sh "$venv/bin/behave" --tags="not @unit and not @not_built" "$@"
+  exec "$@"' sh "$venv/bin/behave" \
+  --tags="not @unit and not @not_built and not @checked_elsewhere" "$@"

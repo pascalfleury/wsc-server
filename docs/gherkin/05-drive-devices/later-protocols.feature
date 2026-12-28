@@ -2,12 +2,12 @@
 @F-51 @not_built
 Feature: Protocols that come later
   WSC lists more protocols than this server drives. Until an output exists, a
-  packet for one of them goes to the next hop or gets NO_ROUTE.
+  packet for one of them goes to the next hop or gets NO_ROUTE (see the folder
+  02, "Routing").
 
-  Scenario Outline: A protocol without an output
-    Given no next hop is configured
+  Scenario Outline: An output for <protocol>
     When a client sends a valid packet for <protocol>
-    Then the server answers STATE_ERROR(NO_ROUTE)
+    Then the server sends it to a device
 
     Examples:
       | protocol              |
@@ -26,9 +26,3 @@ Feature: Protocols that come later
       | WebSocket             |
       | MQTT                  |
       | RAW                   |
-
-  @F-11
-  Scenario: Raw tunnels are checked but go nowhere here
-    Given no next hop is configured
-    When a client sends TUNNEL_RAW with the protocol RAW
-    Then the server answers STATE_ERROR(NO_ROUTE)

@@ -7,9 +7,12 @@ Feature: Routing of packets to outputs
   Rule: The output is found by protocol and interface
 
     @F-14 @F-50
-    Scenario Outline: Outputs of this server
-      When a client sends a packet with GW = 1, the protocol <protocol> and the interface <iface>
-      Then the output "<output>" takes it
+    Scenario Outline: <protocol> over <iface> goes to the output "<output>"
+      An output that is switched on answers with the list of its devices.
+
+      Given the setting "/outputs/rdm/enabled" is true
+      When client A sends STATE_QUERY(DISCOVER) for <protocol> over <iface>
+      Then client A gets STATE_ANSWER(SUCCESS)
 
       Examples:
         | protocol | iface  | output |
@@ -30,58 +33,51 @@ Feature: Routing of packets to outputs
         | RDM      | SERIAL | rdm    |
 
     @F-14 @F-51
-    Scenario Outline: Protocols without an output here
-      Given no next hop is configured
-      When a client sends a valid packet with GW = 1 for the protocol <protocol>
-      Then the server answers STATE_ERROR(NO_ROUTE) with "no output adapter for"
+    Scenario Outline: No output here for <protocol> over <iface>
+      Without a next hop such a packet goes nowhere.
+
+      When client A sends <packet> for <protocol> over <iface>
+      Then client A gets STATE_ERROR(NO_ROUTE) with the text "no output adapter for"
 
       Examples:
-        | protocol  |
-        | KINET     |
-        | MIDI2     |
-        | MMC       |
-        | NDI       |
-        | VISCA     |
-        | MODBUS    |
-        | CANOPEN   |
-        | ETHERCAT  |
-        | PROFINET  |
-        | GPIGPO    |
-        | TALLY     |
-        | HTTP      |
-        | WEBSOCKET |
-        | MQTT      |
-        | RAW       |
-
-    @F-14 @F-51
-    Scenario Outline: Interfaces of a known protocol without an output here
-      Given no next hop is configured
-      When a client sends a valid packet for the protocol <protocol> on <iface>
-      Then the server answers STATE_ERROR(NO_ROUTE)
-
-      Examples:
-        | protocol | iface     |
-        | OSC      | TCP       |
-        | OSC      | WEBSOCKET |
-        | MIDI     | UDP       |
-        | MSC      | UDP       |
-        | MTC      | UDP       |
+        | protocol  | iface     | packet                |
+        | KINET     | UDP       | STREAM_CHANNELS       |
+        | MIDI2     | USB       | CONTROL_PARAM         |
+        | MMC       | USB       | STATE_QUERY(DISCOVER) |
+        | NDI       | UDP       | STATE_QUERY(DISCOVER) |
+        | VISCA     | SERIAL    | STATE_QUERY(DISCOVER) |
+        | MODBUS    | TCP       | STREAM_CHANNELS       |
+        | CANOPEN   | USB       | CONTROL_PARAM         |
+        | ETHERCAT  | UDP       | CONTROL_PARAM         |
+        | PROFINET  | UDP       | CONTROL_PARAM         |
+        | GPIGPO    | USB       | CONTROL_CUE           |
+        | TALLY     | TCP       | STATE_QUERY(DISCOVER) |
+        | HTTP      | HTTP      | CONTROL_CUE           |
+        | WEBSOCKET | WEBSOCKET | CONTROL_CUE           |
+        | MQTT      | TCP       | STATE_QUERY(DISCOVER) |
+        | RAW       | UDP       | TUNNEL_RAW            |
+        | OSC       | TCP       | CONTROL_CUE           |
+        | OSC       | WEBSOCKET | CONTROL_CUE           |
+        | MIDI      | UDP       | CONTROL_CUE           |
+        | MSC       | UDP       | CONTROL_CUE           |
+        | MTC       | UDP       | STREAM_TIMECODE       |
 
     @F-14
     Scenario: A packet that shall not be forwarded
-      When a client sends STREAM_CHANNELS with GW = 0
-      Then the server answers STATE_ERROR(NO_ROUTE) with "packet does not request gateway forwarding (GW = 0)"
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for SACN over UDP with GW = 0
+      Then client A gets STATE_ERROR(NO_ROUTE) with the text "packet does not request gateway forwarding (GW = 0)"
 
     @F-14
     Scenario: The packet is validated first
-      When a client sends a packet that breaks a compatibility matrix and has no output
-      Then the server answers with the error of the matrix, not NO_ROUTE
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for NDI over UDP
+      Then client A gets STATE_ERROR(INCOMPATIBLE_PROTOCOL)
 
     Scenario: An output that is switched off
-      Given "/outputs/artnet/enabled" is false and no other server is linked
-      When a client sends a packet for ARTNET over UDP
-      Then the server answers STATE_ERROR(CONFIG_ERROR) with "is disabled"
+      Given the setting "/outputs/artnet/enabled" is false
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for ARTNET over UDP with MC = 1
+      Then client A gets STATE_ERROR(CONFIG_ERROR) with the text "is disabled"
 
+    @unit
     Scenario: An output that takes no queries
       When a client sends STATE_QUERY(DISCOVER) for an output that has no device table
       Then the server answers STATE_ANSWER with the status NOT_SUPPORTED
@@ -90,23 +86,32 @@ Feature: Routing of packets to outputs
 
     @F-26
     Scenario: Each session is a source of its own
-      Given two sessions from the same client
-      Then the outputs merge them as two sources
+      Both come from the same computer, and the outputs merge them as two.
+
+      When client A sends sACN universe 5 by multicast with level 100 in the channels 1 to 10
+      And client B sends sACN universe 5 by multicast with level 200 in the channels 5 to 6
+      Then sACN universe 5 by multicast gets level 200 in the channels 5 to 6
+      When client B disconnects
+      Then sACN universe 5 by multicast gets level 100 in the channels 1 to 10
 
     @F-28
     Scenario: A source goes everywhere at once
-      Given a session whose packets went to several outputs
-      When the session ends
-      Then every output, the next hop and every peer drop its source
+      Given the setting "/outputs/sacn/loss_action" is "release"
+      And the setting "/outputs/artnet/loss_action" is "release"
+      And client A sends sACN universe 5 by multicast with level 100
+      And client A sends Art-Net Port-Address 6 by broadcast with level 100
+      When client A disconnects
+      Then sACN universe 5 by multicast ends with Stream_Terminated
+      And nothing more is sent to Art-Net Port-Address 6 by broadcast
 
   Rule: Several receivers of one packet
 
-    @N-02
+    @N-02 @unit
     Scenario: A packet is never copied for its receivers
       When a packet goes to several outputs
       Then they all share the same bytes
 
-    @D-46
+    @D-46 @unit
     Scenario Outline: Several receivers give one reply
       Given a packet with ACK = 1 that goes to two receivers
       When <first> and then <second>
@@ -118,7 +123,7 @@ Feature: Routing of packets to outputs
         | the first one fails       | the other one succeeds    | the error at once, and nothing later    |
         | the first one succeeds    | the other one fails       | the error                               |
 
-    @D-46
+    @D-46 @unit
     Scenario: The first answer to a query counts
       Given a query that goes to two receivers
       When both answer
@@ -127,20 +132,35 @@ Feature: Routing of packets to outputs
   Rule: MC asks for multicast
 
     @F-17
-    Scenario Outline: What MC means for each output
-      When a client sends a packet with MC = 1 for <protocol>
-      Then <effect>
-
-      Examples:
-        | protocol       | effect                                                                   |
-        | SACN           | it goes to the multicast group of its universe                           |
-        | ARTNET         | it goes to the broadcast addresses, or in strict mode to the subscribers |
-        | OSC            | it goes to the IPv4 address of the descriptor, and the log warns         |
-        | MIDI, MSC, MTC | it goes to the port of the descriptor, and the log warns                 |
-        | DMX512         | it goes to the USB ports of its universe, and the log warns              |
-        | RDM            | it is answered as without MC, and the log warns                          |
+    Scenario: MC for sACN is the multicast group of the universe
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for SACN over UDP at 10.0.0.9:5568 with MC = 1
+      Then sACN universe 5 by multicast gets level 100
+      And nothing is sent to sACN universe 5 to 10.0.0.9:5568
 
     @F-17
-    Scenario: The warning does not fill the log
-      When a client sets MC = 1 on every packet for one of MIDI, DMX512, RDM or OSC
-      Then the log warns at most once every 5 seconds for that output
+    Scenario: MC for Art-Net is the broadcast address
+      In strict mode it is the nodes that subscribed instead.
+
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for ARTNET over UDP at 10.0.0.9:6454 with MC = 1
+      Then Art-Net Port-Address 5 by broadcast gets level 100
+      And nothing is sent to Art-Net Port-Address 5 to 10.0.0.9:6454
+
+    @F-17
+    Scenario: OSC has no multicast
+      The message goes to the address of the descriptor. The warning does not
+      fill the log.
+
+      When client A sends 20 times CONTROL_CUE(lighting.cue.42 START) for OSC over UDP at 10.0.0.9:8000 with MC = 1
+      Then 10.0.0.9:8000 gets the OSC message /lighting/cue/42/START
+      And the log says "OSC has no multicast" 1 times
+
+    @F-17 @unit
+    Scenario Outline: MC for the other outputs
+      When a client sends a packet with MC = 1 for <protocol>
+      Then <effect>, and the log warns at most once every 5 seconds
+
+      Examples:
+        | protocol       | effect                                 |
+        | MIDI, MSC, MTC | it goes to the port of the descriptor  |
+        | DMX512         | it goes to the USB ports of its universe |
+        | RDM            | it is answered as without MC           |

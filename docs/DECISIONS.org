@@ -424,3 +424,18 @@ The lock of an exclusive range whose owner was lost (D-23) stays until an operat
 - A lock file that cannot be read stops the start, as a broken =config.json= does. Starting without it would release every lock unseen. Removing the file releases them all.
 
 *Alternatives.* In memory only: a crash or a power cut releases the locks. Sending the loss values from the start: right for a safe value, but a held speed would start a motor with nobody at a console.
+
+* D-50 The Gherkin scenarios run against the real program, on a developer's machine
+:PROPERTIES:
+:DATE: 2026-12-27
+:STATUS: confirmed
+:END:
+The scenarios in =docs/gherkin/= run with =behave= (Python) against the real =wsc-server= program, started by =tests/gherkin/run.sh=. They show what a console, a device or a client of the API sees, so the specification cannot drift away from the program unnoticed. The C++ tests stay the first check of the code.
+
+*Rules.*
+- Not in CTest and not on CI: the run needs podman and Avahi, and real waiting times.
+- Every server and every simulated device runs in private networks (=podman unshare unshare --net=), without root. Nothing reaches a real lighting network, nor the USB, MIDI and Avahi of the computer.
+- Simulated consoles and devices in =tests/gherkin/= build and read the packets themselves, without the server's own code, so that a mistake in the server's codec shows.
+- What a separate process cannot show is tagged =@unit= and has C++ tests.
+
+*Alternatives.* pytest-bdd: stops at the first step without code. A C++ runner (cucumber-cpp, CWT-Cucumber): a new vcpkg package, and a rebuild for each changed step.

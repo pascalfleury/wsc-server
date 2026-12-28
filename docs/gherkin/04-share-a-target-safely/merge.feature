@@ -8,182 +8,212 @@ Feature: Several sources on one universe
   Rule: A stream is one universe to one receiver
 
     @F-26
-    Scenario Outline: What is merged together
-      Given two sources that send to <first> and <second>
-      Then their levels are <result>
+    Scenario: The same universe to the same receiver is merged
+      When client A sends sACN universe 5 by multicast with level 100 in the channel 1
+      And client B sends sACN universe 5 by multicast with level 200 in the channel 2
+      Then sACN universe 5 by multicast gets level 200 in the channel 2
+      And sACN universe 5 by multicast stays at level 100 in the channel 1
+
+    @F-26
+    Scenario Outline: Not merged: <first> and <second>
+      When client A sends <first> with level 200
+      And client B sends <second> with level 100
+      Then <first> stays at level 200
+      And <second> stays at level 100
 
       Examples:
-        | first                          | second                          | result       |
-        | sACN universe 1 multicast      | sACN universe 1 multicast       | merged       |
-        | sACN universe 1 multicast      | sACN universe 1 to 10.0.0.5     | not merged   |
-        | sACN universe 1 multicast      | sACN universe 2 multicast       | not merged   |
-        | sACN universe 1 multicast      | Art-Net Port-Address 1          | not merged   |
-        | the same port of a USB dongle  | the same port of a USB dongle   | merged       |
+        | first                       | second                              |
+        | sACN universe 5 by multicast | sACN universe 5 to 10.0.0.9:5568   |
+        | sACN universe 5 by multicast | sACN universe 6 by multicast       |
+        | sACN universe 5 by multicast | Art-Net Port-Address 5 by broadcast |
 
   Rule: Parts of a universe
 
     @F-27 @D-27
     Scenario: A partial update keeps the other channels of its source
-      Given a source that sent channels 1 to 10 at 100
-      When it sends channel 5 at 200
-      Then channel 5 is 200 and channels 1 to 4 and 6 to 10 stay at 100
+      Given client A sends sACN universe 5 by multicast with level 100 in the channels 1 to 10
+      When client A sends sACN universe 5 by multicast with level 200 in the channel 5
+      Then sACN universe 5 by multicast gets level 200 in the channel 5
+      And sACN universe 5 by multicast stays at level 100 in the channels 1 to 4
+      And sACN universe 5 by multicast stays at level 100 in the channels 6 to 10
 
     @F-27 @D-27
     Scenario: The output sends the full universe
-      When a source sends only channel 5
-      Then the output sends 512 channels
-      And the channels that no source wrote are 0
+      The channels that no source wrote are 0.
+
+      When client A sends sACN universe 5 by multicast with level 200 in the channel 5
+      Then sACN universe 5 by multicast gets level 200 in the channel 5
+      And sACN universe 5 by multicast gets 512 channels
+      And sACN universe 5 by multicast stays at level 0 in the channels 6 to 512
 
     @F-27
-    Scenario Outline: Channels outside of the universe
-      When a client sends <count> values from channel <start>
-      Then the result is <result>
+    Scenario Outline: <count> channels from channel <first> are <result>
+      When client A sends STREAM_CHANNELS(universe 5, <count> channels from <first>) for SACN over UDP with MC = 1 and ACK = 1
+      Then client A gets <answer>
 
       Examples:
-        | start | count | result                         |
-        | 1     | 512   | accepted                       |
-        | 512   | 1     | accepted                       |
-        | 0     | 1     | STATE_ERROR(VALIDATION_FAILED) |
-        | 512   | 2     | STATE_ERROR(VALIDATION_FAILED) |
-        | 1     | 513   | STATE_ERROR(VALIDATION_FAILED) |
+        | first | count | result   | answer                         |
+        | 1     | 512   | accepted | STATE_ANSWER(SUCCESS)          |
+        | 512   | 1     | accepted | STATE_ANSWER(SUCCESS)          |
+        | 0     | 1     | refused  | STATE_ERROR(VALIDATION_FAILED) |
+        | 512   | 2     | refused  | STATE_ERROR(VALIDATION_FAILED) |
+        | 1     | 513   | refused  | STATE_ERROR(VALIDATION_FAILED) |
 
     @F-27
     Scenario: An update without values
-      When a client sends STREAM_CHANNELS with the count 0
-      Then it is accepted and changes no level
+      Given client A sends sACN universe 5 by multicast with level 100
+      When client A sends STREAM_CHANNELS(universe 5, 0 channels from 1) for SACN over UDP with MC = 1 and ACK = 1
+      Then client A gets STATE_ANSWER(SUCCESS)
+      And sACN universe 5 by multicast stays at level 100
 
     @F-27 @D-27
-    Scenario Outline: An output that sends only what was written
-      Given "/outputs/<output>/partial_dmx" is true
-      When a source sends the channels 50 to 124 at 200
-      Then the output sends the channels 1 to 124
-      And the channels 1 to 49 are 0
+    Scenario Outline: An output that sends only what was written: <output>
+      Given the setting "/outputs/<output>/partial_dmx" is true
+      When client A sends <universe> with level 200 in the channels 50 to 124
+      Then <universe> gets level 200 in the channels 50 to 124
+      And <universe> gets 124 channels
+      And <universe> stays at level 0 in the channels 1 to 49
 
       Examples:
-        | output |
-        | sacn   |
-        | artnet |
-        | dmx512 |
+        | output | universe                            |
+        | sacn   | sACN universe 5 by multicast        |
+        | artnet | Art-Net Port-Address 5 by broadcast |
 
     @F-27 @D-27
     Scenario: The length follows the sources that count
-      Given "/outputs/sacn/partial_dmx" is true
-      And source A sends the channels 1 to 124, and source B the channels 1 to 10, with the same priority
-      Then the output sends 124 channels
-      When source A is lost
-      Then the output sends 10 channels
+      Given the setting "/outputs/sacn/partial_dmx" is true
+      And client A sends sACN universe 5 by multicast with level 100 in the channels 1 to 124
+      And client B sends sACN universe 5 by multicast with level 50 in the channels 1 to 10
+      Then sACN universe 5 by multicast gets 124 channels
+      When client A disconnects
+      Then sACN universe 5 by multicast gets 10 channels
 
     @F-27 @D-27
     Scenario: When the last source is lost, its channels stay
-      Given "/outputs/sacn/partial_dmx" is true and the loss action is "hold"
-      And one source that sends the channels 1 to 124
-      When that source is lost
-      Then the output goes on with 124 channels
+      Given the setting "/outputs/sacn/partial_dmx" is true
+      And client A sends sACN universe 5 by multicast with level 100 in the channels 1 to 124
+      When client A disconnects
+      Then sACN universe 5 by multicast is still sent with level 100 in the channels 1 to 124
+      And sACN universe 5 by multicast gets 124 channels
 
     @F-27 @F-29
     Scenario: A locked range counts for the length
-      Given "/outputs/sacn/partial_dmx" is true
-      And the exclusive range 200 to 210 of the universe is locked
-      When a source sends the channels 1 to 10
-      Then the output sends 210 channels
+      Given the setting "/outputs/sacn/partial_dmx" is true
+      And universe 5 of the sACN output has the exclusive range 200 to 210 with on_loss "hold"
+      And the sACN range 200 to 210 of universe 5 by multicast is locked
+      When client A sends sACN universe 5 by multicast with level 100 in the channels 1 to 10
+      Then sACN universe 5 by multicast gets level 100 in the channels 1 to 10
+      And sACN universe 5 by multicast gets 210 channels
 
     @F-27 @D-27
     Scenario: Shorter frames without a restart
-      Given a universe of 512 channels that nobody changes any more, of which 1 to 10 were written
-      When a client sets "partial_dmx" of its output to true
-      Then its next repeat has 10 channels, without a restart
-      When a client sets it to false
-      Then its next repeat has 512 channels again
+      Given client A sends sACN universe 5 by multicast with level 100 in the channels 1 to 10
+      Then sACN universe 5 by multicast gets 512 channels
+      When a client sets "/outputs/sacn/partial_dmx" to true
+      Then sACN universe 5 by multicast gets 10 channels
+      When a client sets "/outputs/sacn/partial_dmx" to false
+      Then sACN universe 5 by multicast gets 512 channels
 
     @F-24 @F-27
     Scenario: Shorter frames for one universe
-      Given "/outputs/artnet/partial_dmx" is false
+      Given client A sends Art-Net Port-Address 3 by broadcast with level 100 in the channels 1 to 10
+      And client A sends Art-Net Port-Address 4 by broadcast with level 100 in the channels 1 to 10
       When a client sets "/outputs/artnet/universes" to {"3": {"partial_dmx": true}}
-      Then universe 3 is sent up to its highest written channel
-      And every other universe is sent with 512 channels
+      Then Art-Net Port-Address 3 by broadcast gets 10 channels
+      And Art-Net Port-Address 4 by broadcast gets 512 channels
 
     @F-27 @D-27
-    Scenario Outline: The fewest channels that a protocol takes
-      Given "partial_dmx" of the output is true
-      When a source sends only the channels 1 to 3
-      Then <output> gets <count> channels, and the added ones are 0
+    Scenario Outline: The fewest channels of <universe>
+      Art-Net has an even number of channels. An Enttec DMX USB Pro gets at least
+      24, an Enttec Open DMX as many as were written.
+
+      Given the setting "/outputs/<output>/partial_dmx" is true
+      When client A sends <universe> with level 200 in the channels 1 to 3
+      Then <universe> gets level 200 in the channels 1 to 3
+      And <universe> gets <count> channels
 
       Examples:
-        | output                           | count |
-        | a sACN receiver                  | 3     |
-        | an Art-Net node                  | 4     |
-        | an Enttec DMX USB Pro            | 24    |
-        | an Enttec Open DMX               | 3     |
+        | output | universe                            | count |
+        | sacn   | sACN universe 5 by multicast        | 3     |
+        | artnet | Art-Net Port-Address 5 by broadcast | 4     |
 
   Rule: Priority comes first
 
     @F-26 @D-22
     Scenario: Only the sources of the highest priority count
-      Given source A sends channel 1 at 100 with the priority 100
-      And source B sends channel 1 at 20 with the priority 150
-      Then channel 1 is 20
+      Given client A sends sACN universe 5 by multicast with level 100 and the priority 100
+      When client B sends sACN universe 5 by multicast with level 20 in the channel 1 and the priority 150
+      Then sACN universe 5 by multicast gets level 20 in the channel 1 with the priority 150
 
     @F-26 @D-22
     Scenario: The next priority takes over
-      Given source A with the priority 100 and source B with the priority 150
-      When source B leaves
-      Then the levels are those of source A
+      Given client A sends sACN universe 5 by multicast with level 100 and the priority 100
+      And client B sends sACN universe 5 by multicast with level 20 and the priority 150
+      And sACN universe 5 by multicast gets level 20
+      When client B disconnects
+      Then sACN universe 5 by multicast gets level 100 with the priority 100
 
     @D-22
-    Scenario Outline: Priority of a packet
-      When a client sends levels with <parameter>
-      Then the source has the priority <priority>
+    Scenario Outline: The priority with <parameter>
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for SACN over UDP with <parameters>
+      Then sACN universe 5 by multicast gets level 100 with the priority <priority>
 
       Examples:
-        | parameter                 | priority |
-        | no parameter PRIORITY     | 100      |
-        | PRIORITY 0                | 0        |
-        | PRIORITY 200              | 200      |
+        | parameter             | parameters              | priority |
+        | no parameter PRIORITY | MC = 1                  | 100      |
+        | PRIORITY 0            | MC = 1 and PRIORITY = 0 | 0        |
+        | PRIORITY 200          | MC = 1 and PRIORITY = 200 | 200    |
 
     @D-22
     Scenario: The priority can change at any time
-      Given a source with the priority 100
-      When it sends levels with the priority 50
-      Then all of its channels have the priority 50
+      It counts for all channels of the source.
+
+      Given client A sends sACN universe 5 by multicast with level 100 and the priority 100
+      And client B sends sACN universe 5 by multicast with level 20 and the priority 70
+      When client A sends sACN universe 5 by multicast with level 100 in the channel 1 and the priority 50
+      Then sACN universe 5 by multicast gets level 20
 
   Rule: HTP or LTP among sources of the same priority
 
     @F-26 @D-22
-    Scenario: HTP is the default
+    Scenario: HTP is the default: the highest level counts
       Given "/outputs/sacn/merge" is "htp"
-      And two sources of the same priority with channel 1 at 100 and 180
-      Then channel 1 is 180
+      When client A sends sACN universe 5 by multicast with level 180
+      And client B sends sACN universe 5 by multicast with level 100
+      Then sACN universe 5 by multicast stays at level 180
 
     @F-26 @D-22
-    Scenario: LTP takes the latest write of each channel
-      Given "/outputs/sacn/merge" is "ltp"
-      When source A sends channels 1 and 2 at 100
-      And then source B sends channel 1 at 50
-      Then channel 1 is 50 and channel 2 is 100
+    Scenario Outline: LTP takes the latest write of each channel: <output>
+      DMX512 has HTP, or a mode for each channel range.
 
-    @F-26 @D-23
-    Scenario Outline: Where the mode is set
-      Then the merge mode of <output> is set by <setting>
+      Given the setting "/outputs/<output>/merge" is "ltp"
+      When client A sends <universe> with level 100 in the channels 1 to 2
+      And client B sends <universe> with level 50 in the channel 1
+      Then <universe> gets level 50 in the channel 1
+      And <universe> stays at level 100 in the channel 2
 
       Examples:
-        | output  | setting                                                       |
-        | sACN    | "/outputs/sacn/merge", or per channel range                   |
-        | Art-Net | "/outputs/artnet/merge", or per channel range                 |
-        | DMX512  | HTP, or per channel range                                     |
+        | output | universe                            |
+        | sacn   | sACN universe 5 by multicast        |
+        | artnet | Art-Net Port-Address 5 by broadcast |
+
+    @F-26 @D-23
+    Scenario: A channel range has a mode of its own
+      Given the setting "/outputs/sacn/ranges" is {"5": [{"first": 1, "last": 10, "merge": "ltp"}]}
+      When client A sends sACN universe 5 by multicast with level 100
+      And client B sends sACN universe 5 by multicast with level 50
+      Then sACN universe 5 by multicast gets level 50 in the channels 1 to 10
+      And sACN universe 5 by multicast stays at level 100 in the channels 11 to 512
 
   Rule: The number of sources is limited
 
-    @D-22
-    Scenario: A ninth source
-      Given "/limits/universe_sources" is 8
-      And an output universe with 8 sources
-      When one more source sends levels
-      Then it gets STATE_ERROR(CONFIG_ERROR) with "universe already has 8 sources"
-      And the 8 sources go on
-
     @D-22 @D-48
-    Scenario: Room for one more source, without a restart
-      Given an output universe with 8 sources
-      When a client sets "/limits/universe_sources" to 9
-      And one more source sends levels
-      Then its levels take part in the merge
+    Scenario: One source too many, and room for it without a restart
+      Given the setting "/limits/universe_sources" is 2
+      And client A sends sACN universe 5 by multicast with level 100
+      And client B sends sACN universe 5 by multicast with level 110
+      Then client C gets STATE_ERROR(CONFIG_ERROR) when it sends sACN universe 5 by multicast with level 200
+      And sACN universe 5 by multicast stays at level 110
+      When a client sets "/limits/universe_sources" to 3
+      And client C sends sACN universe 5 by multicast with level 200
+      Then sACN universe 5 by multicast gets level 200

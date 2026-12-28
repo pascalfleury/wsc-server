@@ -4,147 +4,177 @@ Feature: WSC sessions
   A client talks to the server in a session: over a plain WebSocket or over a
   WebRTC peer connection. Both behave the same once they are open.
 
-  Background:
-    Given a running server whose WebSocket port is 4515
-
   Rule: A WebSocket becomes a session with its first binary message
 
     @F-13 @D-15
     Scenario: One packet per message
-      Given a WebSocket to "ws://host:4515/ws"
-      When the client sends a WSC packet as a binary message
-      Then a session starts
-      And each binary message in either direction holds one WSC packet
+      Each binary message in either direction holds one WSC packet.
+
+      When client A sends STATE_QUERY(KEEPALIVE)
+      Then client A gets STATE_ANSWER(SUCCESS)
 
     @F-13
     Scenario: Text is signalling, not WSC
-      Given a WebSocket to "ws://host:4515/ws"
-      When the client sends a text message
-      Then it is read as WebRTC signalling
-      And no session starts on the WebSocket
+      It does not begin a session, so that the WebSocket is closed as one that
+      does nothing.
+
+      Given the setting "/limits/idle_s" is 2
+      When client A opens a WebSocket
+      And client A sends the text {"type": "hello"}
+      Then client A gets no answer
+      And the server closes the connection of client A 1.5 to 4 seconds later
 
     @F-13 @D-46
-    Scenario Outline: Only known paths are served
-      When a client opens a WebSocket with the path "<path>"
-      Then the connection is <result>
+    Scenario Outline: The path "<path>" is served
+      When client A opens a WebSocket with the path "<path>"
+      And client A sends STATE_QUERY(KEEPALIVE)
+      Then client A gets STATE_ANSWER(SUCCESS)
 
       Examples:
-        | path                 | result   |
-        | /ws                  | accepted |
-        | /ws?via=a            | accepted |
-        | /ws?via=a,b          | accepted |
-        | /ws?via=a,b&peer=1   | accepted |
-        | /                    | closed   |
-        | /other               | closed   |
-        | /ws?via=a,,b         | closed   |
-        | /ws?other=1          | closed   |
+        | path               |
+        | /ws                |
+        | /ws?via=a          |
+        | /ws?via=a,b        |
+        | /ws?via=a,b&peer=1 |
+
+    @F-13 @D-46
+    Scenario Outline: The path "<path>" is not served
+      Then no WSC client can connect with the path "<path>"
+
+      Examples:
+        | path         |
+        | /            |
+        | /other       |
+        | /ws?via=a,,b |
+        | /ws?other=1  |
 
   Rule: The client keeps the session alive
 
     @F-12
     Scenario: A keepalive is answered by the server itself
-      Given a session
-      When the client sends STATE_QUERY(KEEPALIVE) with the id 7
-      Then the server answers STATE_ANSWER with the query id 7 and the status SUCCESS
+      When client A sends STATE_QUERY(KEEPALIVE) with ID = 7
+      Then client A gets STATE_ANSWER(SUCCESS) for the query 7
 
     @F-12
     Scenario: A silent client is dropped
-      Given a session
-      When nothing arrives from the client for more than 5 seconds
-      Then the server closes the session
-      # It looks once a second.
-      And that happens at most 1 second late
+      The server looks once a second for clients that sent nothing for more than
+      5 seconds.
+
+      Given client A sends STATE_QUERY(KEEPALIVE)
+      When client A falls silent
+      Then the server closes the connection of client A 3.9 to 6.2 seconds later
 
     @F-12
     Scenario: Any packet counts as a sign of life
-      Given a session
-      When the client sends only STREAM_CHANNELS packets, one each second
-      Then the session stays open
+      When client A sends only STREAM_CHANNELS(universe 5, level 100) for SACN over UDP with MC = 1, once a second for 8 seconds
+      Then client A is still connected
 
     @F-28 @F-45
     Scenario: What ends with a session
-      Given a session that feeds outputs and has RDM requests under way
+      Its source leaves every merge at once.
+
+      Given the setting "/outputs/sacn/loss_action" is "release"
+      And client A sends sACN universe 5 by multicast with level 100
+      And client A sends sACN universe 6 to 10.0.0.9:5568 with level 100
+      When client A disconnects
+      Then sACN universe 5 by multicast ends with Stream_Terminated
+      And sACN universe 6 to 10.0.0.9:5568 ends with Stream_Terminated
+
+    @F-28 @F-45 @unit
+    Scenario: RDM requests of a session that ends
+      Given a session has RDM requests under way
       When the session closes or times out
-      Then its source leaves every merge at once
-      And its RDM requests are dropped
-      And no feedback is sent to it any more
+      Then its RDM requests are dropped
 
   Rule: Answers and acknowledgements
 
     @F-16
     Scenario: An ACK comes after the packet was forwarded
-      Given a session
-      When the client sends a packet with ACK = 1 and the id 12
-      Then the server sends STATE_ANSWER with the query id 12 and the status SUCCESS once the output has taken the packet
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for SACN over UDP with MC = 1, ACK = 1 and ID = 12
+      Then client A gets STATE_ANSWER(SUCCESS) for the query 12
 
     @F-16
     Scenario: An ACK request that fails gets an error instead
-      When the client sends a packet with ACK = 1 that no output can take
-      Then the server sends STATE_ERROR with the id of that packet
-      And no STATE_ANSWER
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for KINET over UDP with ACK = 1 and ID = 12
+      Then client A gets STATE_ERROR(NO_ROUTE) with the id 12
+      And client A gets no answer
 
     @F-16
     Scenario: Success without ACK is silent
-      When the client sends a packet with ACK = 0 that is forwarded
-      Then the server sends nothing
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for SACN over UDP with MC = 1
+      Then sACN universe 5 by multicast gets level 100
+      And client A gets no answer
 
     @F-15
     Scenario: Errors are reported without ACK too
-      When the client sends a packet with ACK = 0 that is refused
-      Then the server sends STATE_ERROR with the id of that packet
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for KINET over UDP with ID = 12
+      Then client A gets STATE_ERROR(NO_ROUTE) with the id 12
 
     @F-15
     Scenario: An error without a usable id
-      When the client sends a WSC packet whose id is 0 or cannot be read
-      Then the STATE_ERROR has the server's own next packet id
+      The STATE_ERROR has the server's own next packet id.
 
-    @F-15
-    Scenario: Contents of a STATE_ERROR
-      When the server sends a STATE_ERROR
-      Then it has the error code, a message in English and the context "{}"
-      And the message has at most 200 bytes and is never cut inside a character
+      When client A sends STATE_QUERY(KEEPALIVE) with ID = 40
+      Then client A gets STATE_ANSWER(SUCCESS) for the query 40
+      When client A sends STATE_QUERY(KEEPALIVE) with ID = 0
+      Then client A gets STATE_ERROR(MALFORMED_PACKET) with the id 2
 
-    @F-15
+    @F-15 @unit
+    Scenario: The message of a STATE_ERROR
+      Then it has at most 200 bytes and is never cut inside a character
+
+    @F-15 @F-50
     Scenario: A failure without a WSC code
-      When a packet is refused for a reason that has no WSC error code
-      Then the STATE_ERROR has the code VALIDATION_FAILED
+      When client A sends CONTROL_CUE(lighting.cue.1 START) for OSC over UDP
+      Then client A gets STATE_ERROR(VALIDATION_FAILED) with the text "OSC needs an IPv4 address"
 
     @F-42
-    Scenario Outline: Queries that nobody handles
-      When the client sends <query>
-      Then the server answers STATE_ANSWER with the status NOT_SUPPORTED
+    Scenario Outline: Queries that nobody handles: <query>
+      When client A sends <query>
+      Then client A gets STATE_ANSWER(NOT_SUPPORTED)
 
       Examples:
-        | query                                                  |
-        | a STATE_QUERY of an unknown query type                 |
-        | STATE_QUERY(DISCOVER) with GW = 0                      |
-        | STATE_QUERY(RDM_GET) with GW = 0                       |
-        | STATE_QUERY(RDM_SET) with GW = 0                       |
+        | query                                              |
+        | STATE_QUERY(0x55)                                  |
+        | STATE_QUERY(DISCOVER)                              |
+        | STATE_QUERY(DISCOVER) for SACN over UDP with GW = 0 |
+        | STATE_QUERY(RDM_GET)                               |
+        | STATE_QUERY(RDM_SET)                               |
 
-    Scenario: The server does not react to answers
-      When the client sends STATE_ANSWER or STATE_ERROR
-      Then the server sends nothing back
+    Scenario Outline: The server does not react to <answer>
+      When client A sends <answer>
+      Then client A gets no answer
+
+      Examples:
+        | answer       |
+        | STATE_ANSWER |
+        | STATE_ERROR  |
 
     @F-12
     Scenario: The server's packet ids
-      Then the packets of a session have the ids 1, 2, 3 and so on
-      And 1 follows after 4294967295
+      When client A sends 3 times STATE_QUERY(KEEPALIVE)
+      Then the packets that client A got have the ids 1, 2, 3
+
+    @F-12 @unit
+    Scenario: The last packet id
+      Then 1 follows after 4294967295
 
   Rule: A slow or greedy client cannot hurt the server
 
+    @unit
     Scenario: The send buffer is full
       Given a client that does not read
       When more bytes wait for it than the send buffer may hold
       Then further packets to it are dropped
       And the log says so at most once every 5 seconds
 
-    @F-44
+    @F-44 @unit
     Scenario: Feedback waits instead of being dropped by the transport
       Given a client for which 16 KiB or more wait to be sent
       Then the session is not ready for feedback
       And feedback for it waits in the server
 
-    @F-15 @D-26
+    @F-15 @D-26 @unit
     Scenario Outline: No memory for a packet
       Given the frame pool has reached its limit
       When the client sends <packet>
@@ -162,23 +192,28 @@ Feature: WSC sessions
 
     @D-48
     Scenario: The number of connections is limited
-      Given "/limits/connections" is 256
-      When 256 WebSockets and peer connections are open
-      Then one more WebSocket is closed
-      And one more WebRTC offer is ignored
+      Given the setting "/limits/connections" is 10
+      And 10 more WSC clients are connected
+      Then no other WSC client can connect
+
+    @D-48 @unit
+    Scenario: Peer connections count too
+      Given "/limits/connections" WebSockets and peer connections are open
+      Then one more WebRTC offer is ignored
 
     @D-48
-    Scenario Outline: Connections that do nothing are closed
-      Given "/limits/idle_s" is 10
-      When <connection> for 10 seconds
+    Scenario: A WebSocket that does nothing is closed
+      It has neither a session nor a peer connection.
+
+      Given the setting "/limits/idle_s" is 2
+      When client A opens a WebSocket
+      Then the server closes the connection of client A 1.9 to 4 seconds later
+
+    @D-48 @unit
+    Scenario: A peer connection that does nothing is closed
+      Given a peer connection has no WSC channel for "/limits/idle_s"
       Then the server closes it
 
-      Examples:
-        | connection                                                        |
-        | a WebSocket has neither a session nor a peer connection           |
-        | a peer connection has no WSC channel                              |
-
     Scenario: The port is in use
-      Given another program listens on the WebSocket port
-      When the server tries to listen there
-      Then that fails with "cannot listen for WebSockets on" and the address
+      Given another program has TCP port 4515 of the server's computer
+      Then the server program ends at once with an error that says "cannot listen for WebSockets on"

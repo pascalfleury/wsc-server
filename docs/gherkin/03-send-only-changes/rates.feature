@@ -3,146 +3,127 @@
 Feature: Rates of the outputs
   A client may send only what changed, and as fast as it likes. The server
   keeps slow devices from being flooded and keeps cyclic protocols alive.
-
-  Rule: Each kind of message has its delivery model
-
-    @F-11 @F-25 @D-21
-    Scenario Outline: Delivery models
-      Then <message> is delivered as <model>
-
-      Examples:
-        | message                                | model                                                     |
-        | STREAM_CHANNELS to sACN and Art-Net    | cyclic: latest value, limited rate, repeated              |
-        | STREAM_CHANNELS to a USB DMX port      | cyclic: latest value, limited rate, the dongle repeats it |
-        | CONTROL_PARAM                          | latest value for each address, never repeated             |
-        | CONTROL_CUE                            | event: in order, never dropped and never repeated         |
-        | STREAM_TIMECODE                        | latest time, sent as MTC and Art-Net need it, no repeats  |
-        | an RDM request                         | transactional: one at a time, with retries and timeouts   |
+  Each kind of message has its delivery model:
+    STREAM_CHANNELS   cyclic: latest value, limited rate, repeated (an Enttec
+                      or DMXKing dongle repeats it by itself)
+    CONTROL_PARAM     latest value for each address, repeated only if asked for
+    CONTROL_CUE       event: in order, never dropped and never repeated
+    STREAM_TIMECODE   latest time, sent as MTC and Art-Net need it, no repeats
+    RDM requests      transactional: one at a time, with retries and timeouts
 
   Rule: Maximum rate
 
     @F-22 @D-08
     Scenario: The first update goes out at once
-      Given a stream that sent nothing in the last period
-      When an update arrives
-      Then it is sent without waiting
+      When client A sends sACN universe 5 by multicast with level 100
+      Then sACN universe 5 by multicast gets level 100 0 to 0.02 seconds later
 
-    @F-22 @D-08
-    Scenario: Updates that come too fast are merged into the latest
-      Given a sACN stream with a limit of 44 frames a second
-      When a client sends 200 different updates in one second
-      Then at most 44 frames are sent in that second, at equal distances
-      And each frame has the latest levels
-      And the last update is always sent
-      And no update waits in a queue
+    @F-22 @F-24 @D-08
+    Scenario Outline: Updates that come too fast are merged into the latest: <universe>
+      At most 44 frames a second are sent, at equal distances. No update waits
+      in a queue, and the last one is always sent.
 
-    @F-22 @F-24
-    Scenario Outline: Maximum rates without settings
-      Then <stream> sends at most <rate>
+      When client A sends <universe> with a new level each 0.004 seconds, for 2 seconds
+      Then <universe> got 40 to 44 packets a second meanwhile
+      And the packets of <universe> were at least 0.02 seconds apart
+      And <universe> gets the last of the new levels
 
       Examples:
-        | stream                         | rate                               |
-        | a sACN universe                | 44 frames a second                 |
-        | an Art-Net universe            | 44 frames a second                 |
-        | a DMXKing or Enttec Pro port   | 44 frames a second                 |
-        | an Enttec Open DMX port        | 30 frames a second                 |
-        | an OSC parameter               | one message each 4 milliseconds    |
-        | a MIDI parameter               | one message each 4 milliseconds    |
-        | a feedback value of a session  | one message each 10 milliseconds   |
+        | universe                            |
+        | sACN universe 5 by multicast        |
+        | Art-Net Port-Address 5 by broadcast |
 
     @F-22 @F-24
-    Scenario Outline: The maximum rate of an output can be set
-      When a client sets "<path>" to <value>
-      Then without a restart, <stream> sends at most <value> times a second
+    Scenario Outline: The maximum rate of the output <output> can be set
+      The maximum of each universe of a USB port is "/outputs/dmx512/max_rate_hz".
+
+      Given client A sends <universe> with level 100
+      When a client sets "/outputs/<output>/max_rate_hz" to <rate>
+      And client A sends <universe> with a new level each 0.004 seconds, for 2 seconds
+      Then <universe> got <least> to <rate> packets a second meanwhile
+      And "/info/server/generation" is 1
 
       Examples:
-        | path                        | value | stream                   |
-        | /outputs/sacn/max_rate_hz   | 30    | each sACN universe       |
-        | /outputs/artnet/max_rate_hz | 20    | each Art-Net universe    |
-        | /outputs/dmx512/max_rate_hz | 25    | each universe of a port  |
-        | /outputs/osc/max_rate_hz    | 50    | each OSC parameter       |
-        | /outputs/midi/max_rate_hz   | 50    | each MIDI parameter      |
+        | output | rate | least | universe                            |
+        | sacn   | 30   | 27    | sACN universe 5 by multicast        |
+        | artnet | 20   | 18    | Art-Net Port-Address 5 by broadcast |
 
-    @F-22
-    Scenario: An Open DMX port keeps its own limit
-      Given "/outputs/dmx512/max_rate_hz" is 44
-      Then an Enttec Open DMX port still sends at most 30 frames a second
+    @F-22 @unit
+    Scenario Outline: The maximum rate of a USB DMX port: <port>
+      Then a port of the kind <port> sends at most <rate> frames a second
+
+      Examples:
+        | port                      | rate                                             |
+        | a DMXKing or Enttec Pro   | "/outputs/dmx512/max_rate_hz", 44 without it     |
+        | an Enttec Open DMX        | the same, but never more than 30                 |
 
   Rule: Minimum rate
 
     @F-20 @F-21
-    Scenario: A stream without news stays alive
-      Given a client that sent the levels of a sACN universe once
-      When nothing changes any more
-      Then the last levels are sent again once a second as long as the stream lives
-      And "repeats" in the metrics counts them
+    Scenario Outline: Levels without news are sent again once a second: <universe>
+      Given client A sends <universe> with level 100
+      When nothing changes for 4 seconds
+      Then <universe> got 1 packets a second meanwhile
+      And <universe> stays at level 100
+      And "/info/metrics/since_start/outputs/<stream>/repeats" is at least 3
+
+      Examples:
+        | universe                            | stream                              |
+        | sACN universe 5 by multicast        | sacn/streams/239.255.0.5:5568/5     |
+        | Art-Net Port-Address 5 by broadcast | artnet/streams/all/5                |
 
     @F-21 @F-24
-    Scenario Outline: The minimum rate of an output can be set
-      Given levels that do not change any more
+    Scenario Outline: The minimum rate of the output <output> can be set
+      It counts from the next frame on. dmx512 has the same setting.
+
+      Given client A sends <universe> with level 100
       When a client sets "/outputs/<output>/min_rate_hz" to 5
-      Then from its next frame on, each universe of <output> is sent 5 times a second, without a restart
+      And nothing changes for 1 seconds
+      And nothing changes for 3 seconds
+      Then <universe> got 5 packets a second meanwhile
+      And "/info/server/generation" is 1
 
       Examples:
-        | output |
-        | sacn   |
-        | artnet |
-        | dmx512 |
+        | output | universe                            |
+        | sacn   | sACN universe 5 by multicast        |
+        | artnet | Art-Net Port-Address 5 by broadcast |
 
     @F-24
-    Scenario Outline: One universe has rates of its own
-      Given universes 3 and 4 of <output>, with levels that change 44 times a second
-      When a client sets "/outputs/<output>/universes" to {"3": {"max_rate_hz": 20}}
-      Then without a restart, universe 3 is sent at most 20 times a second
-      And universe 4 keeps the rates of the output
-      And the minimum rate of universe 3 is still that of the output
-      When a client removes the entry "3"
-      Then without a restart, universe 3 has the rates of the output again
+    Scenario: One universe has rates of its own
+      It keeps the rates of the output that its entry does not name. The outputs
+      artnet and dmx512 have such entries too.
 
-      Examples:
-        | output |
-        | sacn   |
-        | artnet |
-        | dmx512 |
+      Given client A sends sACN universe 3 by multicast with level 100
+      And client A sends sACN universe 4 by multicast with level 100
+      When a client sets "/outputs/sacn/universes" to {"3": {"max_rate_hz": 20}}
+      And client A sends sACN universe 3 by multicast with a new level each 0.004 seconds, for 2 seconds
+      Then sACN universe 3 by multicast got 18 to 20 packets a second meanwhile
+      When client A sends sACN universe 4 by multicast with a new level each 0.004 seconds, for 2 seconds
+      Then sACN universe 4 by multicast got 40 to 44 packets a second meanwhile
+      And sACN universe 3 by multicast got 1 packets a second meanwhile
+      When a client sets "/outputs/sacn/universes/3" to null
+      And client A sends sACN universe 3 by multicast with a new level each 0.004 seconds, for 2 seconds
+      Then sACN universe 3 by multicast got 40 to 44 packets a second meanwhile
+      And "/info/server/generation" is 1
 
     @F-24 @F-71
-    Scenario Outline: Rates of a universe that are refused
-      Given the output <output> has max_rate_hz 44 and min_rate_hz 5
-      When a client saves the entry <entry> in its "universes"
+    Scenario Outline: Rates that are refused: <values> of <output>
+      Given the setting "/outputs/sacn/min_rate_hz" is 5
+      When a client sets "/outputs/<output>" to <values>
       Then the change is refused with the code <code>
 
       Examples:
-        | output | entry                            | code          |
-        | sacn   | "0": max_rate_hz 20              | bad_universe  |
-        | artnet | "32768": max_rate_hz 20          | bad_universe  |
-        | dmx512 | "3": max_rate_hz 45              | maximum       |
-        | sacn   | "3": max_rate_hz 4               | min_above_max |
+        | output           | values                                | code          |
+        | sacn             | {"max_rate_hz": 45}                   | maximum       |
+        | artnet           | {"min_rate_hz": 0}                    | minimum       |
+        | dmx512           | {"max_rate_hz": 10, "min_rate_hz": 11} | min_above_max |
+        | osc              | {"max_rate_hz": 1001}                 | maximum       |
+        | sacn/universes   | {"0": {"max_rate_hz": 20}}            | bad_universe  |
+        | artnet/universes | {"32768": {"max_rate_hz": 20}}        | bad_universe  |
+        | dmx512/universes | {"3": {"max_rate_hz": 45}}            | maximum       |
+        | sacn/universes   | {"3": {"max_rate_hz": 4}}             | min_above_max |
 
-    @F-24 @F-71
-    Scenario Outline: Rates that are refused
-      When a client saves <values> for the output <output>
-      Then the change is refused with the code <code>
-
-      Examples:
-        | output | values                              | code          |
-        | sacn   | max_rate_hz 45                      | maximum       |
-        | artnet | min_rate_hz 0                       | minimum       |
-        | dmx512 | max_rate_hz 10 and min_rate_hz 11   | min_above_max |
-        | osc    | max_rate_hz 1001                    | maximum       |
-
-    @F-21 @F-23
-    Scenario Outline: What is never repeated
-      When a client sends <message> once
-      Then the device gets it once
-
-      Examples:
-        | message                    |
-        | a cue to OSC               |
-        | a parameter to OSC         |
-        | a note to MIDI             |
-        | a parameter to MIDI        |
-
-    @F-21
+    @F-21 @unit
     Scenario Outline: USB DMX keeps its own time
       Given a USB DMX port of the kind <kind> with levels
       Then <who> repeats the last frame
@@ -155,113 +136,140 @@ Feature: Rates of the outputs
         | dmxking-ultra   | the dongle itself               |
         | dmxis           | the dongle itself               |
 
-  Rule: Events and values keep their order
+  Rule: Values and commands
+    Both have the maximum rate of their output, 250 a second at first. It counts
+    for each parameter, and for all commands of one OSC device or MIDI port.
 
-    @F-23
-    Scenario: Cues stay in order
-      When a client sends the cues 1, 2 and 3 quickly to one device
-      Then the device gets 1, 2 and 3 in this order, each once
+    @F-21 @F-23
+    Scenario: Nothing is repeated
+      When client A sends CONTROL_CUE(lighting.cue.1 START) for OSC over UDP at 10.0.0.9:8000
+      And client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      And nothing changes for 2 seconds
+      Then 10.0.0.9:8000 gets only these OSC messages, in this order
+        | message                       |
+        | /lighting/cue/1/START         |
+        | /audio/level with float32 0.5 |
 
-    @F-23 @D-16
-    Scenario: A cue does not overtake the parameters before it
-      Given a parameter to an OSC destination or a MIDI port waits for its next sending time
-      When a cue for the same destination or port arrives
-      Then the waiting parameter is sent first, and then the cue
+    @F-22 @F-24
+    Scenario: A parameter without settings
+      When client A moves audio.level at 10.0.0.9:8000 for 2 seconds, with 1000 values a second
+      Then 10.0.0.9:8000 got 200 to 250 OSC messages a second meanwhile
+      And 10.0.0.9:8000 gets the OSC message /audio/level with float32 1
+
+    @F-22 @F-24
+    Scenario: Values are decimated
+      Each that is sent is the latest at that time, and the last position is
+      always sent.
+
+      Given client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      When a client sets "/outputs/osc/max_rate_hz" to 50
+      And client A moves audio.level at 10.0.0.9:8000 for 2 seconds, with 200 values a second
+      Then 10.0.0.9:8000 got 45 to 50 OSC messages a second meanwhile
+      And 10.0.0.9:8000 gets the OSC message /audio/level with float32 1
 
     @F-22 @D-16
     Scenario: Parameters are independent of each other
-      Given two parameters with different addresses
-      When both change quickly
-      Then each is limited on its own and none replaces the other
-
-    Scenario: Parameters that are no longer used are forgotten
-      Given a parameter whose sources have all gone
-      When it was not used for 1 minute
-      Then the server frees its state
-
-  Rule: OSC and MIDI treat values and commands differently
-
-    @F-24
-    Scenario Outline: Rates of OSC and MIDI without settings
-      Then <what> is sent <rate>
-
-      Examples:
-        | what                                 | rate                         |
-        | each OSC parameter                   | at most 250 times a second   |
-        | each MIDI parameter                  | at most 250 times a second   |
-        | the commands of one OSC device       | at most 250 times a second   |
-        | the commands of one MIDI port        | at most 250 times a second   |
-        | a parameter that does not change     | once, without repeats        |
-
-    @F-22 @F-24
-    Scenario Outline: Values are decimated
-      Given "/outputs/<output>/max_rate_hz" is 50
-      When a client moves a slider and sends 200 values in one second
-      Then at most 50 of them are sent, each the latest at that time
-      And the last position is always sent
-
-      Examples:
-        | output |
-        | osc    |
-        | midi   |
+      Given the setting "/outputs/osc/max_rate_hz" is 2
+      When client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      And client A sends CONTROL_PARAM(audio.pan = F32 0.25) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /audio/pan with float32 0.25 0 to 0.1 seconds later
 
     @F-23 @F-24
-    Scenario Outline: Commands are delayed
-      Given "/outputs/<output>/max_rate_hz" is 50
-      When a client sends 10 cues for one destination at the same time
-      Then all 10 are sent, in their order, 20 milliseconds apart
-      And none is dropped, merged or repeated
+    Scenario: Commands are delayed
+      None is dropped, merged or repeated.
 
-      Examples:
-        | output |
-        | osc    |
-        | midi   |
+      Given the setting "/outputs/osc/max_rate_hz" is 50
+      When client A sends the cues 1 to 20 to 10.0.0.9:8000 at the same time
+      Then 10.0.0.9:8000 gets the cues 1 to 20 in this order, 0.02 seconds apart
+
+    @F-23 @F-24
+    Scenario: Commands without settings are 4 milliseconds apart
+      When client A sends the cues 1 to 50 to 10.0.0.9:8000 at the same time
+      Then 10.0.0.9:8000 gets the cues 1 to 50 in this order, 0.004 seconds apart
+
+    @F-23 @D-16
+    Scenario: A command does not overtake the values before it
+      The last value waits for its sending time, but the cue takes it along.
+
+      Given the setting "/outputs/osc/max_rate_hz" is 2
+      When client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      And client A sends CONTROL_PARAM(audio.level = F32 0.75) for OSC over UDP at 10.0.0.9:8000
+      And client A sends CONTROL_CUE(lighting.cue.1 START) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets only these OSC messages, in this order
+        | message                        |
+        | /audio/level with float32 0.5  |
+        | /audio/level with float32 0.75 |
+        | /lighting/cue/1/START          |
 
     @F-23 @F-24
     Scenario: Commands that wait keep their place among the values
-      Given commands for an OSC device wait
-      When a client sets a parameter of that device and then sends one more cue
-      Then the device gets the value before that cue
+      Given the setting "/outputs/osc/max_rate_hz" is 2
+      When client A sends the cues 1 to 2 to 10.0.0.9:8000 at the same time
+      And client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      And client A sends CONTROL_CUE(lighting.cue.3 START) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /audio/level with float32 0.5 before /lighting/cue/3/START
 
     @F-24
-    Scenario Outline: No maximum rate
-      When a client sets "/outputs/<output>/max_rate_hz" to 0
-      Then every value and every command is sent at once, without a restart
+    Scenario: No maximum rate
+      Given the server runs
+      When a client sets "/outputs/osc/max_rate_hz" to 0
+      And client A sends the cues 1 to 50 to 10.0.0.9:8000 at the same time
+      Then 10.0.0.9:8000 gets the cues 1 to 50 in this order, 0 seconds apart
+      And "/info/server/generation" is 1
 
-      Examples:
-        | output |
-        | osc    |
-        | midi   |
-
-    @F-24
+    @F-24 @unit
     Scenario: MIDI without a maximum rate keeps to the speed of its line
       Given "/outputs/midi/max_rate_hz" is 0
       When a client sends more than the line can carry
       Then values are decimated and commands wait until the line is free
 
     @F-21 @F-24
-    Scenario Outline: Repeats can be asked for
-      When a client sets "/outputs/<output>/min_rate_hz" to 2
-      Then the last value of each parameter is sent twice a second, without a restart, while the client is connected
-      And commands are not repeated
-      When a client sets it to 0
-      Then no value is repeated
+    Scenario: Repeats can be asked for
+      The last value of each parameter is repeated while the client that set it
+      is connected. Commands are not.
 
-      Examples:
-        | output |
-        | osc    |
-        | midi   |
+      Given client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      And client A sends CONTROL_CUE(lighting.cue.1 START) for OSC over UDP at 10.0.0.9:9000
+      When a client sets "/outputs/osc/min_rate_hz" to 5
+      And nothing changes for 1 seconds
+      And nothing changes for 2 seconds
+      Then 10.0.0.9:8000 got 5 OSC messages a second meanwhile
+      And 10.0.0.9:9000 got 0 OSC messages a second meanwhile
+      When a client sets "/outputs/osc/min_rate_hz" to 0
+      And nothing changes for 1 seconds
+      And nothing changes for 1 seconds
+      Then 10.0.0.9:8000 got 0 OSC messages a second meanwhile
+      And "/info/server/generation" is 1
+
+    @F-21 @F-24
+    Scenario: Repeats end with the client
+      Given the setting "/outputs/osc/min_rate_hz" is 5
+      And client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      When client A disconnects
+      And nothing changes for 1 seconds
+      And nothing changes for 1 seconds
+      Then 10.0.0.9:8000 got 0 OSC messages a second meanwhile
 
     @F-23 @F-24
     Scenario: Too many commands wait
-      Given 1024 cues wait for one OSC device
-      When a client sends one more to it
-      Then the server answers STATE_ERROR(CONFIG_ERROR)
-      And the cues that wait are sent
+      1024 can wait for one device. The first one is sent at once.
+
+      Given the setting "/outputs/osc/max_rate_hz" is 1
+      When client A sends the cues 1 to 1025 to 10.0.0.9:8000 at the same time
+      Then client A gets no answer
+      When client A sends CONTROL_CUE(lighting.cue.2000 START) for OSC over UDP at 10.0.0.9:8000
+      Then client A gets STATE_ERROR(CONFIG_ERROR)
+      And 10.0.0.9:8000 gets the OSC message /lighting/cue/2/START
+
+    @unit
+    Scenario: Parameters that are no longer used are forgotten
+      Given a parameter whose sources have all gone
+      When it was not used for 1 minute
+      Then the server frees its state
 
     @F-24 @F-71
-    Scenario Outline: Targets that are refused
-      When a client saves "/outputs/osc/targets" with the key <key>
+    Scenario Outline: The target <key> is refused
+      When a client sets "/outputs/osc/targets" to {<key>: {"bundle": true}}
       Then the change is refused with the code bad_target
 
       Examples:
@@ -305,24 +313,29 @@ Feature: Rates of the outputs
       Then its next messages follow it, without a restart
 
   Rule: Limits
+    The number of streams of the sACN output is in the folder 11, "Limits".
 
     @D-48
-    Scenario Outline: Too many streams
-      Given "/limits/streams" is 1024
-      And <output> has 1024 <what>
-      When a client addresses one more
-      Then the server answers STATE_ERROR(CONFIG_ERROR)
-      And the others go on
+    Scenario: Too many streams of the Art-Net output
+      Given the setting "/limits/streams" is 1
+      And client A sends Art-Net Port-Address 1 by broadcast with level 100
+      Then client A gets STATE_ERROR(CONFIG_ERROR) when it sends Art-Net Port-Address 2 by broadcast with level 100
+      And client A sends Art-Net Port-Address 1 by broadcast with level 200
+      And Art-Net Port-Address 1 by broadcast gets level 200
 
-      Examples:
-        | output             | what       |
-        | the sACN output    | streams    |
-        | the Art-Net output | streams    |
-        | the OSC output     | parameters |
+    @D-48
+    Scenario: Too many OSC parameters
+      Given the setting "/limits/streams" is 1
+      And client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      When client A sends CONTROL_PARAM(audio.pan = F32 0.5) for OSC over UDP at 10.0.0.9:8000
+      Then client A gets STATE_ERROR(CONFIG_ERROR)
+      When client A sends CONTROL_PARAM(audio.level = F32 0.75) for OSC over UDP at 10.0.0.9:8000
+      Then 10.0.0.9:8000 gets the OSC message /audio/level with float32 0.75
 
-    @N-03
+    @N-03 @unit
     Scenario: Many universes at full rate
+      The load test measures it, with a release build on a PC.
+
       Given 1000 universes of 512 channels at 44 updates a second
-      When the server runs as a release build on a PC
       Then each universe keeps its rate
       And a packet is late by at most one period of the rate limit and the time to send it

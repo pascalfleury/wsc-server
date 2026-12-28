@@ -2,120 +2,237 @@
 # src/peers/*, src/routing/router.cc, src/outputs/local_networks.cc
 Feature: Peers share their outputs
   Servers on one network find each other. A client can talk to any of them and
-  reach the networks and USB interfaces of all.
+  reach the networks and USB interfaces of all. "The server" is server A, at
+  10.0.0.1; server B is at 10.0.0.2 and server C at 10.0.0.3.
 
   Rule: Servers know each other
 
     @D-46
     Scenario: Found over mDNS
-      Given "/outputs/wsc/find_peers" is true
-      When another server is announced as "_wsc._tcp"
-      Then this server reads its "/api/v1/info/placement" every second
+      Given server B is there too
+      And the computers have an mDNS service
+      Then "/info/peers" has the placement of server B
+
+    @D-46
+    Scenario: Not searched for
+      Given the setting "/outputs/wsc/find_peers" is false
+      And server B is there too
+      And the computers have an mDNS service
+      And the server runs
+      When nothing changes for 4 seconds
+      Then "/info/peers" is []
 
     @D-46
     Scenario: Listed by hand
-      Given "/outputs/wsc/peers" has "b.lan:4516"
-      Then this server reads the placement of that server too, also without mDNS
+      Given the setting "/outputs/wsc/peers" is ["10.0.0.2:4516"]
+      And server B is there too
+      Then "/info/peers" has the placement of server B
+
+    @D-46
+    Scenario: The server reads the placement of a peer every second
+      Given a peer that says {"id": "x", "port": 4600}
+      And the server runs
+      When nothing changes for 4 seconds
+      Then the peer was asked every 0.9 to 1.3 seconds
 
     @D-46
     Scenario: What a placement says
-      When a client reads "/api/v1/info/placement"
-      Then it has the ID, the WSC port, the enabled outputs, the networks, and the USB DMX interfaces with their universes
+      The enabled outputs, the networks, and the USB DMX interfaces ("dongles")
+      with their universes.
+
+      Given the setting "/outputs/artnet/enabled" is false
+      Then "/info/placement" has the server's ID and {"port": 4515, "outputs": ["dmx512", "midi", "osc", "sacn"], "networks": [{"address": "10.0.0.1", "netmask": "255.255.255.0"}, {"address": "10.1.0.1", "netmask": "255.255.255.0"}], "dongles": []}
 
     @D-46
-    Scenario Outline: Servers that do not become peers
-      When <answer>
-      Then it is no peer
+    Scenario Outline: No peer: <who>
+      Given <peer>
+      And nothing changes for 3 seconds
+      Then "/info/peers" is []
 
       Examples:
-        | answer                                                                 |
-        | a server does not connect in 0.5 seconds                               |
-        | a server does not answer in 1 second, or not completely in 2           |
-        | a server answers with more than 1 MiB                                  |
-        | a server answers with something that is no placement                   |
-        | the server finds itself                                                |
+        | who                                               | peer                                                          |
+        | a server that does not answer                     | a peer that does not answer                                   |
+        | a server that needs more than 2 seconds           | a peer that sends 1 byte each 0.5 seconds                     |
+        | an answer of more than 1 MiB                      | a peer that says a placement of 1100000 bytes                 |
+        | an answer that is no placement                    | a peer that says {"port": 4600}                               |
+        | the server itself                                 | the setting "/outputs/wsc/peers" is ["10.0.0.1:4516"]         |
+        | nobody                                            | the setting "/outputs/wsc/peers" is ["10.0.0.8:4516"]         |
 
-    Scenario: The same server at several addresses
-      Then it is one peer
+    Scenario: The same server at several addresses is one peer
+      Given the setting "/outputs/wsc/peers" is ["10.0.0.2:4516", "10.1.0.2:4516"]
+      And server B is there too
+      Then "/info/peers" has the placement of server B
+      And "/info/peers" has 1 entries
 
     @D-46
     Scenario: A peer refuses the name
-      When a peer answers with the status 403
-      Then the log says to add the name to its "/server/api_hosts"
+      Given a peer that answers with the status 403
+      When the server runs
+      Then the log says "add it to its /server/api_hosts"
 
-    Scenario: A slow peer
-      Then all peers are asked at the same time, so that one does not delay the others
+    Scenario: Slow peers do not delay the others
+      All are asked at the same time. One that does not answer costs 1 second.
 
-    Scenario: mDNS stops
-      Given peers that were found over mDNS
-      When the mDNS service stops
-      Then they stay peers as long as they answer
+      Given a peer that does not answer
+      And a peer that does not answer
+      And a peer that says {"id": "x", "port": 4600}
+      And the server runs
+      When nothing changes for 6 seconds
+      Then the peer was asked every 1.9 to 2.4 seconds
 
-    Scenario: The list
-      When a client reads "/api/v1/info/peers"
-      Then it has the placement of each peer that answered the last time
+    Scenario: mDNS stops on the server's computer
+      The names that mDNS gave end in .local. Without it the computer does not
+      find the addresses, so these peers are gone until it runs again. Those
+      that are listed by their address stay.
+
+      Given server B is there too
+      And the computers have an mDNS service
+      And "/info/peers" has the placement of server B
+      When the mDNS service of the server's computer stops
+      Then "/info/peers" is []
+      When the mDNS service of the server's computer starts again
+      Then "/info/peers" has the placement of server B
+
+    Scenario: A peer stops
+      Given the setting "/outputs/wsc/peers" is ["10.0.0.2:4516"]
+      And server B is there too
+      And "/info/peers" has the placement of server B
+      When server B stops
+      Then "/info/peers" is []
 
   Rule: Which server outputs a packet
 
     @D-46
-    Scenario Outline: Network targets
-      Given peers B and C, where the ID of B is lower
-      When a client sends <protocol> to an address that <who>
-      Then <result>
-
-      Examples:
-        | protocol | who                                      | result                                     |
-        | sACN     | this server's networks have              | this server sends it                       |
-        | sACN     | only the networks of B have              | B sends it                                 |
-        | Art-Net  | the networks of B and C have             | B sends it, and C does not                 |
-        | OSC      | the networks of nobody have              | the next hop gets it, or this server sends it |
+    Scenario: An address in a network of the server
+      Given the setting "/outputs/wsc/peers" is ["10.0.0.2:4516"]
+      And server B is there too
+      And "/info/peers" has the placement of server B
+      When client A sends sACN universe 5 to 10.0.0.9:5568 with level 100
+      Then sACN universe 5 to 10.0.0.9:5568 gets level 100 from server A
+      And server B sends nothing to sACN universe 5 to 10.0.0.9:5568
 
     @D-46
-    Scenario Outline: Multicast and broadcast stay here
-      When a client sends to <target>
-      Then this server sends it itself
+    Scenario Outline: An address in a network of the peers only: <output>
+      If several peers have it, the one with the lowest ID sends.
+
+      Given the adapter net1 of the server's computer is missing
+      And the setting "/outputs/wsc/peers" is ["10.0.0.2:4516", "10.0.0.3:4516"]
+      And server B has the ID 11111111-1111-4111-8111-111111111111
+      And server C has the ID 22222222-2222-4222-8222-222222222222
+      And "/info/peers" has 2 entries
+      When client A sends <output> with level 100
+      Then <output> gets level 100 from server B
+      And server C sends nothing to <output>
+      And server A sends nothing to <output>
 
       Examples:
-        | target                                  |
-        | a universe with MC = 1                  |
-        | 127.0.0.1                               |
-        | 255.255.255.255                         |
-        | a multicast address                     |
+        | output                                  |
+        | sACN universe 5 to 10.1.0.9:5568        |
+        | Art-Net Port-Address 5 to 10.1.0.9:6454 |
 
     @D-46
-    Scenario: USB DMX universes go to every interface that plays them
-      Given this server and peer B both have an interface that plays universe 5
-      When a client sends levels for universe 5 to DMX512
-      Then both interfaces get them
+    Scenario: An address in the network of nobody goes to the next hop
+      Given the server has a next hop
+      And the setting "/outputs/wsc/peers" is ["10.0.0.2:4516"]
+      And server B is there too
+      And "/info/peers" has the placement of server B
+      When client A sends CONTROL_CUE(lighting.cue.1 START) for OSC over UDP at 10.2.0.9:8000
+      Then the next hop gets CONTROL_CUE
+
+    @D-46
+    Scenario Outline: The server sends it itself: <output>
+      Also with a peer that has the same network.
+
+      Given the setting "/outputs/wsc/peers" is ["10.0.0.2:4516"]
+      And server B is there too
+      And "/info/peers" has the placement of server B
+      When client A sends <output> with level 100
+      Then <output> gets level 100 from server A
+      And server B sends nothing to <output>
+
+      Examples:
+        | output                              |
+        | sACN universe 5 by multicast        |
+        | Art-Net Port-Address 5 by broadcast |
+        | sACN universe 5 to 239.1.2.3:5568   |
+
+    @D-46 @unit
+    Scenario Outline: The server sends to <address> itself
+      Then the server sends to <address> itself
+
+      Examples:
+        | address         |
+        | 127.0.0.1       |
+        | 255.255.255.255 |
+
+    @D-46
+    Scenario: USB DMX universes go to every peer that plays them
+      Given a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
+      And a peer with the USB DMX interface 16c0:0483 that plays the universes 5
+      And a peer with the USB DMX interface 0403:6001 that plays the universes 7
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over USB
+      Then peer 1 gets STREAM_CHANNELS
+      And peer 2 gets STREAM_CHANNELS
+      And peer 3 gets nothing
 
     @D-46
     Scenario: A certain USB ID
-      When a client sends levels for universe 5 with a USB address
-      Then only peers with such an interface for universe 5 get them
+      Given a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
+      And a peer with the USB DMX interface 16c0:0483 that plays the universes 5
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over USB at 16c0:0483
+      Then peer 2 gets STREAM_CHANNELS
+      And peer 1 gets nothing
 
     @D-46
     Scenario: A port number means this server
-      When a client sends levels to DMX512 with a SERIAL address
-      Then no peer gets them
+      Given a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over SERIAL at port 0 with ACK = 1
+      Then client A gets STATE_ERROR(NO_ROUTE)
+      And peer 1 gets nothing
 
     @D-46
     Scenario: Peers come before the next hop
-      Given a next hop and a peer that can output the packet
-      Then the peer gets it and the next hop does not
+      Given the server has a next hop
+      And a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over USB
+      Then peer 1 gets STREAM_CHANNELS
+      And the next hop gets nothing
 
     @D-46
     Scenario: One hop between peers
-      Given a packet that came from a peer
-      Then this server outputs it or refuses it, and passes it to nobody
+      What comes from a peer, the server outputs or refuses. It passes it to
+      nobody.
+
+      Given the server has a next hop
+      And a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
+      And client A is a peer of the server
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over USB with ACK = 1
+      Then client A gets STATE_ERROR(NO_ROUTE)
+      And peer 1 gets nothing
+      And the next hop gets nothing
 
     @D-46
-    Scenario: One reply
-      Given a packet with ACK = 1 that goes to several servers
-      Then the client gets one reply, with the first error if there is one
+    Scenario Outline: One reply for a packet that goes to several servers: <first>, <second>
+      It is the first error, if there is one.
+
+      Given a peer with the USB DMX interface 0403:6001 that plays the universes 5, 6
+      And a peer with the USB DMX interface 16c0:0483 that plays the universes 5
+      And peer 1 replies <first>
+      And peer 2 replies <second>
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for DMX512 over USB with ACK = 1
+      Then client A gets <answer>
+      And client A gets no answer
+
+      Examples:
+        | first                     | second                    | answer                    |
+        | STATE_ANSWER(SUCCESS)     | STATE_ANSWER(SUCCESS)     | STATE_ANSWER(SUCCESS)     |
+        | STATE_ANSWER(SUCCESS)     | STATE_ERROR(CONFIG_ERROR) | STATE_ERROR(CONFIG_ERROR) |
+        | STATE_ERROR(CONFIG_ERROR) | STATE_ANSWER(SUCCESS)     | STATE_ERROR(CONFIG_ERROR) |
 
     @D-46 @not_built
-    Scenario Outline: Devices that peers do not share
-      # PLAN.org phase 11.
+    Scenario Outline: Devices that peers do not share: <device>
+      PLAN.org has it in phase 11.
+
       When a client sends to <device> of a peer
       Then no peer gets it
 

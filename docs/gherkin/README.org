@@ -3,14 +3,15 @@
 
 What the server does, as scenarios. They come from the code and from the documents in =docs/=. Where the two differ, the scenario says what the code does.
 
-=tests/gherkin/run.sh= runs them against the real =wsc-server=, on a developer's Linux machine. So far it can run =06-keep-a-legacy-sacn-console=; the others need steps first (PLAN.org, phase 12b). The C++ tests of the server are in =src/=, =tests/= and =tools/=.
+=tests/gherkin/run.sh= runs them against the real =wsc-server=, on a developer's Linux machine: 1071 of the 1451 cases, with each row of Examples counted. The others have one of the tags =@unit=, =@checked_elsewhere= and =@not_built=. The C++ tests of the server are in =src/=, =tests/= and =tools/=.
 
 * Run them
-Needs a build, Linux, podman, iproute2 and Python 3.12, but no root. The first run downloads =behave= into =build/gherkin/=. The servers run in private networks: nothing reaches the real network or the devices of the computer.
+Needs a build, Linux, podman, iproute2, dbus-daemon, avahi-daemon, avahi-utils and Python 3.12, but no root. The first run downloads =behave= into =build/gherkin/=. The servers run in private networks: nothing reaches the real network or the devices of the computer.
 #+begin_src sh
-tests/gherkin/run.sh                   # all that can run
+tests/gherkin/run.sh                   # all of them
 tests/gherkin/run.sh 06                # one folder
 tests/gherkin/run.sh --tags=@F-31 06   # one requirement
+tests/gherkin/run.sh --dry-run         # lists the steps that have no code
 WSC_BUILD=build/release tests/gherkin/run.sh
 #+end_src
 The log of the servers is shown for each scenario that fails.
@@ -21,6 +22,8 @@ A scenario that runs follows these rules; the steps are in =tests/gherkin/steps/
 - Values that differ are parameters: names, universes, levels, times, settings.
 - A setting is given by its path and its JSON value: =the setting "/limits/sacn_sources" is 2=.
 - =Then= says what a console, a device or a client of the API can see, not what happens inside of the server.
+- A packet is written as =TYPE(contents) for PROTOCOL over IFACE at ADDRESS with FLAG = 1=, for example =CONTROL_CUE(lighting.cue.42 START) for OSC over UDP at 10.0.0.9:8000 with ACK = 1=. =tests/gherkin/packets.py= has the contents of each type.
+- The servers A, B and C are at 10.0.0.1, 10.0.0.2 and 10.0.0.3; the consoles and devices are at 10.0.0.9. A step without a server means A.
 - A source goes on sending its levels until a step says that it falls silent or ends.
 - An explanation goes below the title of the scenario, not into a step.
 
@@ -44,13 +47,14 @@ One folder for each use case. The use cases are the chapters of [[file:../FUNCTI
 | 13-test-with-the-tools            | =wsc-send=, =wsc-load= and =usb_dmx_list=                                    | N-03                   |
 
 * Tags
-| Tag          | Meaning                                                                                |
-|--------------+----------------------------------------------------------------------------------------|
-| =@F-xx=, =@N-xx= | requirement in FUNCTIONAL.org                                                          |
-| =@D-xx=        | decision in [[file:../DECISIONS.org][DECISIONS.org]]                                                              |
-| =@doc_differs= | the documents say something else; a comment in the scenario says what; none at present |
-| =@unit=        | a separate process cannot show it here (USB, RDM, Windows, ...); C++ tests cover it     |
-| =@not_built=   | planned or left out on purpose; the scenario says what happens without it              |
+| Tag                | Meaning                                                                                              |
+|--------------------+------------------------------------------------------------------------------------------------------|
+| =@F-xx=, =@N-xx=       | requirement in FUNCTIONAL.org                                                                        |
+| =@D-xx=              | decision in [[file:../DECISIONS.org][DECISIONS.org]]                                                                            |
+| =@doc_differs=       | the documents say something else; a comment in the scenario says what; none at present               |
+| =@unit=              | a separate process cannot show it here (USB, MIDI, WebRTC, RDMnet, Windows, ...); C++ tests cover it |
+| =@checked_elsewhere= | the packages, the service, the qualities; the CI checks them, or a person by hand                    |
+| =@not_built=         | planned or left out on purpose; the scenario says what happens without it                            |
 
 The first lines of each file name its sources. To find the scenarios of a requirement: =grep -rn '@F-26' docs/gherkin=.
 
