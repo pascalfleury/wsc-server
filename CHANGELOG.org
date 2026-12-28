@@ -4,6 +4,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+
+* 0.4.8 (2026-12-28)
 - Two tests no longer fail on Windows or on a busy computer, which stopped the packages from being built.
 - The Windows installer works again on a computer that has no WSC Server yet. It failed since 0.4.3.
 - The web page is a Flutter app now. Its widget is a package, =flutter/wsc_server_config/=, that other Flutter apps can show too. The program is about 4 MB larger, and building the packages needs Flutter.
