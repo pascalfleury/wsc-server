@@ -93,7 +93,8 @@ class Server:
         with self.host.inside():
             self.process = Process(
                 f"server {self.name}", self.command(),
-                4515 if wait else None, host=self.address)
+                4516 if wait else None,  # the API, which it opens last
+                host=self.address)
 
     def command(self):
         # Mounts of its own, so that a step can take its disk away.
