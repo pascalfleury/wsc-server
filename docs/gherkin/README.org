@@ -3,7 +3,7 @@
 
 What the server does, as scenarios. They come from the code and from the documents in =docs/=. Where the two differ, the scenario says what the code does.
 
-=tests/gherkin/run.sh= runs them against the real =wsc-server=, on a developer's Linux machine: 1078 of the 1458 cases, with each row of Examples counted. The others have one of the tags =@unit=, =@checked_elsewhere= and =@not_built=. The C++ tests of the server are in =src/=, =tests/= and =tools/=.
+=tests/gherkin/run.sh= runs them against the real =wsc-server=, on a developer's Linux machine, with the web app built in (=flutter/build_web.sh=): 1078 of the 1458 cases, with each row of Examples counted. The others have one of the tags =@unit=, =@checked_elsewhere= and =@not_built=. The C++ tests of the server are in =src/=, =tests/= and =tools/=.
 
 * Run them
 Needs a build, Linux, podman, iproute2, dbus-daemon, avahi-daemon, avahi-utils and Python 3.12, but no root. The first run downloads =behave= into =build/gherkin/=. The servers run in private networks: nothing reaches the real network or the devices of the computer.

@@ -473,14 +473,23 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
       return;
     }
     // The app loads nothing from elsewhere, runs no script inside its pages
-    // and is shown in no page of another site.
+    // and is shown in no page of another site. It may run WebAssembly and set
+    // styles, which Flutter does.
     res.set_header("Content-Security-Policy",
-                   "default-src 'self'; base-uri 'none'; form-action 'none'; "
-                   "frame-ancestors 'none'");
+                   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+                   "style-src 'self' 'unsafe-inline'; base-uri 'self'; "
+                   "form-action 'none'; frame-ancestors 'none'");
     res.set_header("X-Content-Type-Options", "nosniff");
-    // Another version of the server brings other files.
-    res.set_header("Cache-Control", "no-store");
-    res.set_content(file->content.data(), file->content.size(),
+    // The browser keeps the file and asks each time whether it is current:
+    // another version of the server brings other files.
+    res.set_header("Cache-Control", "no-cache");
+    res.set_header("ETag", std::string(file->etag));
+    if (req.get_header_value("If-None-Match") == file->etag) {
+      res.status = 304;
+      return;
+    }
+    res.set_header("Content-Encoding", "gzip");
+    res.set_content(file->gzip.data(), file->gzip.size(),
                     std::string(file->type));
   });
 

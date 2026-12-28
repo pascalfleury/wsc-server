@@ -13,6 +13,32 @@ env:
   VCPKG_DISABLE_METRICS: 1
 
 jobs:
+  # The same files for every platform, so they are built once.
+  web_app:
+    name: Web app (Flutter)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # Pinned, as vcpkg is.
+      - run: |
+          git clone --quiet --depth 1 --branch 3.50.4 \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter --disable-analytics
+      - run: |
+          (cd flutter/wsc_server_config && flutter pub get)
+          (cd flutter/web_app && flutter pub get --enforce-lockfile)
+      - run: dart format --output=none --set-exit-if-changed flutter
+      - run: flutter analyze flutter
+      - run: flutter test
+        working-directory: flutter/wsc_server_config
+      - run: flutter/build_web.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: web-app
+          path: build/web_app/
+          if-no-files-found: error
+
   build:
     name: Build and test (${{ matrix.os }})
     needs: format
@@ -38,7 +64,7 @@ jobs:
 
   packages:
     name: Packages (${{ matrix.platform }})
-    needs: format
+    needs: [format, web_app]
     # scripts/build.sh on each platform: release build, tests, packages.
     runs-on: ${{ matrix.os }}
     strategy:
@@ -65,6 +91,10 @@ jobs:
           dotnet tool install -g wix --version 5.0.2
           wix extension add -g WixToolset.UI.wixext/5.0.2
           wix extension add -g WixToolset.Util.wixext/5.0.2
+      - uses: actions/download-artifact@v7
+        with:
+          name: web-app
+          path: build/web_app
       - shell: bash
         run: scripts/build.sh ${{ matrix.platform }}
       - uses: actions/upload-artifact@v6

@@ -440,13 +440,17 @@ The scenarios in =docs/gherkin/= run with =behave= (Python) against the real =ws
 
 *Alternatives.* pytest-bdd: stops at the first step without code. A C++ runner (cucumber-cpp, CWT-Cucumber): a new vcpkg package, and a rebuild for each changed step.
 
-* D-51 The web app is inside the program and uses only the JSON API
+* D-51 The web app is a Flutter widget, inside the program, and uses only the JSON API
 :PROPERTIES:
 :DATE: 2026-12-28
-:STATUS: proposed
+:STATUS: confirmed
 :END:
-The server serves a web app that configures it at the port of the JSON API (F-73). Its files are part of the program, so every package has them, and app and API always have the same version. Page and API share one address, so the check of =Origin= and =Host= (CONFIG.org, "Web pages") covers both. The app is plain HTML, CSS and JavaScript modules, and makes its forms from the JSON Schemas (WEB_APP.org).
+The server serves a web app that configures it at the port of the JSON API (F-73). The app is written in Flutter as a package with one widget, because a lighting mixer app, also in Flutter, will show the same widget. Its code is a project of its own (=flutter/=), apart from the C++ code; they meet at the JSON API and at one folder of built files (WEB_APP.org).
 
-*Costs.* A change of a page needs a build. The app is written without the comfort of a framework.
+The files are part of the program, so every package has them, and app and API always have the same version. Page and API share one address, so the check of =Origin= and =Host= (CONFIG.org, "Web pages") covers both. The build of the server does not run Flutter: it takes the folder if it is there.
 
-*Alternatives.* Files in a folder on disk: each package has to install them, and a server that runs from another place does not find them. A framework such as React or Vue: needs Node.js and a build step on all three systems and in the CI, and its many packages need updates. A port of its own: the API would have to accept requests from another origin.
+The app is compiled to JavaScript. Flutter's drawing engine is WebAssembly in any case.
+
+*Costs.* The program grows by about 4 MB. Packages need Flutter or the built folder. The headers allow the page to run WebAssembly and to set styles.
+
+*Alternatives.* Plain HTML and JavaScript: small and without a build step, but the mixer app would need the same pages a second time. The app compiled to WebAssembly: it draws faster, which forms do not need, and carries the JavaScript version as well for other browsers, with more drawing engines: over 4 MB more, compressed. Files in a folder on disk: each package has to install them, and a server that runs from another place does not find them. A port of its own: the API would have to accept requests from another origin.

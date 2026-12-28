@@ -7,7 +7,8 @@
 
 namespace wsc_server {
 
-// The files of files/, inside the program (docs/WEB_APP.org).
+// The files of the web app, inside the program (docs/WEB_APP.org). None when
+// it was built without the app.
 std::span<const WebFile> WebAppFiles();
 
 }  // namespace wsc_server

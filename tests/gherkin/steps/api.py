@@ -1,12 +1,14 @@
 """The JSON API: settings, state, info and the stream of changes."""
 
 import datetime
+import gzip
 import http.client
 import json
 import re
 import socket
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -324,9 +326,13 @@ def step_page(context, path):
     def load(name):
         with urllib.request.urlopen(
                 f"http://{server.address}:4516{name}", timeout=10) as answer:
-            return answer.headers, answer.read().decode()
-    headers, text = load(path)
-    names = re.findall(r'(?:src|href)="([^":]+)"', text)
+            return answer.headers, gzip.decompress(answer.read()).decode()
+    try:
+        headers, text = load(path)
+    except urllib.error.HTTPError as error:
+        raise AssertionError(f"{path}: {error}; is the web app built in "
+                             "(flutter/build_web.sh)?") from error
+    names = re.findall(r'src="([^":]+)"', text)
     context.world.noted["page"] = (
         headers, text, {name: load(f"/{name}") for name in names})
 

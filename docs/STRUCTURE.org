@@ -322,7 +322,7 @@ Running --> [*] : stop token
 - =src/main.cc= reads the command line, turns the flags into the cfg flags layer and runs the =App= in the foreground or as a service.
 - =src/service/service.h= and its =service_posix.cc= and =service_windows.cc= run the server as a systemd unit, a launchd daemon or a Windows service; =foreground.h= stops it on SIGINT and SIGTERM. =log_file.h= writes the log to a file for the services whose stderr nobody keeps.
 - =packaging/= holds what each package installs besides the program: the systemd unit and udev rules, the launchd plist, the WiX fragments.
-- =src/web_app/= holds the web app that configures the server, as files inside the program. =src/main.cc= hands them to the =App=, whose =ApiServer= serves them. The app uses the JSON API only, as any other client (D-51, [[file:WEB_APP.org][WEB_APP.org]]).
+- =src/web_app/= puts the built web app that configures the server into the program, as files. The app is a Flutter project of its own, =flutter/=, outside these layers. =src/main.cc= hands them to the =App=, whose =ApiServer= serves them. The app uses the JSON API only, as any other client (D-51, [[file:WEB_APP.org][WEB_APP.org]]).
 
 * Where new code goes
 - A new protocol: its codec in a package of its own in the protocol layer, its output adapter in =src/outputs/<protocol>/=, and its input translator, if any, in =src/translators/<protocol>/=.

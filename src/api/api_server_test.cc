@@ -36,11 +36,13 @@ const Json kArtNetSchema = Json::parse(R"({
     "sync": {"type": "boolean"}
   }})");
 
+// The server sends the content as it is, so any bytes do.
 constexpr std::array kWebFiles = {
-    WebFile{.path = "/",
-            .type = "text/html; charset=utf-8",
-            .content = "<p>app</p>"},
-    WebFile{.path = "/app.js", .type = "text/javascript", .content = "let a;"}};
+    WebFile{.path = "/", .type = "text/html", .etag = "\"1\"", .gzip = "page"},
+    WebFile{.path = "/a/b.js",
+            .type = "text/javascript",
+            .etag = "\"2\"",
+            .gzip = std::string_view("\0\1", 2)}};
 
 class ApiServerTest : public testing::Test {
  protected:
@@ -500,15 +502,17 @@ TEST_F(ApiServerTest, RestartAnswersBeforeRestarting) {
 }
 
 TEST_F(ApiServerTest, ServesTheWebApp) {
+  client_->set_decompress(false);
   const httplib::Result page = client_->Get("/");
   ASSERT_TRUE(page);
   EXPECT_EQ(page->status, 200);
-  EXPECT_EQ(page->body, "<p>app</p>");
-  EXPECT_EQ(page->get_header_value("Content-Type"), "text/html; charset=utf-8");
+  EXPECT_EQ(page->body, "page");
+  EXPECT_EQ(page->get_header_value("Content-Type"), "text/html");
+  EXPECT_EQ(page->get_header_value("Content-Encoding"), "gzip");
   EXPECT_THAT(page->get_header_value("Content-Security-Policy"),
               testing::HasSubstr("frame-ancestors 'none'"));
-  EXPECT_EQ(client_->Get("/app.js")->body, "let a;");
-  for (const char* path : {"/appxjs", "/app.js/", "/../app.js", "/api/v1"}) {
+  EXPECT_EQ(client_->Get("/a/b.js")->body, std::string_view("\0\1", 2));
+  for (const char* path : {"/a/bxjs", "/a", "/a/b.js/", "/../a", "/api/v1"}) {
     const httplib::Result result = client_->Get(path);
     EXPECT_EQ(result->status, 404) << path;
     EXPECT_EQ(Body(result)["error"]["code"], "not_found") << path;
@@ -516,6 +520,18 @@ TEST_F(ApiServerTest, ServesTheWebApp) {
   EXPECT_EQ(
       client_->Get("/", httplib::Headers{{"Host", "evil.example"}})->status,
       403);
+}
+
+TEST_F(ApiServerTest, SendsAWebFileOnlyWhenItChanged) {
+  client_->set_decompress(false);
+  const std::string etag = client_->Get("/")->get_header_value("ETag");
+  const httplib::Result same =
+      client_->Get("/", httplib::Headers{{"If-None-Match", etag}});
+  EXPECT_EQ(same->status, 304);
+  EXPECT_EQ(same->body, "");
+  EXPECT_EQ(
+      client_->Get("/", httplib::Headers{{"If-None-Match", "\"0\""}})->status,
+      200);
 }
 
 // A page in a browser on the same network must not reach the API: not from

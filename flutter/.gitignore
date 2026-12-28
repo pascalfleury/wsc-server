@@ -1,0 +1,4 @@
+.dart_tool/
+build/
+# A package takes the versions of the app that uses it.
+wsc_server_config/pubspec.lock

@@ -17,6 +17,9 @@
 #            Maintenance Fee EULA accepted first. On a newer .NET than 6:
 #            DOTNET_ROLL_FORWARD=Major.
 #
+# The web app is built with Flutter. Without Flutter, build/web_app/ has to have
+# it already, from flutter/build_web.sh on another computer.
+#
 # The build is build/release/, the packages land in build/packages/. Needs
 # VCPKG_ROOT, as every preset does.
 set -eu
@@ -81,6 +84,13 @@ fi
 
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 scripts/update_assets.sh --check
+if command -v flutter >/dev/null; then
+  flutter/build_web.sh
+elif [ ! -f build/web_app/index.html ]; then
+  echo "no web app: install Flutter, or copy build/web_app/ from a computer" \
+    "where flutter/build_web.sh ran" >&2
+  exit 1
+fi
 cmake --preset release "$@"
 cmake --build --preset release
 ctest --preset release

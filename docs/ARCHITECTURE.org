@@ -196,8 +196,9 @@ src/
 ├── peers/              peer_directory (the other servers, polled), reach (what one reaches, the choice)
 ├── api/                api_server: the JSON API, change stream and web app over cpp-httplib; web_file
 ├── platform/           paths, net_interfaces, deadline_timer, call_or_stop (a blocking call that a stop leaves behind), ip_address, listen_socket, fine_timers
-├── web_app/            files/: the web app (HTML, CSS, JavaScript), put into the program by the build
+├── web_app/            puts the built web app (build/web_app/) into the program
 └── service/            foreground, service_{posix,windows}: running in the foreground or as a service
+flutter/                a project of its own (Dart): the widget that configures a server, and the web app around it (WEB_APP.org)
 testing/                fakes shared by the tests of src/
 tests/ (integration, interop, golden; unit tests sit next to the code)  fuzz/  tools/  docs/
 .github/workflows/ci.yml   vcpkg.json   CMakeLists.txt

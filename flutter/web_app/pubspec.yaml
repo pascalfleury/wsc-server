@@ -1,0 +1,20 @@
+name: wsc_server_web_app
+description: The web app that a WSC server serves to configure it.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  wsc_server_config:
+    path: ../wsc_server_config
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

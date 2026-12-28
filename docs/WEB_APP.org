@@ -4,15 +4,21 @@
 A web app that helps to configure a server (F-73). The server serves it at the port of the JSON API, =http://<server>:4516/=, and the app uses the JSON API (CONFIG.org) as any other client does. The choices are in D-51; the steps are in PLAN.org, phase 12c.
 
 * What is there
-- =src/web_app/files/= has the files of the app. The build puts them into the program (=cmake/EmbedWebFiles.cmake=), so the packages need nothing more. A new file goes into the list in =src/web_app/CMakeLists.txt=. =index.html= is served at =/=, the others at =/<name>=.
-- =ApiServer= serves them (=Options::web_files=) with headers that let a page load nothing from elsewhere, run no script or style written inside the HTML, and appear inside no page of another site. =src/main.cc= hands them over; a server in a test has none.
-- =server.mjs= follows the server: it opens the change stream, loads the three trees, applies each event, and tries again every 2 s when the server does not answer. Its tests are in =server_test.mjs= and run in CTest where Node.js is installed.
-- =app.mjs= shows the start page: name, version, ID, ports, and what waits for a restart.
+Two projects that share the JSON API and nothing else: =flutter/= (Dart) and the server (C++). Either one builds and passes its tests without the other.
+
+- =flutter/wsc_server_config/=: a package for any Flutter app, with one widget, =WscServerConfig(server: ...)=. It connects, follows the server, tries again every 2 s when the server does not answer, and disconnects when it leaves the widget tree. A mixer app shows it as it is.
+  - =server_connection.dart= opens the change stream, loads the three trees and applies each event to them (=server_trees.dart=).
+  - It shows the start page: name, version, ID, ports, and what waits for a restart.
+- =flutter/web_app/=: the app that the server serves, a frame around the widget.
+- =flutter/build_web.sh= builds the web app into =build/web_app/=. This folder is the only thing that goes from one project to the other. The CI builds it once, for all platforms.
+- =src/web_app/=: the build of the server puts the files of that folder (=WSC_WEB_APP_DIR=) into the program, compressed (=cmake/EmbedWebFiles.cmake=), so the packages need nothing more. Without the folder the server has no web app and says =not_found= at =/=; =scripts/build.sh= makes no packages without it.
+- =ApiServer= serves the files (=Options::web_files=) with headers that let a page load nothing from elsewhere, run no script written inside the HTML, and appear inside no page of another site. The browser keeps the files and asks with their =ETag= whether they are current.
 
 * Rules
-- No build step, no framework and no download at run time: HTML, CSS and JavaScript modules as the browser takes them. The app has to work on a show network without Internet.
+- The widget depends on nothing around it but a =MaterialApp=: no global state, no routes of the app it is in, no colors of its own. Pages inside it are its own business.
+- It works in a browser and in a native app: no =dart:io=, no =dart:js_interop=.
+- No download at run time. The app has to work on a show network without Internet, so its drawing engine and font are among the files (3.7 MB, compressed).
 - Only the JSON API. What the app needs and the API lacks goes into the API, for every client.
-- Text from the server goes into a page with =textContent=, never as HTML: device names come from the network, and anybody there can choose one.
 - Settings come from the schema: a new setting shows up without a change of the app.
 
 * Design
@@ -43,5 +49,7 @@ Each open page takes one of the =/server/max_event_streams= (4). When there is n
 
 * Open points
 - [ ] Access (F-72): anybody on the network can open the app and change the server, as with the API before. To be decided with the access rules (ACL).
+- [ ] Characters outside the Latin, Greek and Cyrillic scripts, for example a Japanese device name, show as boxes in the browser: Flutter would load their fonts from Google, which the headers forbid. Native apps show them.
+- [ ] A mixer app that runs in a browser: the API refuses requests from pages of another address. To be decided with the access rules.
 - [ ] Languages: the errors have codes that an app can translate; the descriptions in the schemas are English only.
 - [ ] Finding the app: mDNS announces the API as =_wsc-api._tcp=, which browsers do not list.
