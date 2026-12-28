@@ -7,6 +7,7 @@ import re
 import socket
 import threading
 import time
+import urllib.request
 import uuid
 
 from behave import step
@@ -313,6 +314,29 @@ def step_request_large(context, method, path, count):
         send(context, method, path, raw=b" " * (count - 2) + b"{}")
     except (BrokenPipeError, ConnectionResetError):
         context.world.answer = world.Answer(413, None, {})
+
+
+@step("a browser opens the page {path:Path} of the server")
+def step_page(context, path):
+    """With the files that the page names."""
+    server = context.world.server
+
+    def load(name):
+        with urllib.request.urlopen(
+                f"http://{server.address}:4516{name}", timeout=10) as answer:
+            return answer.headers, answer.read().decode()
+    headers, text = load(path)
+    names = re.findall(r'(?:src|href)="([^":]+)"', text)
+    context.world.noted["page"] = (
+        headers, text, {name: load(f"/{name}") for name in names})
+
+
+@step("it gets the web app")
+def step_web_app(context):
+    headers, text, files = context.world.noted["page"]
+    assert headers["Content-Type"].startswith("text/html"), headers
+    assert "<title>WSC Server</title>" in text, text
+    assert files and all(content for _, content in files.values()), files
 
 
 @step("the answer has the status {status:d}")

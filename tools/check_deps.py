@@ -33,7 +33,7 @@ LAYERS = [
                 "wsc_output*", "wsc_routing", "wsc_session_api",
                 "wsc_sessions", "wsc_shaping", "wsc_translators"]),
     ("control", ["wsc_api", "wsc_app", "wsc_config", "wsc_peers"]),
-    ("integration", ["wsc_service", "wsc-server"]),
+    ("integration", ["wsc_service", "wsc_web_app", "wsc-server"]),
 ]
 LIBRARY_DIRS = ("src/", "libwsc/", "libwsc_server/")
 

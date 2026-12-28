@@ -1,5 +1,6 @@
 #include "src/api/api_server.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include "gtest/gtest.h"
 #include "httplib.h"
 #include "libwsc_server/asio.h"
+#include "src/api/web_file.h"
 #include "src/config/config_store.h"
 #include "src/config/live_tree.h"
 
@@ -33,6 +35,12 @@ const Json kArtNetSchema = Json::parse(R"({
     "merge": {"type": "string", "enum": ["htp", "ltp"]},
     "sync": {"type": "boolean"}
   }})");
+
+constexpr std::array kWebFiles = {
+    WebFile{.path = "/",
+            .type = "text/html; charset=utf-8",
+            .content = "<p>app</p>"},
+    WebFile{.path = "/app.js", .type = "text/javascript", .content = "let a;"}};
 
 class ApiServerTest : public testing::Test {
  protected:
@@ -64,7 +72,8 @@ class ApiServerTest : public testing::Test {
              [this] {
                ++restarts_;
                return Json({{"generation", 2}, {"api_restart", false}});
-             }},
+             },
+         .web_files = kWebFiles},
         {.cfg = *store_, .state = state_, .info = info_});
     ASSERT_TRUE(api.ok()) << api.status();
     api_ = *std::move(api);
@@ -488,6 +497,25 @@ TEST_F(ApiServerTest, RestartAnswersBeforeRestarting) {
   EXPECT_EQ(Body(result), Json({{"generation", 2}, {"api_restart", false}}));
   EXPECT_EQ(restarts_, 1);
   EXPECT_EQ(client_->Get("/api/v1/restart")->status, 404);  // POST only
+}
+
+TEST_F(ApiServerTest, ServesTheWebApp) {
+  const httplib::Result page = client_->Get("/");
+  ASSERT_TRUE(page);
+  EXPECT_EQ(page->status, 200);
+  EXPECT_EQ(page->body, "<p>app</p>");
+  EXPECT_EQ(page->get_header_value("Content-Type"), "text/html; charset=utf-8");
+  EXPECT_THAT(page->get_header_value("Content-Security-Policy"),
+              testing::HasSubstr("frame-ancestors 'none'"));
+  EXPECT_EQ(client_->Get("/app.js")->body, "let a;");
+  for (const char* path : {"/appxjs", "/app.js/", "/../app.js", "/api/v1"}) {
+    const httplib::Result result = client_->Get(path);
+    EXPECT_EQ(result->status, 404) << path;
+    EXPECT_EQ(Body(result)["error"]["code"], "not_found") << path;
+  }
+  EXPECT_EQ(
+      client_->Get("/", httplib::Headers{{"Host", "evil.example"}})->status,
+      403);
 }
 
 // A page in a browser on the same network must not reach the API: not from

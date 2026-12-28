@@ -1,4 +1,4 @@
-# Sources: FUNCTIONAL.org F-70..F-72, CONFIG.org "HTTP API", D-11, D-39;
+# Sources: FUNCTIONAL.org F-70..F-73, CONFIG.org "HTTP API", D-11, D-39;
 # src/api/api_server.cc, src/config/*
 Feature: JSON API over HTTP
   Any client can read and change the server through "/api/v1" on port 4516.
@@ -262,6 +262,16 @@ Feature: JSON API over HTTP
     Scenario: Access rules
       # PLAN.org phase 12: still to be decided.
       Then the server has no users, passwords or rights
+
+  Rule: The web app
+
+    @F-73
+    Scenario: The start page
+      The server serves its web app at the port of the API. The app uses the
+      API as any other client does.
+
+      When a browser opens the page / of the server
+      Then it gets the web app
 
   Rule: The server itself
 

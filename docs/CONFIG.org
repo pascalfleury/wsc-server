@@ -1,7 +1,7 @@
 #+TITLE: Configuration and the JSON API
 #+STARTUP: showall
 
-How the server's settings, runtime state and status are represented, persisted and exposed (F-70..F-72, D-39). The API serves any client; it takes no shape from a particular web UI.
+How the server's settings, runtime state and status are represented, persisted and exposed (F-70..F-72, D-39). The API serves any client; it takes no shape from a particular web UI. The server's own web app (WEB_APP.org) is one of them.
 
 * Three trees
 The server exposes three JSON trees, each an object of objects:
@@ -191,6 +191,8 @@ Served by cpp-httplib (D-11) under =/api/v1=.
 The API listens on its own port, =api_port= (default 4516), next to the WSC port (4515): libdatachannel's WebSocket server owns that one.
 
 ** Web pages
+The port also serves the web app at =/= (D-51). A path outside =/api/v1= that is none of its files gives =not_found=.
+
 A browser on the network must not carry requests of a foreign web page to the API. The server refuses two kinds of requests with =forbidden=:
 - a request whose =Origin= header names another site than its =Host= header does. Programs other than browsers send no =Origin=.
 - a request whose =Host= header is a name that somebody else can register on the Internet, since such a name may point to this server (DNS rebinding). IP addresses, names without a dot, and names under =local=, =lan=, =internal= and =home.arpa= are accepted. =/server/api_hosts= lists further names, for example =["stage.example.org"]=. A server that others reach by such a name in their =/outputs/wsc/peers= needs it too.

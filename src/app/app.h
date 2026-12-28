@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <utility>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "src/api/api_server.h"
+#include "src/api/web_file.h"
 #include "src/app/info.h"
 #include "src/app/lock_file.h"
 #include "src/app/settings.h"
@@ -47,6 +49,7 @@ class App {
     // How long the first start tries the saved settings again before it
     // falls back: at boot an address or a port may come late.
     absl::Duration start_retry = absl::Seconds(30);
+    std::span<const WebFile> web_files = {};  // served beside the JSON API
   };
 
   static absl::StatusOr<std::unique_ptr<App>> Create(const Options& options);

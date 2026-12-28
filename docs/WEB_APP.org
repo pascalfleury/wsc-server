@@ -1,0 +1,47 @@
+#+TITLE: Web app
+#+STARTUP: overview
+
+A web app that helps to configure a server (F-73). The server serves it at the port of the JSON API, =http://<server>:4516/=, and the app uses the JSON API (CONFIG.org) as any other client does. The choices are in D-51; the steps are in PLAN.org, phase 12c.
+
+* What is there
+- =src/web_app/files/= has the files of the app. The build puts them into the program (=cmake/EmbedWebFiles.cmake=), so the packages need nothing more. A new file goes into the list in =src/web_app/CMakeLists.txt=. =index.html= is served at =/=, the others at =/<name>=.
+- =ApiServer= serves them (=Options::web_files=) with headers that let a page load nothing from elsewhere, run no script or style written inside the HTML, and appear inside no page of another site. =src/main.cc= hands them over; a server in a test has none.
+- =server.mjs= follows the server: it opens the change stream, loads the three trees, applies each event, and tries again every 2 s when the server does not answer. Its tests are in =server_test.mjs= and run in CTest where Node.js is installed.
+- =app.mjs= shows the start page: name, version, ID, ports, and what waits for a restart.
+
+* Rules
+- No build step, no framework and no download at run time: HTML, CSS and JavaScript modules as the browser takes them. The app has to work on a show network without Internet.
+- Only the JSON API. What the app needs and the API lacks goes into the API, for every client.
+- Text from the server goes into a page with =textContent=, never as HTML: device names come from the network, and anybody there can choose one.
+- Settings come from the schema: a new setting shows up without a change of the app.
+
+* Design
+** Pages
+| Page     | Shows                                                                   | From                                                                     |
+|----------+-------------------------------------------------------------------------+--------------------------------------------------------------------------|
+| Start    | the server, warnings, what waits for a restart, the last failed restart | =/info/server=, =/info/config=, =/info/usb_dmx/warnings=                 |
+| Outputs  | the settings of each output and its devices; USB DMX interfaces         | =/cfg/outputs=, =/cfg/usb_dmx=, =/info/{protocol}/devices=               |
+| Inputs   | sACN routes, OSC, MIDI; where feedback goes                             | =/cfg/inputs=, =/cfg/feedback=, =/info/sacn=, =/info/midi=               |
+| Network  | interfaces, ports, names, peers, next hop                               | =/cfg/server=, =/cfg/outputs/wsc=, =/info/interfaces=, =/info/peers=     |
+| Live     | sessions, held universes and locks with a button to release, counters   | =/state=, =/info/sessions=, =/info/metrics=                              |
+| Advanced | everything else, such as the limits                                     | =/cfg=                                                                   |
+
+** Forms
+One function makes a form from a JSON Schema (=/api/v1/schema/cfg=): =boolean= a checkbox, =enum= a choice, =integer= a number with its bounds, =string= a text, an array or a map a list with rows to add and remove. =description= is the help text. Special editors only where a form is hard to use: channel ranges, USB DMX assignments (pick from =/info/usb_dmx/devices=), sACN routes, and the maps of OSC and MIDI.
+
+A value shows where it comes from (=?layer=stored=, =flags=, =defaults=), and can go back to its default (=null= in the patch).
+
+** Saving
+1. The app collects the edits of a page and sends them as one =PATCH /api/v1/cfg= with =If-Match=. All of them are saved or none.
+2. =validation_failed=: each entry of =details= has a =path=; the app marks that field and shows the text for its =code=.
+3. =stale_revision=: somebody else changed a setting. The app shows what changed and keeps the edits.
+4. Settings with =x-restart= wait. A bar on every page lists them (=/info/config/pending_restart=) with a button for =POST /api/v1/restart=. It warns that the light output stops for a moment.
+5. When =api_restart= is true, the address of the app may change. The app says so before, and links to the new port.
+
+** More than one page open
+Each open page takes one of the =/server/max_event_streams= (4). When there is none left (=too_many_streams=), the app has to say so and read the trees every few seconds instead. The start page now treats it as a server that does not answer.
+
+* Open points
+- [ ] Access (F-72): anybody on the network can open the app and change the server, as with the API before. To be decided with the access rules (ACL).
+- [ ] Languages: the errors have codes that an app can translate; the descriptions in the schemas are English only.
+- [ ] Finding the app: mDNS announces the API as =_wsc-api._tcp=, which browsers do not list.

@@ -194,8 +194,9 @@ src/
 ├── usb_dmx/            USB DMX: api/, hal/ interfaces, backend/<os>/ (the only OS code), codec/, detection, monitor, port drivers
 ├── discovery/          mdns_announcer, mdns_browser: each + _dns_sd (Linux, macOS), _windows
 ├── peers/              peer_directory (the other servers, polled), reach (what one reaches, the choice)
-├── api/                api_server: the JSON API and change stream over cpp-httplib
+├── api/                api_server: the JSON API, change stream and web app over cpp-httplib; web_file
 ├── platform/           paths, net_interfaces, deadline_timer, call_or_stop (a blocking call that a stop leaves behind), ip_address, listen_socket, fine_timers
+├── web_app/            files/: the web app (HTML, CSS, JavaScript), put into the program by the build
 └── service/            foreground, service_{posix,windows}: running in the foreground or as a service
 testing/                fakes shared by the tests of src/
 tests/ (integration, interop, golden; unit tests sit next to the code)  fuzz/  tools/  docs/

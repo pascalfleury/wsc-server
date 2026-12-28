@@ -92,6 +92,7 @@ A bridge to help existing consoles and installations move to WSC: they can drive
 - F-70 :: REST/JSON API: server info, adapters and streams, rates, network interfaces, E1.31 mapping, feedback routing (source -> sessions), sessions, locks and held universes, metrics.
 - F-71 :: Configuration is persisted and applied without restart where possible.
 - F-72 :: Authentication: none in the WSC spec; the bind address restricts access for now, authentication comes later.
+- F-73 :: A web app to configure the server, served by the server itself at the port of the JSON API; it uses that API only.
 
 * Operation
 - F-80 :: Runs on Linux, Windows and macOS.

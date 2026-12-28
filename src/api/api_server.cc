@@ -30,6 +30,7 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "httplib.h"
+#include "src/api/web_file.h"
 #include "src/common/config_error.h"
 #include "src/common/json_text.h"
 #include "src/config/merge_patch.h"
@@ -461,6 +462,27 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
                   res.set_content(DumpJson(restart()), std::string(kJson));
                 });
   }
+
+  // Last, since the first route that matches a request gets it. A path that
+  // is no file is answered by the error handler.
+  server.Get("/.*", [files = options.web_files](const httplib::Request& req,
+                                                httplib::Response& res) {
+    const auto file = std::ranges::find(files, req.path, &WebFile::path);
+    if (file == files.end()) {
+      res.status = 404;
+      return;
+    }
+    // The app loads nothing from elsewhere, runs no script inside its pages
+    // and is shown in no page of another site.
+    res.set_header("Content-Security-Policy",
+                   "default-src 'self'; base-uri 'none'; form-action 'none'; "
+                   "frame-ancestors 'none'");
+    res.set_header("X-Content-Type-Options", "nosniff");
+    // Another version of the server brings other files.
+    res.set_header("Cache-Control", "no-store");
+    res.set_content(file->content.data(), file->content.size(),
+                    std::string(file->type));
+  });
 
   server.set_error_handler([](const httplib::Request& req,
                               httplib::Response& res) {

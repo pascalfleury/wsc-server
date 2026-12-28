@@ -22,6 +22,7 @@ add_subdirectory(service)
 add_subdirectory(routing)
 add_subdirectory(shaping)
 add_subdirectory(usb_dmx)
+add_subdirectory(web_app)
 
 add_executable(wsc-server main.cc)
 if(WIN32 AND WSC_ICON_DIR)
@@ -33,6 +34,7 @@ endif()
 wsc_target_defaults(wsc-server)
 target_link_libraries(wsc-server PRIVATE
   wsc_app wsc_config wsc_platform wsc_service wsc_usb_dmx wsc_version
+  wsc_web_app
   absl::flags absl::flags_config absl::flags_parse absl::flags_reflection
   absl::flags_usage
   absl::log absl::log_globals absl::log_initialize absl::status

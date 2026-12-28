@@ -164,23 +164,22 @@ Steps, each one usable by itself:
 - [X] The decision: D-50
 - Milestone: =tests/gherkin/run.sh= passes, with every scenario either run or tagged =@unit=, =@checked_elsewhere= or =@not_built= (1077 of 1457 cases run)
 
+* TODO Phase 12c — Web app to configure the server (F-73)
+Design: [[file:WEB_APP.org][WEB_APP.org]], D-51.
+- [X] Groundwork: the server serves the files of =src/web_app/= at the port of the API; a client of its trees in JavaScript (=server.mjs=); a start page
+- [ ] Forms from the schemas, saving with =If-Match=, errors at their fields, restart with what waits for it
+- [ ] Pages for outputs, inputs and network, with the special editors: channel ranges, USB DMX assignments, sACN routes, maps of OSC and MIDI
+- [ ] Live page: sessions, held universes and locks to release, counters
+- [ ] Reads the trees every few seconds when no change stream is free
+- [ ] Access rules (ACL, phase 12) in the app
+- Milestone: a new server is set up for a show without the command line
+
 * TODO Phase 13 — Remaining protocols (F-51)
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)
 - [ ] RAW output for =TUNNEL_RAW= (F-11), when a device needs it: sends the bytes as they are, in order (FIFO), for example a command string to a projector. UDP first, then TCP (needs the shared connection handling below), then serial ports (speed and format as settings; no port that USB DMX uses). Off by default, and only to targets listed in the settings: without access rules (F-72), any client could otherwise send any bytes to any address. Then the scenario "Raw tunnels are checked but go nowhere here" in =docs/gherkin/05-drive-devices/later-protocols.feature= and F-11 in FUNCTIONAL.org change
 - [ ] With the second transactional adapter: extract the transaction policy from the RDM module; with the second connection-based adapter: shared connection handling
 - [ ] Exclusive arbitration and safety rule (F-29) exercised by a machine protocol (Modbus first?)
 - [ ] With the first new protocol: its wiring as a unit of its own that =App= registers, so that =App::RunGeneration()= stops growing with each protocol (Abstract Factory, Component Configurator; =docs/patterns/=)
-
-* TODO Phase 14 — Hardware tests
-What only real devices can show. Each check runs on Linux, macOS and Windows where the device works there.
-- [ ] sACN: a real console into the server, and a sACN viewer on what it sends
-- [ ] Art-Net: an Art-Net viewer on the ArtDmx, and a controller on the network that lists the server from its ArtPoll
-- [ ] USB DMX, plug and replug: an Enttec Pro and an Open DMX dongle; =usb_dmx_list= shows both; =wsc-send= drives fixtures through each, and output resumes after a replug
-- [ ] USB DMX with a DMX analyser: device detection and serial numbers, Open DMX timing (on macOS: measure the break; libftdi1 fallback only if it is off), Pro, Pro Mk2 port 2, ultraDMX; unplug and replug during output
-- [ ] RDM over USB DMX: real widgets (USB_DMX.org, open points)
-- [ ] Discovery: real sACN sources, OSCQuery devices and MIDI devices that answer an Identity Request show up in =DISCOVER=
-- [ ] RDMnet: real devices, and a Broker other than ETC's
-- [ ] Linux packages: USB DMX widgets and MIDI ports work with the service running as =stage=
 
 * TODO Phase 15 — Outreach
 Fixes and proposals for upstream projects, and the IDs the server needs before release.
@@ -195,3 +194,13 @@ Fixes and proposals for upstream projects, and the IDs the server needs before r
 - [ ] ETC's RDMnet library: get the pull requests for broken messages from a Broker merged; once they are in a release, use it and drop =cmake/ports/etc-rdm/rdmnet-untrusted-messages.patch=
 - [ ] Art-Net (Artistic Licence): register an OEM code, and put the Art-Net credit in the user guide (ADAPTERS.org)
 - [ ] RDM (ESTA): get a manufacturer ID for the server's RDM UID, before release
+* TODO Phase 14 — Hardware tests
+What only real devices can show. Each check runs on Linux, macOS and Windows where the device works there.
+- [ ] sACN: a real console into the server, and a sACN viewer on what it sends
+- [ ] Art-Net: an Art-Net viewer on the ArtDmx, and a controller on the network that lists the server from its ArtPoll
+- [ ] USB DMX, plug and replug: an Enttec Pro and an Open DMX dongle; =usb_dmx_list= shows both; =wsc-send= drives fixtures through each, and output resumes after a replug
+- [ ] USB DMX with a DMX analyser: device detection and serial numbers, Open DMX timing (on macOS: measure the break; libftdi1 fallback only if it is off), Pro, Pro Mk2 port 2, ultraDMX; unplug and replug during output
+- [ ] RDM over USB DMX: real widgets (USB_DMX.org, open points)
+- [ ] Discovery: real sACN sources, OSCQuery devices and MIDI devices that answer an Identity Request show up in =DISCOVER=
+- [ ] RDMnet: real devices, and a Broker other than ETC's
+- [ ] Linux packages: USB DMX widgets and MIDI ports work with the service running as =stage=

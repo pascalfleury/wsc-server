@@ -29,6 +29,7 @@
 #include "src/service/service.h"
 #include "src/usb_dmx/usb_dmx_config.h"
 #include "src/usb_dmx/widget.h"
+#include "src/web_app/web_app.h"
 
 ABSL_FLAG(std::string, state_dir, "",
           "Directory for persistent state (server ID, configuration). "
@@ -158,8 +159,9 @@ absl::Status Main() {
   config::Json cfg_flags = CfgFlags();
   if (!usb_dmx->empty()) cfg_flags["usb_dmx"]["devices"] = *std::move(usb_dmx);
 
-  const auto app =
-      App::Create({.state_dir = state_dir, .cfg_flags = std::move(cfg_flags)});
+  const auto app = App::Create({.state_dir = state_dir,
+                                .cfg_flags = std::move(cfg_flags),
+                                .web_files = WebAppFiles()});
   if (!app.ok()) return app.status();
   return RunService([&app](std::stop_token stop) { return (*app)->Run(stop); });
 }

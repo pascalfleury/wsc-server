@@ -3,7 +3,7 @@
 
 What the server does, as scenarios. They come from the code and from the documents in =docs/=. Where the two differ, the scenario says what the code does.
 
-=tests/gherkin/run.sh= runs them against the real =wsc-server=, on a developer's Linux machine: 1077 of the 1457 cases, with each row of Examples counted. The others have one of the tags =@unit=, =@checked_elsewhere= and =@not_built=. The C++ tests of the server are in =src/=, =tests/= and =tools/=.
+=tests/gherkin/run.sh= runs them against the real =wsc-server=, on a developer's Linux machine: 1078 of the 1458 cases, with each row of Examples counted. The others have one of the tags =@unit=, =@checked_elsewhere= and =@not_built=. The C++ tests of the server are in =src/=, =tests/= and =tools/=.
 
 * Run them
 Needs a build, Linux, podman, iproute2, dbus-daemon, avahi-daemon, avahi-utils and Python 3.12, but no root. The first run downloads =behave= into =build/gherkin/=. The servers run in private networks: nothing reaches the real network or the devices of the computer.
@@ -42,7 +42,7 @@ One folder for each use case. The use cases are the chapters of [[file:../FUNCTI
 | 08-manage-rdm-devices             | A console finds, reads and sets RDM devices                            | F-42, F-43, F-45, F-46 |
 | 09-see-the-downstream-devices     | Lists of the devices behind the server                                 | F-53..F-55             |
 | 10-reach-outputs-on-other-servers | A next hop and peers output what this server cannot                    | D-46                   |
-| 11-configure-the-server           | Settings, the JSON API, restarts, limits and network interfaces        | F-52, F-70..F-72       |
+| 11-configure-the-server           | Settings, the JSON API, restarts, limits and network interfaces        | F-52, F-70..F-73       |
 | 12-install-and-operate            | Packages, the service, the command line, logs and counters             | F-80..F-83, N-01..N-06 |
 | 13-test-with-the-tools            | =wsc-send=, =wsc-load= and =usb_dmx_list=                                    | N-03                   |
 

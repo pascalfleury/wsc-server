@@ -786,7 +786,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                              .max_event_streams = settings_.max_event_streams,
                              .host_names = settings_.api_hosts,
                              .server_id = server_id_.ToString(),
-                             .restart = [this] { return RequestRestart(); }}));
+                             .restart = [this] { return RequestRestart(); },
+                             .web_files = options_.web_files}));
   Announce((*ws)->port());
   if (peers) peers->Start();
 

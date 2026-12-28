@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The server has a web page at the port of the JSON API, =http://<server>:4516/=. It shows the server and what waits for a restart, and is the start of a web app to configure it.
 - Change stream (=/api/v1/events=): a change right after the first client connected is no longer lost, and Firefox sees at once that the stream is open.
 
 * 0.4.7 (2026-12-28)

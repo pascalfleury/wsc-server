@@ -439,3 +439,14 @@ The scenarios in =docs/gherkin/= run with =behave= (Python) against the real =ws
 - What a separate process cannot show is tagged =@unit= and has C++ tests.
 
 *Alternatives.* pytest-bdd: stops at the first step without code. A C++ runner (cucumber-cpp, CWT-Cucumber): a new vcpkg package, and a rebuild for each changed step.
+
+* D-51 The web app is inside the program and uses only the JSON API
+:PROPERTIES:
+:DATE: 2026-12-28
+:STATUS: proposed
+:END:
+The server serves a web app that configures it at the port of the JSON API (F-73). Its files are part of the program, so every package has them, and app and API always have the same version. Page and API share one address, so the check of =Origin= and =Host= (CONFIG.org, "Web pages") covers both. The app is plain HTML, CSS and JavaScript modules, and makes its forms from the JSON Schemas (WEB_APP.org).
+
+*Costs.* A change of a page needs a build. The app is written without the comfort of a framework.
+
+*Alternatives.* Files in a folder on disk: each package has to install them, and a server that runs from another place does not find them. A framework such as React or Vue: needs Node.js and a build step on all three systems and in the CI, and its many packages need updates. A port of its own: the API would have to accept requests from another origin.

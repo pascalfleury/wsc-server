@@ -4,11 +4,13 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "absl/status/statusor.h"
+#include "src/api/web_file.h"
 #include "src/config/config_store.h"
 #include "src/config/live_tree.h"
 
@@ -22,7 +24,8 @@ class EventLog;
 
 // The JSON API over HTTP (CONFIG.org, "HTTP API"): reads and merge patches
 // of the cfg, state and info trees, their schemas, and the change stream.
-// Runs its own threads; the trees must outlive it.
+// Serves the web app beside it, whose pages use the API as any other client
+// does. Runs its own threads; the trees must outlive it.
 class ApiServer {
  public:
   struct Options {
@@ -38,6 +41,7 @@ class ApiServer {
     // body; runs on an API thread and must not wait for the restart.
     // None: the endpoint answers not_found.
     std::function<config::Json()> restart;
+    std::span<const WebFile> web_files = {};  // the web app; empty: none
   };
   struct Trees {
     config::ConfigStore& cfg;
