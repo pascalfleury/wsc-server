@@ -30,10 +30,13 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "httplib.h"
+#include "src/api/schema_texts.h"
 #include "src/api/web_file.h"
 #include "src/common/config_error.h"
 #include "src/common/json_text.h"
+#include "src/config/json_pointer.h"
 #include "src/config/merge_patch.h"
+#include "src/config/schema_check.h"
 #include "src/platform/ip_address.h"
 #include "src/platform/listen_socket.h"
 
@@ -415,8 +418,31 @@ void AddRoutes(httplib::Server& server, const ApiServer::Options& options,
       [trees, live](const httplib::Request& req, httplib::Response& res) {
         const std::string tree = req.matches[1];
         const std::string path = req.matches[2];
-        ReplyResult(res, tree == "cfg" ? trees.cfg.Schema(path)
-                                       : live(tree).Schema(path));
+        const auto schema_of = [&](std::string_view at) {
+          return tree == "cfg" ? trees.cfg.Schema(at) : live(tree).Schema(at);
+        };
+        if (const auto known = schema_of(path); !known.ok()) {
+          ReplyError(res, known.status());
+          return;
+        }
+        // The whole tree's: a title is made from the key above its schema.
+        absl::StatusOr<Json> schema = schema_of("");
+        if (!schema.ok()) {
+          ReplyError(res, schema.status());
+          return;
+        }
+        const std::string language =
+            ChooseLanguage(req.get_param_value("lang"),
+                           req.get_header_value("Accept-Language"));
+        AddTexts(*schema, language);
+        res.set_header("Content-Language", language);
+        res.set_header("Vary", "Accept-Language");
+        const Json* part =
+            config::SubSchema(*schema, config::ParsePointer(path).value());
+        // A node may have gone in between.
+        ReplyResult(res, part != nullptr
+                             ? absl::StatusOr<Json>(*part)
+                             : absl::StatusOr<Json>(config::NotFound(path)));
       });
 
   // Each open stream holds one HTTP thread, hence the limit.

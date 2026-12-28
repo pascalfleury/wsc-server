@@ -454,3 +454,16 @@ The app is compiled to JavaScript. Flutter's drawing engine is WebAssembly in an
 *Costs.* The program grows by about 4 MB. Packages need Flutter or the built folder. The headers allow the page to run WebAssembly and to set styles.
 
 *Alternatives.* Plain HTML and JavaScript: small and without a build step, but the mixer app would need the same pages a second time. The app compiled to WebAssembly: it draws faster, which forms do not need, and carries the JavaScript version as well for other browsers, with more drawing engines: over 4 MB more, compressed. Files in a folder on disk: each package has to install them, and a server that runs from another place does not find them. A port of its own: the API would have to accept requests from another origin.
+
+* D-52 Units and names for people are in the schema, and the server translates them
+:PROPERTIES:
+:DATE: 2026-12-29
+:STATUS: confirmed
+:END:
+The key of a setting does not name its unit; the schema has it as =x-unit=. The schema also has a =title= and a =description=, in the language that the client asks for (F-74). The prefix =x-= marks what the JSON Schema standard does not know, as with =x-restart=.
+
+*Why.* A client finds everything about a value in one place. The web app, the mixer app and other clients get the same texts, and they fit the version of the server.
+
+*Costs.* A number in =config.json= or in a =curl= command no longer shows its unit. The program grows by the texts of each language. Whoever changes an English text changes its translations too.
+
+*Alternatives.* An address of its own for these texts: clients must put two answers together. Translations in the apps: an app may meet a server with settings that it has no texts for, and other clients get none.

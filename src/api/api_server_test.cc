@@ -140,12 +140,32 @@ TEST_F(ApiServerTest, ReadsTreesLayersAndSchemas) {
   EXPECT_EQ(Body(client_->Get("/api/v1/cfg/outputs/artnet/merge?layer=flags")),
             nullptr);
   EXPECT_EQ(Body(client_->Get("/api/v1/info"))["server"]["version"], "1");
-  EXPECT_EQ(Body(client_->Get("/api/v1/schema/cfg/outputs/artnet")),
-            kArtNetSchema);
+  Json titled = kArtNetSchema;
+  titled["title"] = "Art-Net";
+  titled["properties"]["merge"]["title"] = "Merge";
+  titled["properties"]["sync"]["title"] = "ArtSync";
+  EXPECT_EQ(Body(client_->Get("/api/v1/schema/cfg/outputs/artnet")), titled);
 
   httplib::Result bad_layer = client_->Get("/api/v1/cfg?layer=mine");
   EXPECT_EQ(bad_layer->status, 400);
   EXPECT_EQ(Body(bad_layer)["error"]["code"], "bad_query");
+}
+
+TEST_F(ApiServerTest, SchemasSpeakTheLanguageOfTheClient) {
+  const std::string path = "/api/v1/schema/cfg/outputs/artnet/merge";
+  const auto title = [](const httplib::Result& answer) {
+    return Body(answer)["title"];
+  };
+  const httplib::Result german = client_->Get(
+      path, httplib::Headers{{"Accept-Language", "de-CH,de;q=0.9,en;q=0.5"}});
+  EXPECT_EQ(title(german), "Zusammenführen");
+  EXPECT_EQ(german->get_header_value("Content-Language"), "de");
+  EXPECT_EQ(german->get_header_value("Vary"), "Accept-Language");
+  EXPECT_EQ(title(client_->Get(path + "?lang=de")), "Zusammenführen");
+  EXPECT_EQ(title(client_->Get(path + "?lang=en",
+                               httplib::Headers{{"Accept-Language", "de"}})),
+            "Merge");
+  EXPECT_EQ(client_->Get("/api/v1/schema/cfg/nothing?lang=de")->status, 404);
 }
 
 TEST_F(ApiServerTest, PatchesCfgAndReturnsTheNewValue) {

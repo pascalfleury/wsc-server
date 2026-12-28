@@ -170,8 +170,6 @@ A =cfg= patch applies fully or not at all:
 
 A =state= patch goes to the nodes it reaches, each node's handler getting its own part as a merge patch of its subtree; a patch above several nodes is split among them. A key that reaches no node fails the patch (=validation_failed=), and so does a node without a handler (=read_only=). The nodes apply their parts one after the other: =state= has no transactions, and each node's handler checks its own part. The answer is the value at the path afterwards.
 
-The =info= schemas carry a =description= for each value, also for the entries of the lists (=src/app/info_schema.h=), so a client can label what it shows. Only the counters of =/info/metrics= are described as a whole. The key of a number does not name its unit: =x-unit= in the schema does (=Hz=, =ms=, =s= or =B=, bytes).
-
 Every response carries the server's ID (=/info/server/id=) in =X-WSC-Server-Id=, so a client sees at once when an address now reaches another server.
 
 =cfg= has a revision number, returned as the =ETag=. A write may carry =If-Match=: a stale revision fails with 412 (=stale_revision=), so two clients cannot overwrite each other unknowingly. Each change raises the revision by 1. It starts at a random number when the process starts, so that one read before never matches by chance.
@@ -186,11 +184,22 @@ Served by cpp-httplib (D-11) under =/api/v1=.
 | =GET /api/v1/{tree}[/{path}]=             | the subtree; =cfg= gives the effective values                            |
 | =GET /api/v1/cfg[/{path}]?layer={layer}=  | one layer of =cfg=: =stored=, =flags= or =defaults=                      |
 | =PATCH /api/v1/{tree}[/{path}]=           | applies a merge patch (=application/merge-patch+json=); not on =info=    |
-| =GET /api/v1/schema/{tree}[/{path}]=      | the JSON Schema of the subtree                                           |
+| =GET /api/v1/schema/{tree}[/{path}]=      | the JSON Schema of the subtree, in the client's language (Schemas)       |
 | =GET /api/v1/events=                      | the change stream (below)                                                |
 | =POST /api/v1/restart=                    | restarts the server in its process (see Restart)                         |
 
 The API listens on its own port, =api_port= (default 4516), next to the WSC port (4515): libdatachannel's WebSocket server owns that one.
+
+** Schemas
+A schema says all that a client needs to show a value and to check an input without knowing it. Besides the rules (=type=, =minimum=, =maximum=, =enum= and the others under Errors):
+- =title= :: a short name to show, such as "Poll interval". The API makes it from the key (=src/api/schema_texts.cc=); a schema in the code may bring its own.
+- =description= :: what the value does. Each value of the three trees has one, also inside lists and tables; only the counters of =/info/metrics= are described as a whole.
+- =x-unit= :: the unit of a number: =Hz=, =ms=, =s= or =B= (bytes). Without it the number is a count, a number of something, or an address. The key does not name the unit.
+- =x-restart=, =x-restart-api= :: when a change applies (Restart).
+
+Titles and descriptions come in the language that the client asks for with =?lang=de= or, without it, with the header =Accept-Language=, which browsers send by themselves; the region does not matter (=de-CH= is =de=). =Content-Language= names the language of the answer. A language the server does not have, or a text without a translation, gives English. Keys, units, the values of =enum= and the messages of errors are the same in every language.
+
+The texts in the code are English. =src/api/texts/<language>.json= translates them, an object from each English text to its translation, and the build puts the files into the program (=cmake/EmbedTexts.cmake=). To add a language, add its file. A test fails when a text has no translation or a translation is not used, so an English text cannot change without its translations.
 
 ** Web pages
 The port also serves the web app at =/= (D-51). A path outside =/api/v1= that is none of its files gives =not_found=.

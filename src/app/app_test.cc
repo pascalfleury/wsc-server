@@ -8,6 +8,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@
 #include "libwsc_server/clock.h"
 #include "libwsc_server/ws_client.h"
 #include "libwsc_server/ws_server.h"
+#include "src/api/schema_texts.h"
 #include "src/app/settings.h"
 #include "src/app/universe_settings.h"
 #include "src/common/config_error.h"
@@ -514,6 +516,56 @@ class RunningApp {
   absl::Status result_;
   std::thread thread_;
 };
+
+// The texts of `schema` that people read; `gaps` gets the paths of values
+// without a description.
+void Texts(const config::Json& schema, const std::string& path,
+           std::set<std::string>& texts, std::vector<std::string>& gaps) {
+  if (schema.contains("title")) texts.insert(schema["title"]);
+  if (schema.contains("description")) {
+    texts.insert(schema["description"]);
+  } else if (!schema.contains("properties")) {
+    gaps.push_back(path);
+  }
+  if (schema.contains("properties")) {
+    for (const auto& [key, member] : schema["properties"].items()) {
+      Texts(member, absl::StrCat(path, "/", key), texts, gaps);
+    }
+  }
+  for (const char* keyword : {"items", "additionalProperties"}) {
+    if (schema.contains(keyword) && schema[keyword].is_object()) {
+      Texts(schema[keyword], path + "/*", texts, gaps);
+    }
+  }
+}
+
+// Every value of the three trees has a description, and each language of
+// src/api/texts has all titles and descriptions, and none that is unused.
+TEST_F(AppTest, EveryTextOfTheSchemasIsTranslated) {
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  RunningApp running(**app);
+  ASSERT_TRUE(running.WaitForGeneration(1));
+  std::set<std::string> texts;
+  std::vector<std::string> gaps;
+  for (config::Json schema :
+       {(*app)->store().Schema("").value(), (*app)->state().Schema("").value(),
+        (*app)->info().Schema("").value()}) {
+    AddTexts(schema, "en");
+    Texts(schema, "", texts, gaps);
+  }
+  EXPECT_THAT(gaps, testing::IsEmpty());
+  EXPECT_THAT(AllTranslations(), testing::Not(testing::IsEmpty()));
+  for (const auto& [language, translations] : AllTranslations()) {
+    for (const std::string& text : texts) {
+      EXPECT_TRUE(translations.contains(text)) << language << ": " << text;
+    }
+    for (const auto& [text, translation] : translations) {
+      EXPECT_TRUE(texts.contains(text)) << language << " unused: " << text;
+      EXPECT_FALSE(translation.empty()) << language << ": " << text;
+    }
+  }
+}
 
 // Every value of the running server's info tree is in its schema.
 TEST_F(AppTest, InfoSchemasDescribeTheirValues) {

@@ -51,5 +51,5 @@ Each open page takes one of the =/server/max_event_streams= (4). When there is n
 - [ ] Access (F-72): anybody on the network can open the app and change the server, as with the API before. To be decided with the access rules (ACL).
 - [ ] Characters outside the Latin, Greek and Cyrillic scripts, for example a Japanese device name, show as boxes in the browser: Flutter would load their fonts from Google, which the headers forbid. Native apps show them.
 - [ ] A mixer app that runs in a browser: the API refuses requests from pages of another address. To be decided with the access rules.
-- [ ] Languages: the errors have codes that an app can translate; the descriptions in the schemas are English only.
+- [ ] Languages: the schemas give titles and descriptions in the language of the browser (CONFIG.org, Schemas); the app's own texts are English only, and errors have codes that it can translate.
 - [ ] Finding the app: mDNS announces the API as =_wsc-api._tcp=, which browsers do not list.

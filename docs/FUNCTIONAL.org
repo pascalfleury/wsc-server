@@ -93,6 +93,7 @@ A bridge to help existing consoles and installations move to WSC: they can drive
 - F-71 :: Configuration is persisted and applied without restart where possible.
 - F-72 :: Authentication: none in the WSC spec; the bind address restricts access for now, authentication comes later.
 - F-73 :: A web app to configure the server, served by the server itself at the port of the JSON API; it uses that API only.
+- F-74 :: Each value of the API is described for people in its schema: a short name, what it does, its unit and its range, in the language of the client where there is a translation. English and German.
 
 * Operation
 - F-80 :: Runs on Linux, Windows and macOS.

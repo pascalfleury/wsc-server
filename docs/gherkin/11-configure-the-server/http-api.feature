@@ -1,4 +1,4 @@
-# Sources: FUNCTIONAL.org F-70..F-73, CONFIG.org "HTTP API", D-11, D-39;
+# Sources: FUNCTIONAL.org F-70..F-74, CONFIG.org "HTTP API", D-11, D-39;
 # src/api/api_server.cc, src/config/*
 Feature: JSON API over HTTP
   Any client can read and change the server through "/api/v1" on port 4516.
@@ -31,6 +31,23 @@ Feature: JSON API over HTTP
         | /api/v1/state                               | /outputs/sacn/locks       | {}            |
         | /api/v1/info/sessions                       |                           | []            |
         | /api/v1/schema/cfg/outputs/sacn             | /properties/merge/enum    | ["htp", "ltp"] |
+
+    @F-74
+    Scenario Outline: A schema describes a value in the language of the client
+      When a client sends GET /api/v1/schema/cfg/outputs/artnet/poll_interval<query> with the header Accept-Language: <languages>
+      Then the answer has the status 200
+      And the answer has "/title" with the value <title>
+      And the answer has "/x-unit" with the value "ms"
+      And the answer has a text in "/description"
+
+      Examples:
+        | query    | languages            | title             |
+        |          | en                   | "Poll interval"   |
+        |          | de-CH,de;q=0.9,en    | "Abfrageabstand"  |
+        |          | en,de;q=0.8          | "Poll interval"   |
+        | ?lang=de | en                   | "Abfrageabstand"  |
+        | ?lang=en | de                   | "Poll interval"   |
+        |          | tlh                  | "Poll interval"   |
 
     @F-70
     Scenario: A path is a JSON Pointer
