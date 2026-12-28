@@ -332,6 +332,14 @@ TEST_F(AppTest, AddressesAreCheckedWhenSaved) {
   EXPECT_THAT(codes("/outputs/rdm/rdmnet_broker", "10.0.0.5:8888"), IsEmpty());
   EXPECT_THAT(codes("/outputs/rdm/rdmnet_broker", "[fe80::1]:8888"),
               ElementsAre("bad_address"));
+  for (const char* address :
+       {"", "10.0.0.5", "::1", "fe80::1%eth0", "localhost"}) {
+    EXPECT_THAT(codes("/server/bind_address", address), IsEmpty()) << address;
+  }
+  for (const char* text : {"stage", "10.0.0.256", "10.0.0.5:4515", "[::1]"}) {
+    EXPECT_THAT(codes("/server/bind_address", text), ElementsAre("bad_address"))
+        << text;
+  }
 }
 
 TEST_F(AppTest, MidiSettingsAreCheckedWhenSaved) {

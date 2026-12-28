@@ -274,14 +274,28 @@ Feature: Settings
         | /outputs/wsc/peers            | []        | ["10.0.0.2:4516"]      | ["10.0.0.2"]          | pattern     |
 
     @F-70
-    Scenario: The address to listen on
-      A text that is no address is saved, but the server cannot start with it.
+    Scenario Outline: The address to listen on: "<text>"
+      Empty means all network interfaces.
 
       Then "/server/bind_address" is ""
-      When a client sets "/server/bind_address" to "stage"
+      When a client sets "/server/bind_address" to "<text>"
+      Then the change is <result>
+
+      Examples:
+        | text          | result                            |
+        | 10.0.0.1      | accepted                          |
+        | fd00::1       | accepted                          |
+        | localhost     | accepted                          |
+        | stage         | refused with the code bad_address |
+        | 10.0.0.300    | refused with the code bad_address |
+        | 10.0.0.1:4515 | refused with the code bad_address |
+
+    @F-70
+    Scenario: The computer does not have the address to listen on
+      When a client sets "/server/bind_address" to "10.0.0.77"
       Then the change is accepted
       When a client restarts the server
-      Then "/info/server/last_restart" has an error with "stage"
+      Then "/info/server/last_restart" has an error with "10.0.0.77"
 
     @F-70
     Scenario: The name of the server is the name of the computer

@@ -162,7 +162,7 @@ Steps, each one usable by itself:
 - [X] =07=, =09= and =10=: feedback, device lists, and several servers at once, with an =avahi-daemon= of their own for mDNS. MIDI is =@unit=
 - [X] =01=, =08= (Art-Net gateways only), =12= (command line, state directory, log, counters) and =13=
 - [X] The decision: D-50
-- Milestone: =tests/gherkin/run.sh= passes, with every scenario either run or tagged =@unit=, =@checked_elsewhere= or =@not_built= (1071 of 1451 cases run)
+- Milestone: =tests/gherkin/run.sh= passes, with every scenario either run or tagged =@unit=, =@checked_elsewhere= or =@not_built= (1077 of 1457 cases run)
 
 * TODO Phase 13 — Remaining protocols (F-51)
 - [ ] Prioritise from the WSC protocol list (KiNET, MIDI 2.0, Modbus, HTTP, VISCA, ...)

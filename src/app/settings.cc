@@ -303,6 +303,21 @@ std::optional<rdmnet::BrokerHost> ReadBroker(const Json& value,
   return std::nullopt;
 }
 
+std::string ReadBindAddress(const Json& value, std::string_view path,
+                            std::vector<ValueError>& errors) {
+  std::string address = value.get<std::string>();
+  if (!address.empty() && address != "localhost" && !ParseIpv4(address) &&
+      !ParseIpv6(address)) {
+    errors.push_back(
+        {.path = std::string(path),
+         .code = "bad_address",
+         .message = absl::StrCat("\"", address,
+                                 "\" is not an IP address or localhost"),
+         .params = {{"value", value}}});
+  }
+  return address;
+}
+
 std::string ReadScope(const Json& value, std::string_view path,
                       std::vector<ValueError>& errors) {
   std::string scope = value.get<std::string>();
@@ -548,8 +563,10 @@ std::vector<Node> Nodes() {
              RestartsApi({{"type", "string"},
                           {"maxLength", 45},
                           {"description",
-                           "Address to listen on; empty: all interfaces."}}),
-             Into(&Settings::bind_address)}}},
+                           "IP address to listen on, or localhost; empty: "
+                           "all interfaces."}}),
+             Into(&Settings::bind_address, ReadBindAddress)}},
+       .error_codes = {{"bad_address", {"value"}}}},
       {.path = "/outputs/sacn",
        .settings = {{"merge", "htp", Merge(),
                      Into(&Settings::sacn_arbitration, ToArbitration)},
