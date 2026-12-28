@@ -4,6 +4,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+
+* 0.4.7 (2026-12-28)
 - Peers found by mDNS stay in use when the mDNS service of the server's own computer stops.
 - =/server/bind_address= takes only an IP address, =localhost= or nothing; other text is refused when it is saved, not at the restart.
 - The error for a wrong =--usb_dmx= names every way to name a device: serial number, USB socket or key.
