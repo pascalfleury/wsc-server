@@ -50,16 +50,27 @@ class MdnsServiceTable {
   // Both return whether Services() changed.
   bool Add(uint32_t interface_index, MdnsService service);
   bool Remove(uint32_t interface_index, const MdnsServiceKey& key);
-  void Clear() { services_.clear(); }
+  void Clear() {
+    services_.clear();
+    waiting_.clear();
+  }
 
   // Ordered by type and name.
   [[nodiscard]] std::vector<MdnsService> Services() const;
 
  private:
-  Live<size_t> max_;
   // Per service, what each interface index reports; never empty.
-  absl::btree_map<MdnsServiceKey, absl::btree_map<uint32_t, MdnsService>>
-      services_;
+  using Reports =
+      absl::btree_map<MdnsServiceKey, absl::btree_map<uint32_t, MdnsService>>;
+
+  // Lists services that wait, while there is room; whether there was one.
+  bool TakeWaiting();
+
+  Live<size_t> max_;
+  Reports services_;
+  // Left out, for when another goes: the OS reports a service once. At most
+  // `max_` too, further ones are forgotten.
+  Reports waiting_;
 };
 
 // What an MdnsBrowse reports, on its executor.

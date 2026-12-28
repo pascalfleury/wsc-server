@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- mDNS: a service that was left out at =/limits/mdns_services= is listed once there is room for it.
 - The Gherkin scenarios of the sACN input run against the real server on a developer's machine: =tests/gherkin/run.sh=.
 - The table of tags in the README of the Gherkin specification is aligned.
 

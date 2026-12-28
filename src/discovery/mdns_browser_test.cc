@@ -1,5 +1,6 @@
 #include "src/discovery/mdns_browser.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -17,6 +18,7 @@
 #include "gtest/gtest.h"
 #include "libwsc_server/asio.h"
 #include "src/discovery/mdns_announcer.h"
+#include "testing/fake_value.h"
 
 namespace wsc_server {
 namespace {
@@ -52,8 +54,30 @@ TEST(MdnsServiceTableTest, LeavesOutServicesPastItsLimit) {
   EXPECT_TRUE(table.Add(2, Osc("b", 8000)));
   EXPECT_FALSE(table.Add(2, Osc("c", 8000)));
   EXPECT_THAT(table.Services(), ElementsAre(Osc("a", 8000), Osc("b", 8000)));
+}
+
+// The OS reports a service once, not again when there is room for it.
+TEST(MdnsServiceTableTest, TakesAServiceThatWasLeftOutWhenAnotherGoes) {
+  MdnsServiceTable table(2);
+  table.Add(2, Osc("a", 8000));
+  table.Add(2, Osc("b", 8000));
+  EXPECT_FALSE(table.Add(2, Osc("c", 8000)));
+  EXPECT_FALSE(table.Add(2, Osc("d", 8000)));
+  EXPECT_FALSE(table.Remove(2, Osc("c", 8000).key));  // it went while it waited
   EXPECT_TRUE(table.Remove(2, Osc("a", 8000).key));
-  EXPECT_TRUE(table.Add(2, Osc("c", 8000)));
+  EXPECT_THAT(table.Services(), ElementsAre(Osc("b", 8000), Osc("d", 8000)));
+  EXPECT_TRUE(table.Remove(2, Osc("d", 8000).key));
+  EXPECT_THAT(table.Services(), ElementsAre(Osc("b", 8000)));
+}
+
+TEST(MdnsServiceTableTest, TakesServicesThatWereLeftOutWhenTheLimitIsRaised) {
+  FakeValue<size_t> limit(1);
+  MdnsServiceTable table(limit);
+  table.Add(2, Osc("a", 8000));
+  EXPECT_FALSE(table.Add(2, Osc("b", 8000)));
+  limit.value = 3;
+  EXPECT_TRUE(table.Add(2, Osc("a", 8000)));
+  EXPECT_THAT(table.Services(), ElementsAre(Osc("a", 8000), Osc("b", 8000)));
 }
 
 TEST(MdnsServiceTableTest, ReportsOnlyChanges) {

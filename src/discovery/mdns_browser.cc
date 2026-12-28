@@ -21,32 +21,53 @@ constexpr std::chrono::seconds kRetryInterval{10};
 }  // namespace
 
 bool MdnsServiceTable::Add(uint32_t interface_index, MdnsService service) {
+  const bool more = TakeWaiting();  // the limit may have been raised
   if (!services_.contains(service.key) && services_.size() >= max_.Get()) {
     LOG_EVERY_N_SEC(WARNING, 60)
         << "mDNS: " << max_.Get() << " services held already; "
         << service.key.name << " (" << service.key.type
         << ") is left out (/limits/mdns_services)";
-    return false;
+    if (waiting_.contains(service.key) || waiting_.size() < max_.Get()) {
+      waiting_[service.key].insert_or_assign(interface_index,
+                                             std::move(service));
+    }
+    return more;
   }
   auto& interfaces = services_[service.key];
   const bool is_new = interfaces.empty();
   const MdnsService before =
       is_new ? MdnsService{} : interfaces.begin()->second;
   interfaces.insert_or_assign(interface_index, std::move(service));
-  return is_new || interfaces.begin()->second != before;
+  return more || is_new || interfaces.begin()->second != before;
 }
 
 bool MdnsServiceTable::Remove(uint32_t interface_index,
                               const MdnsServiceKey& key) {
   const auto it = services_.find(key);
-  if (it == services_.end()) return false;
+  if (it == services_.end()) {
+    if (const auto waits = waiting_.find(key); waits != waiting_.end()) {
+      waits->second.erase(interface_index);
+      if (waits->second.empty()) waiting_.erase(waits);
+    }
+    return false;
+  }
   const MdnsService before = it->second.begin()->second;
   it->second.erase(interface_index);
   if (it->second.empty()) {
     services_.erase(it);
+    TakeWaiting();
     return true;
   }
   return it->second.begin()->second != before;
+}
+
+bool MdnsServiceTable::TakeWaiting() {
+  bool taken = false;
+  while (!waiting_.empty() && services_.size() < max_.Get()) {
+    services_.insert(waiting_.extract(waiting_.begin()));
+    taken = true;
+  }
+  return taken;
 }
 
 std::vector<MdnsService> MdnsServiceTable::Services() const {
