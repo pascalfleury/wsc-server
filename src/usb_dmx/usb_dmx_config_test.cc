@@ -36,6 +36,11 @@ TEST(ParseDeviceAssignmentTest, Rejects) {
   }
 }
 
+TEST(ParseDeviceAssignmentTest, TheErrorNamesEveryWayToNameADevice) {
+  EXPECT_THAT(ParseDeviceAssignment("EN1").status().message(),
+              testing::HasSubstr("<serial|@location|key>="));
+}
+
 KeyedDevice Device(const char* serial, const char* location, bool by_serial,
                    uint8_t interface_number = 0) {
   KeyedDevice device;

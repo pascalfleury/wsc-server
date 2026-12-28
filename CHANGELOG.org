@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The error for a wrong =--usb_dmx= names every way to name a device: serial number, USB socket or key.
 - The Gherkin scenarios of all use cases run against the real server on a developer's machine: =tests/gherkin/run.sh=.
 - mDNS: a service that was left out at =/limits/mdns_services= is listed once there is room for it.
 - The Gherkin scenarios of the sACN input run against the real server on a developer's machine: =tests/gherkin/run.sh=.

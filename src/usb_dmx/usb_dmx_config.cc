@@ -18,7 +18,7 @@ absl::StatusOr<DeviceAssignment> ParseDeviceAssignment(std::string_view text) {
   const auto invalid = [text](std::string_view why) {
     return absl::InvalidArgumentError(absl::StrCat(
         "USB DMX assignment \"", text, "\": ", why,
-        "; expected <serial or @location>=<kind or auto>:<universe>[+...]"));
+        "; expected <serial|@location|key>=<kind|auto>:<universe>[+...]"));
   };
   const size_t equals = text.find('=');
   const size_t colon = text.find(':', equals);

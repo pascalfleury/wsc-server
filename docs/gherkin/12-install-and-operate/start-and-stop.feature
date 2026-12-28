@@ -54,6 +54,7 @@ Feature: Start and stop the program
     Scenario Outline: The USB DMX assignment "<text>" is refused
       Given the command line has "--usb_dmx=<text>"
       Then the server program ends at once with an error that says "USB DMX assignment"
+      And the error names "serial|@location|key"
 
       Examples:
         | text                 |
