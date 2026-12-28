@@ -17,12 +17,13 @@
     </StandardDirectory>
 
     <!-- The files that an earlier version left in the folder: LocalService
-         (S-1-5-19) may change them too. -->
+         (S-1-5-19) may change them too. After InstallFiles, which creates
+         INSTALL_ROOT: a program cannot start in a folder that is not there. -->
     <CustomAction Id="WscStateAccess" Directory="INSTALL_ROOT"
         ExeCommand="&quot;[System64Folder]icacls.exe&quot; &quot;[CommonAppDataFolder]wsc-server&quot; /grant *S-1-5-19:(OI)(CI)M /T /C /Q"
         Execute="deferred" Impersonate="no" Return="check"/>
     <InstallExecuteSequence>
-      <Custom Action="WscStateAccess" After="CreateFolders"
+      <Custom Action="WscStateAccess" After="InstallFiles"
           Condition="NOT REMOVE"/>
     </InstallExecuteSequence>
   </Fragment>
