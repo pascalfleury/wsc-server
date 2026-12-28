@@ -134,9 +134,9 @@ Feature: A next hop for what this server cannot output
 
     @D-46 @F-15
     Scenario: The next hop is silent
-      Its keepalives are not answered for "/limits/next_hop_silence_s".
+      Its keepalives are not answered for "/limits/next_hop_silence".
 
-      Given the setting "/limits/next_hop_silence_s" is 2
+      Given the setting "/limits/next_hop_silence" is 2
       And the server has a next hop
       And the next hop answers nothing
       When client A sends CONTROL_CUE(lighting.cue.1 START) for OSC over TCP at 10.0.0.9:8000 with ACK = 1
@@ -144,7 +144,7 @@ Feature: A next hop for what this server cannot output
 
     @D-46 @F-15
     Scenario: The next hop reads too slowly
-      Given the setting "/limits/next_hop_silence_s" is 60
+      Given the setting "/limits/next_hop_silence" is 60
       And the server has a next hop
       When client A sends CONTROL_CUE(lighting.cue.1 START) for OSC over TCP at 10.0.0.9:8000
       Then the next hop gets CONTROL_CUE

@@ -13,12 +13,12 @@ namespace {
 // What a stream got when it began follows every later change.
 TEST(UniverseSettingsTest, AStreamFollowsItsUniverseThenItsOutput) {
   std::vector<config::LiveParam*> all;
-  config::RateParam max(all, {.path = "/o/max_rate_hz",
+  config::RateParam max(all, {.path = "/o/max_rate",
                               .initial = 40,
                               .min = 1,
                               .max = 44,
                               .description = ""});
-  config::RateParam min(all, {.path = "/o/min_rate_hz",
+  config::RateParam min(all, {.path = "/o/min_rate",
                               .initial = 1,
                               .min = 1,
                               .max = 44,
@@ -30,7 +30,7 @@ TEST(UniverseSettingsTest, AStreamFollowsItsUniverseThenItsOutput) {
   const UniversePolicy four = universes.Of(4);
   EXPECT_EQ(three.rates.min_send_interval.Get(), absl::Milliseconds(25));
 
-  universes.Set({{"3", {{"max_rate_hz", 20}}}, {"5", {{"min_rate_hz", 2}}}});
+  universes.Set({{"3", {{"max_rate", 20}}}, {"5", {{"min_rate", 2}}}});
   EXPECT_EQ(three.rates.min_send_interval.Get(), absl::Milliseconds(50));
   EXPECT_EQ(three.rates.keepalive_interval.Get(), absl::Seconds(1));
   EXPECT_EQ(four.rates.min_send_interval.Get(), absl::Milliseconds(25));

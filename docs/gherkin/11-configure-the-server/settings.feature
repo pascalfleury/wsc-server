@@ -121,17 +121,17 @@ Feature: Settings
       And "<path>" does not wait for a restart
 
       Examples:
-        | path                                | value                          |
-        | /server/name                        | "stage"                        |
-        | /server/keepalive_id                | false                          |
-        | /server/interfaces                  | ["net0"]                       |
-        | /outputs/artnet/poll_ms             | 5000                           |
-        | /outputs/sacn/max_rate_hz           | 30                             |
-        | /outputs/artnet/partial_dmx         | true                           |
-        | /outputs/artnet/universes           | {"3": {"max_rate_hz": 20}}     |
-        | /discovery/osc_refresh_s            | 30                             |
-        | /discovery/osc_timeout_ms           | 1000                           |
-        | /limits/streams                     | 2000                           |
+        | path                          | value                   |
+        | /server/name                  | "stage"                 |
+        | /server/keepalive_id          | false                   |
+        | /server/interfaces            | ["net0"]                |
+        | /outputs/artnet/poll_interval | 5000                    |
+        | /outputs/sacn/max_rate        | 30                      |
+        | /outputs/artnet/partial_dmx   | true                    |
+        | /outputs/artnet/universes     | {"3": {"max_rate": 20}} |
+        | /discovery/osc_refresh        | 30                      |
+        | /discovery/osc_timeout        | 1000                    |
+        | /limits/streams               | 2000                    |
 
     @F-71 @D-48
     Scenario Outline: A setting that applies at the next restart
@@ -186,31 +186,31 @@ Feature: Settings
         | /inputs/osc/port              | 0       | 0     | 65535 |
 
       Examples: 0 is no limit
-        | path                          | default | least | most  |
-        | /outputs/osc/max_rate_hz      | 250     | 0     | 1000  |
-        | /outputs/midi/max_rate_hz     | 250     | 0     | 1000  |
+        | path                   | default | least | most |
+        | /outputs/osc/max_rate  | 250     | 0     | 1000 |
+        | /outputs/midi/max_rate | 250     | 0     | 1000 |
 
       Examples: others
         | path                          | default | least | most  |
         | /server/max_event_streams     | 4       | 0     | 64    |
-        | /outputs/sacn/max_rate_hz     | 44      | 1     | 44    |
-        | /outputs/sacn/min_rate_hz     | 1       | 1     | 44    |
-        | /outputs/artnet/poll_ms       | 2500    | 1000  | 10000 |
-        | /outputs/artnet/max_rate_hz   | 44      | 1     | 44    |
-        | /outputs/artnet/min_rate_hz   | 1       | 1     | 44    |
-        | /outputs/dmx512/max_rate_hz   | 44      | 1     | 44    |
-        | /outputs/dmx512/min_rate_hz   | 1       | 1     | 44    |
-        | /discovery/osc_refresh_s      | 60      | 5     | 86400 |
-        | /discovery/osc_timeout_ms     | 2000    | 100   | 30000 |
+        | /outputs/sacn/max_rate        | 44      | 1     | 44    |
+        | /outputs/sacn/min_rate        | 1       | 1     | 44    |
+        | /outputs/artnet/poll_interval | 2500    | 1000  | 10000 |
+        | /outputs/artnet/max_rate      | 44      | 1     | 44    |
+        | /outputs/artnet/min_rate      | 1       | 1     | 44    |
+        | /outputs/dmx512/max_rate      | 44      | 1     | 44    |
+        | /outputs/dmx512/min_rate      | 1       | 1     | 44    |
+        | /discovery/osc_refresh        | 60      | 5     | 86400 |
+        | /discovery/osc_timeout        | 2000    | 100   | 30000 |
 
     @F-70
     Scenario Outline: The lowest rate of the events is not above the highest
-      Then "<path>/min_rate_hz" is 0
-      When a client sets "<path>/min_rate_hz" to 250
+      Then "<path>/min_rate" is 0
+      When a client sets "<path>/min_rate" to 250
       Then the change is accepted
-      When a client sets "<path>/min_rate_hz" to 251
+      When a client sets "<path>/min_rate" to 251
       Then the change is refused with the code min_above_max
-      When a client sets "<path>" to {"max_rate_hz": 1000, "min_rate_hz": 1001}
+      When a client sets "<path>" to {"max_rate": 1000, "min_rate": 1001}
       Then the change is refused with the code maximum
 
       Examples:
@@ -220,7 +220,7 @@ Feature: Settings
 
     @F-70
     Scenario Outline: The lowest rate of a universe is not above the highest
-      When a client sets "<path>" to {"max_rate_hz": 20, "min_rate_hz": 21}
+      When a client sets "<path>" to {"max_rate": 20, "min_rate": 21}
       Then the change is refused with the code min_above_max
 
       Examples:
@@ -307,24 +307,24 @@ Feature: Settings
       Then the change is <result>
 
       Examples:
-        | value                                         | result                          |
-        | {"kind": "auto", "universes": [0, 65535]}     | accepted                        |
-        | {"kind": "enttec_pro_2"}                      | refused with the code enum      |
-        | {"universes": [65536]}                        | refused with the code maximum   |
-        | {"rdm": false, "rdm_timeout_ms": 5}           | accepted                        |
-        | {"rdm_timeout_ms": 1000}                      | accepted                        |
-        | {"rdm_timeout_ms": 4}                         | refused with the code minimum   |
-        | {"rdm_timeout_ms": 1001}                      | refused with the code maximum   |
+        | value                                     | result                        |
+        | {"kind": "auto", "universes": [0, 65535]} | accepted                      |
+        | {"kind": "enttec_pro_2"}                  | refused with the code enum    |
+        | {"universes": [65536]}                    | refused with the code maximum |
+        | {"rdm": false, "rdm_timeout": 5}          | accepted                      |
+        | {"rdm_timeout": 1000}                     | accepted                      |
+        | {"rdm_timeout": 4}                        | refused with the code minimum |
+        | {"rdm_timeout": 1001}                     | refused with the code maximum |
 
     @F-70 @D-34
     Scenario Outline: Defaults and sizes of a USB DMX interface
       Then the schema of "/usb_dmx/devices" has "/additionalProperties/properties/<key>" with the value <value>
 
       Examples:
-        | key                    | value |
-        | rdm/default            | true  |
-        | rdm_timeout_ms/default | 100   |
-        | universes/maxItems     | 32    |
+        | key                 | value |
+        | rdm/default         | true  |
+        | rdm_timeout/default | 100   |
+        | universes/maxItems  | 32    |
 
     Scenario Outline: Form of host:port
       When a client sets "/outputs/wsc/peers" to ["<text>"]

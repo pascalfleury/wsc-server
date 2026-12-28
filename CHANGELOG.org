@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The names of settings no longer have the unit in them, their schema has it (=x-unit=): =max_rate=, =min_rate=, =poll_interval=, =osc_refresh=, =osc_timeout=, =rdm_timeout=, =idle_timeout=, =next_hop_silence=, =osc_path_length=. Saved settings are taken over; scripts that use the old names of the API must change.
 - The schema of =/info= describes every value, also those inside the lists, and the help text of the USB DMX channel ranges no longer names a setting that does not exist.
 
 * 0.4.8 (2026-12-28)

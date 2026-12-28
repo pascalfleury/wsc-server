@@ -280,6 +280,37 @@ TEST_F(ConfigStoreTest, LeavesOutARetiredKey) {
   EXPECT_EQ(store->Get("/inputs/sacn").value(), Json({{"from", 3}}));
 }
 
+// The values an operator saved outlive a new name, at any depth.
+TEST_F(ConfigStoreTest, ReadsRenamedKeysByTheirOldNames) {
+  std::filesystem::create_directories(dir_);
+  std::ofstream(file()) << R"({"in": {"old": 3, "each": {"1": {"old": 4},
+                                      "2": {"old": 5, "new": 6}}}})";
+  auto store = ConfigStore::Open(file(), {{"old", "new"}});
+  ASSERT_TRUE(store.ok()) << store.status();
+  const Json number = {{"type", "integer"}, {"minimum", 1}, {"maximum", 9}};
+  const Json own = {{"type", "object"},
+                    {"additionalProperties", false},
+                    {"properties", {{"new", number}}}};
+  Json schema = own;
+  schema["properties"]["each"] = {
+      {"type", "object"}, {"maxProperties", 9}, {"additionalProperties", own}};
+  ASSERT_TRUE(
+      (*store)
+          ->Register({.path = "/in",
+                      .schema = schema,
+                      .defaults = {{"new", 1}, {"each", Json::object()}},
+                      .check = nullptr,
+                      .apply = nullptr})
+          .ok());
+  EXPECT_EQ((*store)->Get("/in").value(), Json::parse(R"(
+      {"new": 3, "each": {"1": {"new": 4}, "2": {"new": 6}}})"));
+  // The next change writes the new names.
+  ASSERT_TRUE((*store)->Patch("/in/each/1/new", 7).ok());
+  std::ifstream in(file());
+  EXPECT_EQ(Json::parse(in), Json::parse(R"(
+      {"in": {"new": 3, "each": {"1": {"new": 7}, "2": {"new": 6}}}})"));
+}
+
 TEST_F(ConfigStoreTest, AListenerMayReadTheStore) {
   const auto store = OpenStore();
   Json seen;

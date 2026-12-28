@@ -442,6 +442,10 @@ absl::Status RegisterGenerationInfo(config::LiveNodes& info,
 
 namespace {
 
+Json Described(std::string_view type, std::string_view description) {
+  return {{"type", type}, {"description", description}};
+}
+
 Json Object(Json properties) {
   return {{"type", "object"}, {"properties", std::move(properties)}};
 }
@@ -535,17 +539,24 @@ absl::Status RegisterLocks(config::LiveNodes& state, std::string_view output,
   };
   return state.Register(
       {.path = path,
-       .schema = {{"type", "object"},
-                  {"description",
-                   "Exclusive channel ranges whose owner was lost: they keep "
-                   "their loss values, also across restarts, until released by "
-                   "setting the key to null (D-23, D-49)."},
-                  {"additionalProperties",
-                   Object({{"universe", {{"type", "integer"}}},
-                           {"first", {{"type", "integer"}}},
-                           {"last", {{"type", "integer"}}},
-                           {"on_loss", {{"type", "string"}}},
-                           {"where", {{"type", "string"}}}})}},
+       .schema =
+           {{"type", "object"},
+            {"description",
+             "Exclusive channel ranges whose owner was lost: they keep "
+             "their loss values, also across restarts, until released by "
+             "setting the key to null."},
+            {"additionalProperties",
+             Object(
+                 {{"universe", Described("integer", "The universe.")},
+                  {"first",
+                   Described("integer", "The first channel of the range.")},
+                  {"last",
+                   Described("integer", "The last channel of the range.")},
+                  {"on_loss",
+                   Described("string",
+                             "What the channels do: hold (keep the last "
+                             "levels) or safe_value (send the safe values).")},
+                  {"where", Described("string", "Where the stream goes.")}})}},
        .get =
            [by_key] {
              Json list = Json::object();
@@ -592,11 +603,15 @@ absl::Status RegisterHeld(config::LiveNodes& state, std::string_view output,
                    "Streams that no source feeds any more and that keep "
                    "sending their last levels (loss_action \"hold\"), until a "
                    "source feeds them again or they are ended by setting the "
-                   "key to null (D-23)."},
+                   "key to null."},
                   {"additionalProperties",
-                   Object({{"universe", {{"type", "integer"}}},
-                           {"where", {{"type", "string"}}},
-                           {"locked", {{"type", "boolean"}}}})}},
+                   Object({{"universe", Described("integer", "The universe.")},
+                           {"where",
+                            Described("string", "Where the stream goes.")},
+                           {"locked",
+                            Described("boolean",
+                                      "Whether it has locked channels: release "
+                                      "them before it can end.")}})}},
        .get =
            [with_streams] {
              return OnStrand<Json>(

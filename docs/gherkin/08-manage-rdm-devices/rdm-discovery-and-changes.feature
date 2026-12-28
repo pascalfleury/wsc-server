@@ -140,7 +140,7 @@ Feature: RDM devices are found and watched
       When the server sends an RDM message through an interface
       Then the last DMX frame is sent again right after it
       And DMX then has the line for 50 milliseconds
-      And DMX pauses at most for "rdm_timeout_ms", 100 milliseconds at first
+      And DMX pauses at most for "rdm_timeout", 100 milliseconds at first
 
   Rule: Changes at the devices
 

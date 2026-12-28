@@ -147,7 +147,7 @@ Feature: OSC input as feedback
     @D-48
     Scenario Outline: Dropped: <what>
       Given the setting "/inputs/osc/port" is 9001
-      And the setting "/limits/osc_path_bytes" is 16
+      And the setting "/limits/osc_path_length" is 16
       And client A is connected
       When a device sends the bytes <bytes> to port 9001
       And a device sends the OSC message /good to port 9001

@@ -282,10 +282,10 @@ TEST_F(AppTest, LiveSettingsFollowTheStore) {
   EXPECT_EQ(live.artnet_poll.Get(), absl::Milliseconds(2500));
 
   ASSERT_TRUE(
-      store->Patch("/limits", {{"connections", 7}, {"idle_s", 3}}).ok());
-  ASSERT_TRUE(store->Patch("/outputs/artnet/poll_ms", 3000).ok());
-  EXPECT_FALSE(store->Patch("/outputs/artnet/poll_ms", 999).ok());
-  ASSERT_TRUE(store->Patch("/discovery/osc_refresh_s", 300).ok());
+      store->Patch("/limits", {{"connections", 7}, {"idle_timeout", 3}}).ok());
+  ASSERT_TRUE(store->Patch("/outputs/artnet/poll_interval", 3000).ok());
+  EXPECT_FALSE(store->Patch("/outputs/artnet/poll_interval", 999).ok());
+  ASSERT_TRUE(store->Patch("/discovery/osc_refresh", 300).ok());
   EXPECT_EQ(live.connections.Get(), 7);
   EXPECT_EQ(live.idle.Get(), absl::Seconds(3));
   EXPECT_EQ(live.artnet_poll.Get(), absl::Seconds(3));
@@ -438,6 +438,30 @@ TEST_F(AppTest, RunReturnsAtOnceWhenStopWasAlreadyRequested) {
   EXPECT_TRUE((*app)->Run(stop.get_token()).ok());
 }
 
+// Version 0.4.8 and before had the units in the names.
+TEST_F(AppTest, ReadsSettingsSavedWithUnitsInTheirNames) {
+  std::filesystem::create_directories(options_.state_dir);
+  std::ofstream(options_.state_dir / "config.json") << R"({
+      "limits": {"idle_s": 20, "next_hop_silence_s": 6, "osc_path_bytes": 99},
+      "discovery": {"osc_refresh_s": 61, "osc_timeout_ms": 2001},
+      "outputs": {
+        "artnet": {"poll_ms": 2600, "max_rate_hz": 30, "min_rate_hz": 2,
+                   "universes": {"7": {"max_rate_hz": 20}}}},
+      "usb_dmx": {"devices": {"EN1": {"rdm_timeout_ms": 50}}}})";
+  const auto app = App::Create(options_);
+  ASSERT_TRUE(app.ok()) << app.status();
+  const auto stored =
+      (*app)->store().Get("", config::ConfigStore::Layer::kStored);
+  EXPECT_EQ(stored.value(), config::Json::parse(R"({
+      "limits": {"idle_timeout": 20, "next_hop_silence": 6,
+                 "osc_path_length": 99},
+      "discovery": {"osc_refresh": 61, "osc_timeout": 2001},
+      "outputs": {
+        "artnet": {"poll_interval": 2600, "max_rate": 30, "min_rate": 2,
+                   "universes": {"7": {"max_rate": 20}}}},
+      "usb_dmx": {"devices": {"EN1": {"rdm_timeout": 50}}}})"));
+}
+
 // The USB output has no `merge` of its own.
 TEST_F(AppTest, RangesSayHowTheOtherChannelsMerge) {
   const auto app = App::Create(options_);
@@ -548,28 +572,28 @@ TEST_F(AppTest, RatesAreCheckedWhenSavedAndNeedNoRestart) {
     };
     EXPECT_EQ(rates.max.Get(), absl::Seconds(1) / 44);
     EXPECT_EQ(rates.min.Get(), absl::Seconds(1));
-    EXPECT_THAT(Codes(patch({{"max_rate_hz", 45}})), ElementsAre("maximum"));
-    EXPECT_THAT(Codes(patch({{"min_rate_hz", 0}})), ElementsAre("minimum"));
-    EXPECT_THAT(Codes(patch({{"max_rate_hz", 10}, {"min_rate_hz", 11}})),
+    EXPECT_THAT(Codes(patch({{"max_rate", 45}})), ElementsAre("maximum"));
+    EXPECT_THAT(Codes(patch({{"min_rate", 0}})), ElementsAre("minimum"));
+    EXPECT_THAT(Codes(patch({{"max_rate", 10}, {"min_rate", 11}})),
                 ElementsAre("min_above_max"));
-    EXPECT_TRUE(patch({{"max_rate_hz", 20}, {"min_rate_hz", 2}}).ok());
+    EXPECT_TRUE(patch({{"max_rate", 20}, {"min_rate", 2}}).ok());
     EXPECT_EQ(rates.max.Get(), absl::Milliseconds(50));
     EXPECT_EQ(rates.min.Get(), absl::Milliseconds(500));
   }
-  EXPECT_THAT(Codes(store.Patch("/outputs/osc/max_rate_hz", 1001).status()),
+  EXPECT_THAT(Codes(store.Patch("/outputs/osc/max_rate", 1001).status()),
               ElementsAre("maximum"));
   EXPECT_EQ(live.osc_max_rate.Get(), absl::Milliseconds(4));
-  ASSERT_TRUE(store.Patch("/outputs/osc/max_rate_hz", 50).ok());
-  ASSERT_TRUE(store.Patch("/outputs/midi/max_rate_hz", 25).ok());
+  ASSERT_TRUE(store.Patch("/outputs/osc/max_rate", 50).ok());
+  ASSERT_TRUE(store.Patch("/outputs/midi/max_rate", 25).ok());
   EXPECT_EQ(live.osc_max_rate.Get(), absl::Milliseconds(20));
   EXPECT_EQ(live.midi_max_rate.Get(), absl::Milliseconds(40));
   for (const std::string_view output : {"/outputs/osc", "/outputs/midi"}) {
     const auto patch = [&](const config::Json& value) {
       return store.Patch(output, value).status();
     };
-    EXPECT_THAT(Codes(patch({{"max_rate_hz", 10}, {"min_rate_hz", 11}})),
+    EXPECT_THAT(Codes(patch({{"max_rate", 10}, {"min_rate", 11}})),
                 ElementsAre("min_above_max"));
-    EXPECT_TRUE(patch({{"max_rate_hz", 0}, {"min_rate_hz", 2}}).ok());
+    EXPECT_TRUE(patch({{"max_rate", 0}, {"min_rate", 2}}).ok());
   }
   EXPECT_EQ(live.osc_max_rate.Get(), absl::ZeroDuration());  // no limit
   EXPECT_EQ(live.midi_min_rate.Get(), absl::Milliseconds(500));
@@ -608,19 +632,18 @@ TEST_F(AppTest, SettingsOfAUniverseAreCheckedWhenSavedAndNeedNoRestart) {
         {"dmx512", &live.dmx512_universes, "65536"}}) {
     const std::string node = absl::StrCat("/outputs/", output);
     const std::string at = absl::StrCat(node, "/universes");
-    EXPECT_THAT(Codes(patch(at, {{std::string(beyond), {{"max_rate_hz", 9}}}})),
+    EXPECT_THAT(Codes(patch(at, {{std::string(beyond), {{"max_rate", 9}}}})),
                 ElementsAre("bad_universe"));
-    EXPECT_THAT(Codes(patch(at, {{"3", {{"max_rate_hz", 45}}}})),
+    EXPECT_THAT(Codes(patch(at, {{"3", {{"max_rate", 45}}}})),
                 ElementsAre("maximum"));
     // Each against the output's other rate, too.
-    EXPECT_THAT(
-        Codes(patch(at, {{"3", {{"max_rate_hz", 5}, {"min_rate_hz", 6}}}})),
-        ElementsAre("min_above_max"));
-    ASSERT_TRUE(patch(at, {{"3", {{"min_rate_hz", 10}}}}).ok());
-    EXPECT_THAT(Codes(patch(node, {{"max_rate_hz", 9}})),
+    EXPECT_THAT(Codes(patch(at, {{"3", {{"max_rate", 5}, {"min_rate", 6}}}})),
+                ElementsAre("min_above_max"));
+    ASSERT_TRUE(patch(at, {{"3", {{"min_rate", 10}}}}).ok());
+    EXPECT_THAT(Codes(patch(node, {{"max_rate", 9}})),
                 ElementsAre("min_above_max"));
 
-    ASSERT_TRUE(patch(at, {{"3", {{"max_rate_hz", 20}}}}).ok());
+    ASSERT_TRUE(patch(at, {{"3", {{"max_rate", 20}}}}).ok());
     EXPECT_EQ(max(*rates, 3), absl::Milliseconds(50));
     EXPECT_EQ(max(*rates, 4), absl::Seconds(1) / 44);
     ASSERT_TRUE(patch(at, {{"3", {{"partial_dmx", true}}}}).ok());

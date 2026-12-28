@@ -210,10 +210,9 @@ TEST_F(AppRestartTest, AppliesSettingsToARunningStream) {
 
   asio::io_context io;
   const config::Json of_universe = {
-      {"universes", {{"1", {{"min_rate_hz", 10}, {"partial_dmx", true}}}}}};
-  const config::Json of_output = {{"universes", {{"1", nullptr}}},
-                                  {"min_rate_hz", 10},
-                                  {"partial_dmx", true}};
+      {"universes", {{"1", {{"min_rate", 10}, {"partial_dmx", true}}}}}};
+  const config::Json of_output = {
+      {"universes", {{"1", nullptr}}}, {"min_rate", 10}, {"partial_dmx", true}};
   for (const auto& [protocol, rate] :
        {std::pair(wsc::Protocol::kSacn, of_universe),
         std::pair(wsc::Protocol::kSacn, of_output),
@@ -329,7 +328,7 @@ TEST_F(AppRestartTest, AppliesARateToARunningParameter) {
     return absl::Now();
   };
   send(1);
-  ASSERT_TRUE((*app)->store().Patch("/outputs/osc/max_rate_hz", 2).ok());
+  ASSERT_TRUE((*app)->store().Patch("/outputs/osc/max_rate", 2).ok());
   const absl::Time second = send(2);
   EXPECT_GE(send(3) - second, absl::Milliseconds(400));
   EXPECT_TRUE((*app)->store().PendingRestart().empty());

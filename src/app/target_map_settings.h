@@ -38,6 +38,7 @@ class EntryErrors {
 };
 
 config::Json StringSchema(std::string_view description);
+config::Json MessageSchema();
 config::Json ActionSchema();
 config::Json OnLossSchema();
 

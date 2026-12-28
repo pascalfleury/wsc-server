@@ -373,7 +373,7 @@ Vendor-class devices (after phase 5) add a =UsbLink= interface (control and bulk
 The Pro's own serial number (label =0x0A=) is not read: QLC+ only displays it, and devices are keyed by their USB serial number.
 =codec/enttec_pro.h= offers =EncodeMessage(label, data, out)=, =EncodeDmx(label, slots, out)=, and =ProReader=: it takes raw bytes as they arrive, resynchronises on =0x7E=, checks length and =0xE7=, and yields ={label, data}=. =ProReader= parses untrusted device bytes, so it gets a fuzz target (CODING.org).
 
-Pro widgets keep repeating the last frame by themselves. So their driver writes only when a new frame arrives, and the adapter's repeats (=min_rate_hz=) are enough.
+Pro widgets keep repeating the last frame by themselves. So their driver writes only when a new frame arrives, and the adapter's repeats (=min_rate=) are enough.
 
 ** Open DMX (FTDI with no microcontroller)
 The server makes the DMX signal itself: break (at least 92 µs; QLC+ uses 110), mark-after-break (at least 12 µs; QLC+ uses 16), then start code =0x00= and the slots, at 250 kbaud 8N2. A full frame is 513 × 44 µs = 22.6 ms on the wire.

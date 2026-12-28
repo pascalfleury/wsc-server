@@ -137,10 +137,10 @@ CLOSED: [2026-12-22 Tue 00:17]
 
 * WIP Phase 12 — Hardening
 - [X] Load test: many universes at 44 Hz (N-03): =wsc-load= (=tools/wsc_load/=), and a small run of it in CTest; 1000 universes through a release build on a PC: every one at 43.5 Hz or more, 99% of the packets within 24 ms, about 0.75 of a core
-- [X] Rates per output (F-24): =max_rate_hz= and =min_rate_hz= in the cfg of the sACN, Art-Net and DMX512 outputs, for OSC and MIDI see below
+- [X] Rates per output (F-24): =max_rate= and =min_rate= in the cfg of the sACN, Art-Net and DMX512 outputs, for OSC and MIDI see below
 - [X] Rates per universe (F-24), for one device that cannot keep up: =/outputs/{sacn,artnet,dmx512}/universes=, keyed by the universe as =ranges= is
 - [X] Shorter DMX frames (F-27, D-27): =partial_dmx= per output and per universe, applied when a frame is sent, so that a change needs no restart
-- [X] Rates of OSC and MIDI (F-24): =max_rate_hz= (250, 0 for no limit) and =min_rate_hz= (0 for no repeats) as live settings, and a queue of cues for each OSC device and MIDI port
+- [X] Rates of OSC and MIDI (F-24): =max_rate= (250, 0 for no limit) and =min_rate= (0 for no repeats) as live settings, and a queue of cues for each OSC device and MIDI port
 - [ ] OSC bundles (F-24): the option =/outputs/osc/targets= (={"10.0.0.5:8000": {"bundle": true}}=) is saved and checked, but has no effect. One bundle for what waits for the target, up to the size of an Ethernet packet; =src/osc/= reads bundles already, it needs to write them. Then the =@not_built= tags of its scenarios in =docs/gherkin/03-send-only-changes/rates.feature=
 - [ ] Network interfaces per protocol (F-52), for example sACN on =eth0= and Art-Net on =eth1=: an optional =interfaces= list for the sACN output, the Art-Net output and the sACN input, checked like =/server/interfaces= and as live as it is (D-47); empty, the default, means those of =/server/interfaces=. It counts for multicast, broadcast and discovery; the operating system routes unicast. Then the scenario "One choice for all protocols" in =docs/gherkin/11-configure-the-server/network-interfaces.feature= and F-52 in FUNCTIONAL.org change
 - [ ] API authentication (F-72): the access rules (ACL) are still to be decided

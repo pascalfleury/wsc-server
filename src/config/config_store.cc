@@ -99,10 +99,25 @@ uint64_t FirstRevision() {
   return absl::Uniform<uint64_t>(absl::IntervalClosed, gen, 1, kMax);
 }
 
+// Gives the keys of `value` and of the objects in it their new names. A value
+// that already has the new name wins.
+void Rename(Json& value, const std::map<std::string, std::string>& renamed) {
+  if (!value.is_object()) return;
+  for (const auto& [from, to] : renamed) {
+    const auto old = value.find(from);
+    if (old == value.end()) continue;
+    Json moved = std::move(*old);
+    value.erase(old);
+    value.emplace(to, std::move(moved));
+  }
+  for (auto& [key, member] : value.items()) Rename(member, renamed);
+}
+
 }  // namespace
 
 absl::StatusOr<std::unique_ptr<ConfigStore>> ConfigStore::Open(
-    std::filesystem::path file) {
+    std::filesystem::path file,
+    const std::map<std::string, std::string>& renamed) {
   Json stored = Json::object();
   std::error_code ec;
   if (std::filesystem::exists(file, ec)) {
@@ -122,6 +137,7 @@ absl::StatusOr<std::unique_ptr<ConfigStore>> ConfigStore::Open(
   clean.merge_patch(stored);
   stored = std::move(clean);
   Prune(stored);
+  Rename(stored, renamed);
   return std::unique_ptr<ConfigStore>(
       new ConfigStore(std::move(file), std::move(stored), FirstRevision()));
 }

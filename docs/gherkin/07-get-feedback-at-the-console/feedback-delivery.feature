@@ -45,7 +45,7 @@ Feature: Feedback reaches the consoles
       The message has the source, the "id" of the device and its whole entry
       as "value". The "value" is null when the device is gone.
 
-      Given the setting "/outputs/artnet/poll_ms" is 1000
+      Given the setting "/outputs/artnet/poll_interval" is 1000
       And client A is connected
       When an Art-Net node starts that plays the Port-Addresses 5
       Then client A gets the only entry of "/info/artnet/devices" as feedback, with the name "Gherkin node"

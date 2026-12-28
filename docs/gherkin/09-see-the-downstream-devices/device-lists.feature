@@ -211,7 +211,7 @@ Feature: Lists of the devices behind the server
 
     @F-55
     Scenario: The methods are read again
-      Given the setting "/discovery/osc_refresh_s" is 5
+      Given the setting "/discovery/osc_refresh" is 5
       And the computers have an mDNS service
       And an OSCQuery device "Mixer" with 1 methods of 100 bytes
       And the server knows the methods of 1 OSCQuery devices
@@ -237,10 +237,10 @@ Feature: Lists of the devices behind the server
 
     @F-55
     Scenario: A device that does not answer keeps its methods
-      It has "/discovery/osc_timeout_ms" for the answer.
+      It has "/discovery/osc_timeout" for the answer.
 
-      Given the setting "/discovery/osc_refresh_s" is 5
-      And the setting "/discovery/osc_timeout_ms" is 500
+      Given the setting "/discovery/osc_refresh" is 5
+      And the setting "/discovery/osc_timeout" is 500
       And the computers have an mDNS service
       And an OSCQuery device "Mixer" with 1 methods of 100 bytes
       And the server knows the methods of 1 OSCQuery devices

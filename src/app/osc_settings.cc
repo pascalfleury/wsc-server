@@ -154,7 +154,7 @@ Json OscMapSchema() {
          {{"address",
            StringSchema("WSC address in dot notation; INDEX stands for "
                         "any number: lighting.cue.INDEX.")},
-          {"message", {{"type", "string"}, {"enum", {"cue", "param"}}}},
+          {"message", MessageSchema()},
           {"destination",
            StringSchema(
                "Only for messages to this a.b.c.d[:port]; port 8000 when "

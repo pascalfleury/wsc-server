@@ -16,7 +16,7 @@ using config::Json;
 Json UniverseSettings::Schema() const {
   return {{"type", "object"},
           {"description",
-           "Per universe, what replaces max_rate_hz, min_rate_hz and "
+           "Per universe, what replaces max_rate, min_rate and "
            "partial_dmx of the output, for example for a device that cannot "
            "keep up. What is left out is the output's."},
           {"x-error-codes", {{"bad_universe", {"key"}}}},
@@ -25,8 +25,8 @@ Json UniverseSettings::Schema() const {
            {{"type", "object"},
             {"additionalProperties", false},
             {"properties",
-             {{"max_rate_hz", max_.Schema()},
-              {"min_rate_hz", min_.Schema()},
+             {{"max_rate", max_.Schema()},
+              {"min_rate", min_.Schema()},
               {"partial_dmx", partial_.Schema()}}}}}};
 }
 
@@ -43,9 +43,9 @@ void UniverseSettings::Set(const Json& value) {
   using Own = Partial::Own;
   for (auto& [number, universe] : universes_) {
     const Json own = value.value(absl::StrCat(number), Json::object());
-    universe.max.own_hz.store(own.value("max_rate_hz", 0),
+    universe.max.own_hz.store(own.value("max_rate", 0),
                               std::memory_order_relaxed);
-    universe.min.own_hz.store(own.value("min_rate_hz", 0),
+    universe.min.own_hz.store(own.value("min_rate", 0),
                               std::memory_order_relaxed);
     Own partial = Own::kNone;
     if (own.contains("partial_dmx")) {

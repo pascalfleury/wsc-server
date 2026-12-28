@@ -209,7 +209,10 @@ Json MidiPortsSchema(std::string_view description) {
           {"x-error-codes", {{"bad_port_number", Json::array()}}},
           {"maxProperties", 256},  // port numbers 0-255
           {"additionalProperties",
-           {{"type", "string"}, {"minLength", 1}, {"maxLength", 256}}}};
+           {{"type", "string"},
+            {"minLength", 1},
+            {"maxLength", 256},
+            {"description", "The name or id of a port."}}}};
 }
 
 Json MidiMapSchema() {
@@ -245,7 +248,7 @@ Json MidiMapSchema() {
          {{"address",
            StringSchema("WSC address in dot notation; INDEX stands for any "
                         "number: lighting.cue.INDEX.")},
-          {"message", {{"type", "string"}, {"enum", {"cue", "param"}}}},
+          {"message", MessageSchema()},
           {"port", IntegerSchema(0, 255, "Only for messages to this port.")},
           {"action", ActionSchema()},
           {"send", std::move(send)},

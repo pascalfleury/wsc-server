@@ -43,7 +43,10 @@ Json FeedbackRoutesSchema() {
           {"sessions",
            {{"type", "array"},
             {"maxItems", 256},
-            {"items", {{"type", "string"}, {"maxLength", 45}}},
+            {"items",
+             {{"type", "string"},
+              {"maxLength", 45},
+              {"description", "The IP address of a console."}}},
             {"description",
              "The IP addresses of the consoles that get it; empty: none "
              "does."}}}}}}}};

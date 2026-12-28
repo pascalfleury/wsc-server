@@ -54,16 +54,19 @@ class NumberParam : public LiveParam {
     int min;
     int max;
     std::string_view description;
+    std::string_view unit = "";  // "x-unit" of the schema; empty: a count
   };
 
   NumberParam(std::vector<LiveParam*>& all, const Spec& spec)
       : LiveParam(all, spec.path), spec_(spec), number_(spec.initial) {}
 
   [[nodiscard]] Json Schema() const override {
-    return {{"type", "integer"},
-            {"minimum", spec_.min},
-            {"maximum", spec_.max},
-            {"description", spec_.description}};
+    Json schema = {{"type", "integer"},
+                   {"minimum", spec_.min},
+                   {"maximum", spec_.max},
+                   {"description", spec_.description}};
+    if (!spec_.unit.empty()) schema["x-unit"] = spec_.unit;
+    return schema;
   }
   [[nodiscard]] Json Initial() const override { return spec_.initial; }
   void Set(const Json& value) override {

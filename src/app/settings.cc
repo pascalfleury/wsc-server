@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -88,7 +89,12 @@ Json LossActionSchema() {
 // how the channels outside every range merge.
 Json RangesSchema(Universes universes,
                   std::string_view outside = "as `merge` says") {
-  const Json channel = {{"type", "integer"}, {"minimum", 1}, {"maximum", 512}};
+  const auto channel = [](std::string_view description) -> Json {
+    return {{"type", "integer"},
+            {"minimum", 1},
+            {"maximum", 512},
+            {"description", description}};
+  };
   return Restart(
       {{"type", "object"},
        {"description",
@@ -111,24 +117,36 @@ Json RangesSchema(Universes universes,
        {"additionalProperties",
         {{"type", "array"},
          {"maxItems", 512},  // a range per channel at most
+         {"description", "The channel ranges of the universe."},
          {"items",
           {{"type", "object"},
            {"additionalProperties", false},
            {"required", {"first", "last", "merge"}},
            {"properties",
-            {{"first", channel},
-             {"last", channel},
+            {{"first", channel("The first channel of the range.")},
+             {"last", channel("The last channel of the range.")},
              {"merge",
-              {{"type", "string"}, {"enum", {"htp", "ltp", "exclusive"}}}},
+              {{"type", "string"},
+               {"enum", {"htp", "ltp", "exclusive"}},
+               {"description",
+                "How sources of equal priority merge: htp (highest value), ltp "
+                "(latest write) or exclusive (one owner)."}}},
              {"on_loss",
-              {{"type", "string"}, {"enum", {"hold", "safe_value"}}}},
+              {{"type", "string"},
+               {"enum", {"hold", "safe_value"}},
+               {"description",
+                "What happens when the sources are lost: hold (keep the last "
+                "levels) or safe_value (send the safe values)."}}},
              {"safe_value",
               {{"type", "array"},
                {"maxItems", 512},
+               {"description",
+                "The levels sent when the sources are lost, one per channel."},
                {"items",
                 {{"type", "integer"},
                  {"minimum", 0},
-                 {"maximum", 255}}}}}}}}}}}});
+                 {"maximum", 255},
+                 {"description", "The level of a channel."}}}}}}}}}}}});
 }
 
 // Whether `key`, at `path`, is one of the universes; an error if not.
@@ -213,11 +231,11 @@ void CheckRanges(const Json& ranges, std::string_view at, Universes universes,
 void CheckRates(int min, int max, std::string path,
                 std::vector<ValueError>& errors) {
   if (min <= max || max == 0) return;
-  errors.push_back({.path = std::move(path),
-                    .code = "min_above_max",
-                    .message = absl::StrCat("min_rate_hz ", min,
-                                            " is above max_rate_hz ", max),
-                    .params = {{"min", min}, {"max", max}}});
+  errors.push_back(
+      {.path = std::move(path),
+       .code = "min_above_max",
+       .message = absl::StrCat("min_rate ", min, " is above max_rate ", max),
+       .params = {{"min", min}, {"max", max}}});
 }
 
 // The checks of a DMX-family output's node; DMX512 has no `loss_action`.
@@ -227,15 +245,15 @@ std::function<std::vector<ValueError>(const Json&)> CheckOutput(
     std::vector<ValueError> errors;
     CheckRanges(output["ranges"], absl::StrCat(path, "/ranges"), universes,
                 output.value("loss_action", "hold") == "release", errors);
-    const int min = output["min_rate_hz"].get<int>();
-    const int max = output["max_rate_hz"].get<int>();
-    CheckRates(min, max, absl::StrCat(path, "/min_rate_hz"), errors);
+    const int min = output["min_rate"].get<int>();
+    const int max = output["max_rate"].get<int>();
+    CheckRates(min, max, absl::StrCat(path, "/min_rate"), errors);
     for (const auto& [key, own] : output["universes"].items()) {
       const std::string at = absl::StrCat(
           path, "/rates", config::FormatPointer(std::vector<std::string>{key}));
       if (!CheckUniverse(key, at, universes, errors)) continue;
-      CheckRates(own.value("min_rate_hz", min), own.value("max_rate_hz", max),
-                 at, errors);
+      CheckRates(own.value("min_rate", min), own.value("max_rate", max), at,
+                 errors);
     }
     return errors;
   };
@@ -246,9 +264,8 @@ std::function<std::vector<ValueError>(const Json&)> CheckEventOutput(
     std::string path) {
   return [path = std::move(path)](const Json& output) {
     std::vector<ValueError> errors;
-    CheckRates(output["min_rate_hz"].get<int>(),
-               output["max_rate_hz"].get<int>(),
-               absl::StrCat(path, "/min_rate_hz"), errors);
+    CheckRates(output["min_rate"].get<int>(), output["max_rate"].get<int>(),
+               absl::StrCat(path, "/min_rate"), errors);
     if (output.contains("targets")) {
       CheckOscTargets(output["targets"], absl::StrCat(path, "/targets"),
                       errors);
@@ -401,7 +418,7 @@ usb_dmx::UsbDmxConfig ReadUsbDmxDevices(const Json& value,
          .universes = device.value("universes", std::vector<uint16_t>{}),
          .rdm = device.value("rdm", true),
          .rdm_timeout =
-             std::chrono::milliseconds(device.value("rdm_timeout_ms", 100))});
+             std::chrono::milliseconds(device.value("rdm_timeout", 100))});
   }
   return config;
 }
@@ -430,21 +447,27 @@ Json UsbDmxDevicesSchema() {
              {{"type", "array"},
               {"maxItems", 32},  // more outputs than any widget has
               {"items",
-               {{"type", "integer"}, {"minimum", 0}, {"maximum", 65535}}},
-              {"description", "Output n plays universes[n]."}}},
+               {{"type", "integer"},
+                {"minimum", 0},
+                {"maximum", 65535},
+                {"description", "A universe."}}},
+              {"description",
+               "The universes its outputs play: the first output plays the "
+               "first."}}},
             {"rdm",
              {{"type", "boolean"},
               {"default", true},
               {"description",
                "Use RDM on the outputs when /outputs/rdm/enabled is set and "
                "the widget can."}}},
-            {"rdm_timeout_ms",
+            {"rdm_timeout",
              {{"type", "integer"},
               {"minimum", 5},
               {"maximum", 1000},
               {"default", 100},
+              {"x-unit", "ms"},
               {"description",
-               "Milliseconds the widget may take to answer an RDM question; "
+               "Time the widget may take to answer an RDM question; "
                "DMX pauses as long on each question no device answers."}}}})}};
 }
 
@@ -549,7 +572,8 @@ std::vector<Node> Nodes() {
                   {"items",
                    {{"type", "string"},
                     {"pattern", R"(^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$)"},
-                    {"maxLength", 253}}},
+                    {"maxLength", 253},
+                    {"description", "A name."}}},
                   {"description",
                    "Names by which clients reach the JSON API, besides IP "
                    "addresses, names without a dot, and names under local, "
@@ -595,7 +619,7 @@ std::vector<Node> Nodes() {
                      Into(&Settings::artnet_sync)},
                     {"strict", defaults.artnet_strict,
                      Flag("Follow Art-Net 4 to the letter instead of doing as "
-                          "QLC+ does (D-38)."),
+                          "QLC+ does."),
                      Into(&Settings::artnet_strict)}},
        .error_codes = rate_errors,
        .check = CheckOutput("/outputs/artnet", kPortAddresses)},
@@ -607,8 +631,7 @@ std::vector<Node> Nodes() {
                       {"maxLength", 270},
                       {"description",
                        "The next hop, ws://<host>:<port>: the server that "
-                       "gets what this one cannot output (DECISIONS.org "
-                       "D-46); empty: none."}}),
+                       "gets what this one cannot output; empty: none."}}),
              Into(&Settings::wsc_next)},
             {"peers", empty,
              Restart({{"type", "array"},
@@ -616,32 +639,35 @@ std::vector<Node> Nodes() {
                        {{"type", "string"},
                         {"pattern",
                          R"(^([^:/?#\[\]]+|\[[0-9A-Fa-f:.]+\]):[0-9]{1,5}$)"},
-                        {"maxLength", 260}}},
+                        {"maxLength", 260},
+                        {"description", "The address of a JSON API."}}},
                       {"maxItems", 64},
                       {"description",
                        "The JSON APIs, <host>:<port> or [<IPv6>]:<port>, of "
                        "other servers that "
-                       "are peers besides those that mDNS finds (D-46)."}}),
+                       "are peers besides those that mDNS finds."}}),
              Into(&Settings::wsc_peers)},
             {"find_peers", defaults.wsc_find_peers,
              Flag("Find the other servers on the network by mDNS, as "
-                  "peers (D-46)."),
+                  "peers."),
              Into(&Settings::wsc_find_peers)}},
        .error_codes = {{"bad_address", {"value"}}},
        .check = CheckWsc},
       {.path = "/inputs/sacn",
        .settings = {{"routes", empty,
-                     Restart(
-                         {{"type", "array"},
-                          {"maxItems", 1024},
-                          {"items", {{"type", "string"}, {"maxLength", 64}}},
-                          {"description",
-                           "<in>:<output>/<out> sends input universe <in> "
-                           "on as universe <out> of an output: sacn (the "
-                           "default: <in>:<out>), artnet or dmx512 (USB "
-                           "DMX ports). sacn is sent multicast and artnet "
-                           "to every node, or both unicast with "
-                           "@a.b.c.d[:port] at the end."}}),
+                     Restart({{"type", "array"},
+                              {"maxItems", 1024},
+                              {"items",
+                               {{"type", "string"},
+                                {"maxLength", 64},
+                                {"description", "A route."}}},
+                              {"description",
+                               "<in>:<output>/<out> sends input universe <in> "
+                               "on as universe <out> of an output: sacn (the "
+                               "default: <in>:<out>), artnet or dmx512 (USB "
+                               "DMX ports). sacn is sent multicast and artnet "
+                               "to every node, or both unicast with "
+                               "@a.b.c.d[:port] at the end."}}),
                      Into(&Settings::sacn_input, ReadSacnRoutes)}},
        .error_codes = {{"bad_route", {"value"}}},
        .retired = {"interface"}},
@@ -683,7 +709,8 @@ std::vector<Node> Nodes() {
                       {"items",
                        {{"type", "integer"},
                         {"minimum", kPortAddresses.first},
-                        {"maximum", kPortAddresses.last}}},
+                        {"maximum", kPortAddresses.last},
+                        {"description", "A Port-Address."}}},
                       {"description",
                        "Art-Net Port-Addresses (0-32767) without RDM, for "
                        "lines whose devices misbehave when they get it."}}),
@@ -791,6 +818,19 @@ config::ConfigNode ToConfigNode(const Node& node, const LiveSettings& live) {
 }
 
 }  // namespace
+
+std::map<std::string, std::string> RenamedSettings() {
+  // Until 0.4.8 the names carried the units.
+  return {{"idle_s", "idle_timeout"},
+          {"max_rate_hz", "max_rate"},
+          {"min_rate_hz", "min_rate"},
+          {"next_hop_silence_s", "next_hop_silence"},
+          {"osc_path_bytes", "osc_path_length"},
+          {"osc_refresh_s", "osc_refresh"},
+          {"osc_timeout_ms", "osc_timeout"},
+          {"poll_ms", "poll_interval"},
+          {"rdm_timeout_ms", "rdm_timeout"}};
+}
 
 absl::Status RegisterSettings(config::ConfigStore& store, const Json& flags,
                               LiveSettings& live) {

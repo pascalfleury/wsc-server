@@ -44,7 +44,8 @@ struct LiveSettings {
             .description =
                 "Frames a second that a universe is sent at most; of updates "
                 "that come faster, only the latest is sent. An Open DMX "
-                "interface sends 30 at most."};
+                "interface sends 30 at most.",
+            .unit = "Hz"};
   }
   static config::NumberParam::Spec UniverseMinRate(std::string_view path) {
     return {.path = path,
@@ -53,7 +54,9 @@ struct LiveSettings {
             .max = 44,
             .description =
                 "Frames a second that a universe is sent at least: without "
-                "news, its last levels are repeated. Not above max_rate_hz."};
+                "news, its last levels are repeated. Not above the maximum "
+                "rate.",
+            .unit = "Hz"};
   }
   static config::FlagParam::Spec PartialDmx(std::string_view path) {
     return {.path = path,
@@ -71,7 +74,8 @@ struct LiveSettings {
             .description =
                 "Messages a second at most; 0: no limit. Of the updates of a "
                 "parameter that come faster, only the latest is sent. The "
-                "cues of a destination wait in order."};
+                "cues of a destination wait in order.",
+            .unit = "Hz"};
   }
   static config::NumberParam::Spec EventMinRate(std::string_view path) {
     return {.path = path,
@@ -81,7 +85,8 @@ struct LiveSettings {
             .description =
                 "Times a second that the last value of a parameter is "
                 "repeated, while the client that set it is connected; 0: "
-                "never. Cues are not repeated. Not above max_rate_hz."};
+                "never. Cues are not repeated. Not above the maximum rate.",
+            .unit = "Hz"};
   }
 
   std::vector<config::LiveParam*> all;  // first: the others add themselves
@@ -111,7 +116,10 @@ struct LiveSettings {
        .schema = {{"type", "array"},
                   {"maxItems", 64},
                   {"items",
-                   {{"type", "string"}, {"minLength", 1}, {"maxLength", 255}}},
+                   {{"type", "string"},
+                    {"minLength", 1},
+                    {"maxLength", 255},
+                    {"description", "The name of a network interface."}}},
                   {"description",
                    "Names of the network interfaces to use for the outputs "
                    "(/info/interfaces lists them); empty: all. Applies within "
@@ -127,30 +135,33 @@ struct LiveSettings {
   config::Param<absl::Duration> idle{
       all,
       absl::Seconds(1),
-      {.path = "/limits/idle_s",
+      {.path = "/limits/idle_timeout",
        .initial = 10,
        .min = 1,
        .max = 3600,
-       .description = "Seconds after which a connection that has started no "
-                      "WSC session is closed."}};
+       .description = "Time after which a connection that has started no "
+                      "WSC session is closed.",
+       .unit = "s"}};
   config::Param<absl::Duration> next_hop_silence{
       all,
       absl::Seconds(1),
-      {.path = "/limits/next_hop_silence_s",
+      {.path = "/limits/next_hop_silence",
        .initial = 5,
        .min = 1,
        .max = 600,
        .description =
-           "Seconds the next hop may stay silent, not even answering "
-           "keepalives, before the link to it is closed and opened again."}};
-  config::Param<size_t> osc_path_bytes{
+           "Time the next hop may stay silent, not even answering "
+           "keepalives, before the link to it is closed and opened again.",
+       .unit = "s"}};
+  config::Param<size_t> osc_path_length{
       all,
-      {.path = "/limits/osc_path_bytes",
+      {.path = "/limits/osc_path_length",
        .initial = 256,
        .min = 16,
        .max = 8192,
-       .description = "Bytes of the longest OSC path the OSC input takes; each "
-                      "path is kept per console as feedback."}};
+       .description = "Length of the longest OSC path the OSC input takes; "
+                      "each path is kept per console as feedback.",
+       .unit = "B"}};
   config::Param<size_t> streams{
       all,
       {.path = "/limits/streams",
@@ -253,36 +264,34 @@ struct LiveSettings {
        .description = "RDM commands sent through RDMnet that wait for an "
                       "answer; past that, the oldest is forgotten."}};
   config::RateParam sacn_max_rate{all,
-                                  UniverseMaxRate("/outputs/sacn/max_rate_hz")};
+                                  UniverseMaxRate("/outputs/sacn/max_rate")};
   config::RateParam sacn_min_rate{all,
-                                  UniverseMinRate("/outputs/sacn/min_rate_hz")};
+                                  UniverseMinRate("/outputs/sacn/min_rate")};
   config::FlagParam sacn_partial{all, PartialDmx("/outputs/sacn/partial_dmx")};
   UniverseSettings sacn_universes{all, "/outputs/sacn/universes", sacn_max_rate,
                                   sacn_min_rate, sacn_partial};
   config::RateParam artnet_max_rate{
-      all, UniverseMaxRate("/outputs/artnet/max_rate_hz")};
+      all, UniverseMaxRate("/outputs/artnet/max_rate")};
   config::RateParam artnet_min_rate{
-      all, UniverseMinRate("/outputs/artnet/min_rate_hz")};
+      all, UniverseMinRate("/outputs/artnet/min_rate")};
   config::FlagParam artnet_partial{all,
                                    PartialDmx("/outputs/artnet/partial_dmx")};
   UniverseSettings artnet_universes{all, "/outputs/artnet/universes",
                                     artnet_max_rate, artnet_min_rate,
                                     artnet_partial};
   config::RateParam dmx512_max_rate{
-      all, UniverseMaxRate("/outputs/dmx512/max_rate_hz")};
+      all, UniverseMaxRate("/outputs/dmx512/max_rate")};
   config::RateParam dmx512_min_rate{
-      all, UniverseMinRate("/outputs/dmx512/min_rate_hz")};
+      all, UniverseMinRate("/outputs/dmx512/min_rate")};
   config::FlagParam dmx512_partial{all,
                                    PartialDmx("/outputs/dmx512/partial_dmx")};
   UniverseSettings dmx512_universes{all, "/outputs/dmx512/universes",
                                     dmx512_max_rate, dmx512_min_rate,
                                     dmx512_partial};
-  config::RateParam osc_max_rate{all, EventMaxRate("/outputs/osc/max_rate_hz")};
-  config::RateParam osc_min_rate{all, EventMinRate("/outputs/osc/min_rate_hz")};
-  config::RateParam midi_max_rate{all,
-                                  EventMaxRate("/outputs/midi/max_rate_hz")};
-  config::RateParam midi_min_rate{all,
-                                  EventMinRate("/outputs/midi/min_rate_hz")};
+  config::RateParam osc_max_rate{all, EventMaxRate("/outputs/osc/max_rate")};
+  config::RateParam osc_min_rate{all, EventMinRate("/outputs/osc/min_rate")};
+  config::RateParam midi_max_rate{all, EventMaxRate("/outputs/midi/max_rate")};
+  config::RateParam midi_min_rate{all, EventMinRate("/outputs/midi/min_rate")};
   // shortcut: the OSC output sends no bundles and does not read this,
   // until it writes them (PLAN.org, phase 12).
   config::ValueParam<config::Json> osc_targets{
@@ -293,32 +302,35 @@ struct LiveSettings {
   config::Param<absl::Duration> artnet_poll{
       all,
       absl::Milliseconds(1),
-      {.path = "/outputs/artnet/poll_ms",
+      {.path = "/outputs/artnet/poll_interval",
        .initial = 2500,
        .min = 1000,
        .max = 10000,
        .description =
-           "Milliseconds between two ArtPolls, which ask the nodes who they "
-           "are. Art-Net 4 asks for 2500 to 3000. A node that is silent for "
-           "two of them and half a second is gone."}};
+           "Time between two ArtPolls, which ask the nodes who they are. "
+           "Art-Net 4 asks for 2.5 to 3 seconds. A node that is silent for "
+           "two of them and half a second is gone.",
+       .unit = "ms"}};
   config::Param<absl::Duration> osc_refresh{
       all,
       absl::Seconds(1),
-      {.path = "/discovery/osc_refresh_s",
+      {.path = "/discovery/osc_refresh",
        .initial = 60,
        .min = 5,
        .max = 86400,
-       .description = "Seconds after which an OSCQuery device is asked again "
-                      "for its methods."}};
+       .description = "Time after which an OSCQuery device is asked again "
+                      "for its methods.",
+       .unit = "s"}};
   config::Param<absl::Duration> osc_timeout{
       all,
       absl::Milliseconds(1),
-      {.path = "/discovery/osc_timeout_ms",
+      {.path = "/discovery/osc_timeout",
        .initial = 2000,
        .min = 100,
        .max = 30000,
-       .description = "Milliseconds that an OSCQuery device has to take the "
-                      "connection, and again for each of its two answers."}};
+       .description = "Time that an OSCQuery device has to take the "
+                      "connection, and again for each of its two answers.",
+       .unit = "ms"}};
 };
 
 // The cfg values the App runs with (CONFIG.org, "Node map"), read once at
@@ -372,6 +384,9 @@ struct Settings {
   // Looks for the devices behind the server (F-53).
   bool discovery_enabled = true;
 };
+
+// Keys of cfg that earlier versions had, and what they are called now.
+std::map<std::string, std::string> RenamedSettings();
 
 // Registers the nodes of Settings, with `flags` the cfg values the command
 // line set, and those of `live`, which follows the store from now on and must

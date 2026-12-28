@@ -18,7 +18,7 @@
 namespace wsc_server {
 
 // The settings of single universes (F-24, F-27), which replace those of their
-// output: {"3": {"max_rate_hz": 20, "partial_dmx": true}}. What an entry
+// output: {"3": {"max_rate": 20, "partial_dmx": true}}. What an entry
 // leaves out is the output's.
 class UniverseSettings final : public config::LiveParam {
  public:

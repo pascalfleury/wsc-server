@@ -194,11 +194,17 @@ class Checker {
 };
 
 // The keywords Checker reads, and those it leaves to people and clients.
-constexpr auto kKeywords = std::to_array<std::string_view>(
-    {"type", "enum", "minimum", "maximum", "minLength", "maxLength", "pattern",
-     "properties", "required", "additionalProperties", "items", "maxItems",
-     "maxProperties", "description", "default", "x-restart", "x-restart-api",
-     "x-error-codes"});
+constexpr auto kKeywords =
+    std::to_array<std::string_view>({"type",          "enum",
+                                     "minimum",       "maximum",
+                                     "minLength",     "maxLength",
+                                     "pattern",       "properties",
+                                     "required",      "additionalProperties",
+                                     "items",         "maxItems",
+                                     "maxProperties", "title",
+                                     "description",   "default",
+                                     "x-unit",        "x-restart",
+                                     "x-restart-api", "x-error-codes"});
 
 void FindFaults(const Json& schema, const std::string& path,
                 std::vector<std::string>& faults) {

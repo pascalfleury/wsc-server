@@ -48,14 +48,14 @@ struct RateLimits {
   Live<absl::Duration> keepalive_interval;  // 1 / min_rate: resend at least this often; zero = never
 };
 #+end_src
-| Delivery model | Protocols | Message class | Policy |
-|----------------+-----------+---------------+--------|
-|                | <40>      | <40>          | <40>   |
-| Cyclic | DMX512, Art-Net, sACN; later KiNET, cyclic fieldbus data (EtherCAT, PROFINET) | =STREAM_CHANNELS= | latest value, repeated at the minimum rate |
-| Event | OSC, MIDI, MSC, MTC; later MQTT, WebSocket, tally, GPI/GPO | =STREAM_TIMECODE=, =CONTROL_PARAM= | latest value per key; repeated only when =min_rate_hz= asks for it, timecode never |
-| Event | same | =CONTROL_CUE=, whatever it becomes; later =TUNNEL_RAW= | FIFO |
-| Transactional | RDM / RDMnet; later Modbus, HTTP, VISCA, CANopen SDO | state messages | transaction: one request in flight per target; updates arriving meanwhile are coalesced, the next request carries the latest value |
-| Transactional | same | events, queries | transaction, queued in FIFO order |
+| Delivery model | Protocols                                                                     | Message class                                          | Policy                                                                                                                             |
+|----------------+-------------------------------------------------------------------------------+--------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------|
+|                | <40>                                                                          | <40>                                                   | <40>                                                                                                                               |
+| Cyclic         | DMX512, Art-Net, sACN; later KiNET, cyclic fieldbus data (EtherCAT, PROFINET) | =STREAM_CHANNELS=                                      | latest value, repeated at the minimum rate                                                                                         |
+| Event          | OSC, MIDI, MSC, MTC; later MQTT, WebSocket, tally, GPI/GPO                    | =STREAM_TIMECODE=, =CONTROL_PARAM=                     | latest value per key; repeated only when =min_rate= asks for it, timecode never                                                    |
+| Event          | same                                                                          | =CONTROL_CUE=, whatever it becomes; later =TUNNEL_RAW= | FIFO                                                                                                                               |
+| Transactional  | RDM / RDMnet; later Modbus, HTTP, VISCA, CANopen SDO                          | state messages                                         | transaction: one request in flight per target; updates arriving meanwhile are coalesced, the next request carries the latest value |
+| Transactional  | same                                                                          | events, queries                                        | transaction, queued in FIFO order                                                                                                  |
 - Timecode on a cyclic protocol (Art-Net =ArtTimeCode=) goes out as it comes and is never repeated: timecode that stops must look stopped.
 - Transactions: retries, timeouts and exactly one final =STATE_ANSWER= / =STATE_ERROR= per request when =ACK= is set or the message is a query. They are in the RDM module; they move into =src/shaping/= when the second transactional adapter (Modbus or HTTP) arrives.
 
@@ -142,7 +142,7 @@ Delivers the messages of the return-path translators (MIDI, OSC) to the sessions
 - Parameters are streams of their latest value, at most every 10 ms, one per message that differs in more than its =value=.
 - Events (cues, notes, program changes, OSC messages without arguments) go out in order and are never merged; up to =/limits/feedback_events= wait.
 - A session takes feedback while less than 16 KiB wait for its client (=FeedbackSink::ReadyForFeedback=). Otherwise values and events wait and the router asks again every 20 ms. So a slow client falls behind in steps, not in time, and ends with the last value.
-- Bounds on what the network sends: up to =/limits/feedback_queue= messages wait for the router, more are dropped and counted (=feedback/dropped=); a burst is delivered, then the sessions are served once. The OSC input drops paths longer than =/limits/osc_path_bytes= (256), since each path is a parameter key of each session.
+- Bounds on what the network sends: up to =/limits/feedback_queue= messages wait for the router, more are dropped and counted (=feedback/dropped=); a burst is delivered, then the sessions are served once. The OSC input drops paths longer than =/limits/osc_path_length= (256), since each path is a parameter key of each session.
 
 ** Delivery of unsolicited feedback
 - WSC has no subscribe message. Feedback is sent as =STATE_ANSWER(query_id = 0, format = JSON)= (spec 1.1.0's replacement for =STATE_NOTIFY=).

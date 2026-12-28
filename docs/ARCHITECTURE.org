@@ -139,8 +139,8 @@ The main classes along the forward path.
  │   Stream: UniverseStream (shaping/)                         │
  │     UniverseMerge ── per source: UniverseBuffer + priority; │
  │                      top priority wins, then HTP / LTP      │
- │     StreamSlot<UniverseFrame> ── latest value, max_rate_hz, │
- │                                  repeats at min_rate_hz     │
+ │     StreamSlot<UniverseFrame> ── latest value, max_rate,    │
+ │                                  repeats at min_rate        │
  │     LossAction when the last source leaves: hold (or a      │
  │       range's safe value), release (3 termination packets)  │
  │   sequence                                                  │

@@ -59,8 +59,11 @@ class ConfigStore {
 
   // Reads the stored layer from `file`; a missing file is an empty layer.
   // A file that is not a JSON object is an error: it is never overwritten.
+  // `renamed`: keys that earlier versions had, and what they are called now,
+  // wherever in the file they are.
   static absl::StatusOr<std::unique_ptr<ConfigStore>> Open(
-      std::filesystem::path file);
+      std::filesystem::path file,
+      const std::map<std::string, std::string>& renamed = {});
 
   // Adds a node, with `flags` the values the command line set in its
   // subtree (an object with only those keys). Fails when the path overlaps

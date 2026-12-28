@@ -35,10 +35,10 @@ Feature: Rates of the outputs
 
     @F-22 @F-24
     Scenario Outline: The maximum rate of the output <output> can be set
-      The maximum of each universe of a USB port is "/outputs/dmx512/max_rate_hz".
+      The maximum of each universe of a USB port is "/outputs/dmx512/max_rate".
 
       Given client A sends <universe> with level 100
-      When a client sets "/outputs/<output>/max_rate_hz" to <rate>
+      When a client sets "/outputs/<output>/max_rate" to <rate>
       And client A sends <universe> with a new level each 0.004 seconds, for 2 seconds
       Then <universe> got <least> to <rate> packets a second meanwhile
       And "/info/server/generation" is 1
@@ -53,9 +53,9 @@ Feature: Rates of the outputs
       Then a port of the kind <port> sends at most <rate> frames a second
 
       Examples:
-        | port                      | rate                                             |
-        | a DMXKing or Enttec Pro   | "/outputs/dmx512/max_rate_hz", 44 without it     |
-        | an Enttec Open DMX        | the same, but never more than 30                 |
+        | port                    | rate                                      |
+        | a DMXKing or Enttec Pro | "/outputs/dmx512/max_rate", 44 without it |
+        | an Enttec Open DMX      | the same, but never more than 30          |
 
   Rule: Minimum rate
 
@@ -77,7 +77,7 @@ Feature: Rates of the outputs
       It counts from the next frame on. dmx512 has the same setting.
 
       Given client A sends <universe> with level 100
-      When a client sets "/outputs/<output>/min_rate_hz" to 5
+      When a client sets "/outputs/<output>/min_rate" to 5
       And nothing changes for 1 seconds
       And nothing changes for 3 seconds
       Then <universe> got 5 packets a second meanwhile
@@ -95,7 +95,7 @@ Feature: Rates of the outputs
 
       Given client A sends sACN universe 3 by multicast with level 100
       And client A sends sACN universe 4 by multicast with level 100
-      When a client sets "/outputs/sacn/universes" to {"3": {"max_rate_hz": 20}}
+      When a client sets "/outputs/sacn/universes" to {"3": {"max_rate": 20}}
       And client A sends sACN universe 3 by multicast with a new level each 0.004 seconds, for 2 seconds
       Then sACN universe 3 by multicast got 18 to 20 packets a second meanwhile
       When client A sends sACN universe 4 by multicast with a new level each 0.004 seconds, for 2 seconds
@@ -108,20 +108,20 @@ Feature: Rates of the outputs
 
     @F-24 @F-71
     Scenario Outline: Rates that are refused: <values> of <output>
-      Given the setting "/outputs/sacn/min_rate_hz" is 5
+      Given the setting "/outputs/sacn/min_rate" is 5
       When a client sets "/outputs/<output>" to <values>
       Then the change is refused with the code <code>
 
       Examples:
-        | output           | values                                | code          |
-        | sacn             | {"max_rate_hz": 45}                   | maximum       |
-        | artnet           | {"min_rate_hz": 0}                    | minimum       |
-        | dmx512           | {"max_rate_hz": 10, "min_rate_hz": 11} | min_above_max |
-        | osc              | {"max_rate_hz": 1001}                 | maximum       |
-        | sacn/universes   | {"0": {"max_rate_hz": 20}}            | bad_universe  |
-        | artnet/universes | {"32768": {"max_rate_hz": 20}}        | bad_universe  |
-        | dmx512/universes | {"3": {"max_rate_hz": 45}}            | maximum       |
-        | sacn/universes   | {"3": {"max_rate_hz": 4}}             | min_above_max |
+        | output           | values                           | code          |
+        | sacn             | {"max_rate": 45}                 | maximum       |
+        | artnet           | {"min_rate": 0}                  | minimum       |
+        | dmx512           | {"max_rate": 10, "min_rate": 11} | min_above_max |
+        | osc              | {"max_rate": 1001}               | maximum       |
+        | sacn/universes   | {"0": {"max_rate": 20}}          | bad_universe  |
+        | artnet/universes | {"32768": {"max_rate": 20}}      | bad_universe  |
+        | dmx512/universes | {"3": {"max_rate": 45}}          | maximum       |
+        | sacn/universes   | {"3": {"max_rate": 4}}           | min_above_max |
 
     @F-21 @unit
     Scenario Outline: USB DMX keeps its own time
@@ -162,14 +162,14 @@ Feature: Rates of the outputs
       always sent.
 
       Given client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
-      When a client sets "/outputs/osc/max_rate_hz" to 50
+      When a client sets "/outputs/osc/max_rate" to 50
       And client A moves audio.level at 10.0.0.9:8000 for 2 seconds, with 200 values a second
       Then 10.0.0.9:8000 got 45 to 50 OSC messages a second meanwhile
       And 10.0.0.9:8000 gets the OSC message /audio/level with float32 1
 
     @F-22 @D-16
     Scenario: Parameters are independent of each other
-      Given the setting "/outputs/osc/max_rate_hz" is 2
+      Given the setting "/outputs/osc/max_rate" is 2
       When client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
       And client A sends CONTROL_PARAM(audio.pan = F32 0.25) for OSC over UDP at 10.0.0.9:8000
       Then 10.0.0.9:8000 gets the OSC message /audio/pan with float32 0.25 0 to 0.1 seconds later
@@ -178,7 +178,7 @@ Feature: Rates of the outputs
     Scenario: Commands are delayed
       None is dropped, merged or repeated.
 
-      Given the setting "/outputs/osc/max_rate_hz" is 50
+      Given the setting "/outputs/osc/max_rate" is 50
       When client A sends the cues 1 to 20 to 10.0.0.9:8000 at the same time
       Then 10.0.0.9:8000 gets the cues 1 to 20 in this order, 0.02 seconds apart
 
@@ -191,7 +191,7 @@ Feature: Rates of the outputs
     Scenario: A command does not overtake the values before it
       The last value waits for its sending time, but the cue takes it along.
 
-      Given the setting "/outputs/osc/max_rate_hz" is 2
+      Given the setting "/outputs/osc/max_rate" is 2
       When client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
       And client A sends CONTROL_PARAM(audio.level = F32 0.75) for OSC over UDP at 10.0.0.9:8000
       And client A sends CONTROL_CUE(lighting.cue.1 START) for OSC over UDP at 10.0.0.9:8000
@@ -203,7 +203,7 @@ Feature: Rates of the outputs
 
     @F-23 @F-24
     Scenario: Commands that wait keep their place among the values
-      Given the setting "/outputs/osc/max_rate_hz" is 2
+      Given the setting "/outputs/osc/max_rate" is 2
       When client A sends the cues 1 to 2 to 10.0.0.9:8000 at the same time
       And client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
       And client A sends CONTROL_CUE(lighting.cue.3 START) for OSC over UDP at 10.0.0.9:8000
@@ -212,14 +212,14 @@ Feature: Rates of the outputs
     @F-24
     Scenario: No maximum rate
       Given the server runs
-      When a client sets "/outputs/osc/max_rate_hz" to 0
+      When a client sets "/outputs/osc/max_rate" to 0
       And client A sends the cues 1 to 50 to 10.0.0.9:8000 at the same time
       Then 10.0.0.9:8000 gets the cues 1 to 50 in this order, 0 seconds apart
       And "/info/server/generation" is 1
 
     @F-24 @unit
     Scenario: MIDI without a maximum rate keeps to the speed of its line
-      Given "/outputs/midi/max_rate_hz" is 0
+      Given "/outputs/midi/max_rate" is 0
       When a client sends more than the line can carry
       Then values are decimated and commands wait until the line is free
 
@@ -230,12 +230,12 @@ Feature: Rates of the outputs
 
       Given client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
       And client A sends CONTROL_CUE(lighting.cue.1 START) for OSC over UDP at 10.0.0.9:9000
-      When a client sets "/outputs/osc/min_rate_hz" to 5
+      When a client sets "/outputs/osc/min_rate" to 5
       And nothing changes for 1 seconds
       And nothing changes for 2 seconds
       Then 10.0.0.9:8000 got 5 OSC messages a second meanwhile
       And 10.0.0.9:9000 got 0 OSC messages a second meanwhile
-      When a client sets "/outputs/osc/min_rate_hz" to 0
+      When a client sets "/outputs/osc/min_rate" to 0
       And nothing changes for 1 seconds
       And nothing changes for 1 seconds
       Then 10.0.0.9:8000 got 0 OSC messages a second meanwhile
@@ -243,7 +243,7 @@ Feature: Rates of the outputs
 
     @F-21 @F-24
     Scenario: Repeats end with the client
-      Given the setting "/outputs/osc/min_rate_hz" is 5
+      Given the setting "/outputs/osc/min_rate" is 5
       And client A sends CONTROL_PARAM(audio.level = F32 0.5) for OSC over UDP at 10.0.0.9:8000
       When client A disconnects
       And nothing changes for 1 seconds
@@ -254,7 +254,7 @@ Feature: Rates of the outputs
     Scenario: Too many commands wait
       1024 can wait for one device. The first one is sent at once.
 
-      Given the setting "/outputs/osc/max_rate_hz" is 1
+      Given the setting "/outputs/osc/max_rate" is 1
       When client A sends the cues 1 to 1025 to 10.0.0.9:8000 at the same time
       Then client A gets no answer
       When client A sends CONTROL_CUE(lighting.cue.2000 START) for OSC over UDP at 10.0.0.9:8000

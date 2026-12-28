@@ -18,7 +18,7 @@ Feature: WSC sessions
       It does not begin a session, so that the WebSocket is closed as one that
       does nothing.
 
-      Given the setting "/limits/idle_s" is 2
+      Given the setting "/limits/idle_timeout" is 2
       When client A opens a WebSocket
       And client A sends the text {"type": "hello"}
       Then client A gets no answer
@@ -205,13 +205,13 @@ Feature: WSC sessions
     Scenario: A WebSocket that does nothing is closed
       It has neither a session nor a peer connection.
 
-      Given the setting "/limits/idle_s" is 2
+      Given the setting "/limits/idle_timeout" is 2
       When client A opens a WebSocket
       Then the server closes the connection of client A 1.9 to 4 seconds later
 
     @D-48 @unit
     Scenario: A peer connection that does nothing is closed
-      Given a peer connection has no WSC channel for "/limits/idle_s"
+      Given a peer connection has no WSC channel for "/limits/idle_timeout"
       Then the server closes it
 
     Scenario: The port is in use

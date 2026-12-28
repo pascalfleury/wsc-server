@@ -38,7 +38,7 @@ Feature: Stream of changes
 
     Given a client follows the stream of changes, and loads all trees
     When client A sends sACN universe 5 by multicast with level 100
-    And a client sets "/outputs/artnet/universes" to {"3": {"max_rate_hz": 20}, "4": {"max_rate_hz": 10}}
+    And a client sets "/outputs/artnet/universes" to {"3": {"max_rate": 20}, "4": {"max_rate": 10}}
     And a client sets "/outputs/artnet/universes/3" to null
     And client A disconnects
     Then the client has the present trees after it applied the patch of each event

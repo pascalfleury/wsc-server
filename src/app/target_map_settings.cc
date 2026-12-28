@@ -38,6 +38,12 @@ Json StringSchema(std::string_view description) {
   return {{"type", "string"}, {"maxLength", 256}, {"description", description}};
 }
 
+Json MessageSchema() {
+  Json message = StringSchema("Whether the entry is for cues or parameters.");
+  message["enum"] = {"cue", "param"};
+  return message;
+}
+
 Json ActionSchema() {
   Json action =
       StringSchema("Only cues with this action; without it, every action.");

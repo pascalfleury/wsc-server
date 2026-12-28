@@ -124,7 +124,7 @@ Feature: Art-Net 4 output
     Scenario: The interval can be changed while the server runs
       Given an Art-Net node that plays the Port-Addresses 5
       And the node gets an ArtPoll every 2.5 seconds
-      When a client sets "/outputs/artnet/poll_ms" to 1000
+      When a client sets "/outputs/artnet/poll_interval" to 1000
       Then the node gets an ArtPoll every 1 seconds
       And "/info/server/generation" is 1
 
@@ -133,7 +133,7 @@ Feature: Art-Net 4 output
       It is silent for more than two polls and half a second.
 
       Given the setting "/outputs/artnet/strict" is true
-      And the setting "/outputs/artnet/poll_ms" is 1000
+      And the setting "/outputs/artnet/poll_interval" is 1000
       And an Art-Net node that plays the Port-Addresses 5
       And client A sends Art-Net Port-Address 5 by broadcast with level 100
       And Art-Net Port-Address 5 to 10.0.0.9:6454 gets level 100

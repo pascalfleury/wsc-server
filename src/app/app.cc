@@ -162,7 +162,8 @@ absl::StatusOr<std::unique_ptr<App>> App::Create(const Options& options) {
   const auto server_id = LoadOrCreateServerId(options.state_dir, gen);
   if (!server_id.ok()) return server_id.status();
   absl::StatusOr<std::unique_ptr<config::ConfigStore>> store =
-      config::ConfigStore::Open(options.state_dir / "config.json");
+      config::ConfigStore::Open(options.state_dir / "config.json",
+                                RenamedSettings());
   if (!store.ok()) return store.status();
   absl::StatusOr<std::unique_ptr<LockFile>> locks =
       LockFile::Open(options.state_dir / "locks.json");
@@ -668,7 +669,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   if (settings_.osc_input_port != 0) {
     absl::StatusOr<std::unique_ptr<OscInput>> input = OscInput::Create(
         io.get_executor(), settings_.osc_input_port, settings_.osc_map,
-        live_->osc_path_bytes, [&feedback](Feedback message) {
+        live_->osc_path_length, [&feedback](Feedback message) {
           feedback.Publish(std::move(message));
         });
     if (!input.ok()) return input.status();
