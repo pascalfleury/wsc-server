@@ -28,6 +28,7 @@ class Setting {
     this.heading,
     this.row,
     this.name,
+    this.isSwitch = false,
   });
 
   final ServerConnection connection;
@@ -46,6 +47,9 @@ class Setting {
   /// Its name in a form that says the rest of it.
   final String? name;
 
+  /// Whether it turns a whole part on and off: a slider, not a box to tick.
+  final bool isSwitch;
+
   // Names that say too little without their path.
   static const _titles = {
     '/discovery/enabled': 'Look for devices',
@@ -53,11 +57,7 @@ class Setting {
     '/inputs/osc/port': 'Feedback port',
     '/limits/osc_path_length': 'OSC path length',
     '/outputs/midi/ports': 'Output ports',
-    '/outputs/rdm/enabled': 'Enable RDM',
     '/outputs/artnet/rdm': 'Enable RDM',
-    '/outputs/artnet/enabled': 'Enable Art-Net',
-    '/outputs/sacn/enabled': 'Enable sACN',
-    '/inputs/sacn/enabled': 'Enable sACN input',
   };
 
   ServerTrees? get trees => connection.last;
@@ -590,6 +590,18 @@ class SettingsForm extends StatefulWidget {
     this.edits,
     this.onRestart,
   }) : rows = null,
+       columns = null,
+       onApplied = null;
+
+  /// With each of [columns] beside the others.
+  SettingsForm.columns(
+    this.connection,
+    List<List<Setting>> this.columns, {
+    super.key,
+    this.edits,
+  }) : settings = [for (final column in columns) ...column],
+       rows = null,
+       onRestart = null,
        onApplied = null;
 
   /// With the settings of each of [rows] beside each other.
@@ -600,11 +612,13 @@ class SettingsForm extends StatefulWidget {
     required this.onRestart,
     required this.onApplied,
   }) : settings = [for (final row in rows) ...row],
+       columns = null,
        edits = null;
 
   final ServerConnection connection;
   final List<Setting> settings;
   final List<List<Setting>>? rows;
+  final List<List<Setting>>? columns;
 
   /// Shared with other forms; somebody else has the buttons then.
   final SettingsEdits? edits;
@@ -646,6 +660,20 @@ class _SettingsFormState extends State<SettingsForm> {
         children: [
           if (widget.rows case final rows?)
             for (final row in rows) _beside(row)
+          else if (widget.columns case final columns?)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                for (final column in columns)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [for (final setting in column) _field(setting)],
+                    ),
+                  ),
+              ],
+            )
           else
             for (final setting in widget.settings) ...[
               if (setting.heading != null)
@@ -855,11 +883,23 @@ class _SettingsFormState extends State<SettingsForm> {
               children: [
                 Row(
                   children: [
-                    Checkbox(
-                      semanticLabel: setting.title,
-                      value: (value ?? schema['default']) == true,
-                      onChanged: (on) => _edits._change(setting, on),
-                    ),
+                    if (setting.isSwitch)
+                      MergeSemantics(
+                        child: Semantics(
+                          label: setting.title,
+                          child: Switch(
+                            value: (value ?? schema['default']) == true,
+                            onChanged: (on) => _edits._change(setting, on),
+                          ),
+                        ),
+                      )
+                    else
+                      Checkbox(
+                        semanticLabel: setting.title,
+                        value: (value ?? schema['default']) == true,
+                        onChanged: (on) => _edits._change(setting, on),
+                      ),
+                    if (setting.isSwitch) const SizedBox(width: 8),
                     Flexible(child: name),
                     about,
                   ],

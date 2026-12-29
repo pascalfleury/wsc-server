@@ -123,6 +123,14 @@ class InfoLine extends StatelessWidget {
 List<Map<String, Object?>> objects(Object? list) =>
     list is List ? list.whereType<Map<String, Object?>>().toList() : const [];
 
+/// The switches of whole protocols, in their order, with the part of each.
+const _protocols = {
+  '/inputs/sacn/enabled': Part.sacnInput,
+  '/outputs/sacn/enabled': Part.sacn,
+  '/outputs/artnet/enabled': Part.artnet,
+  '/outputs/rdm/enabled': Part.rdm,
+};
+
 /// What the tabs show: each builds its panes from the server as it is now.
 class ServerPanes {
   ServerPanes(this.connection, this.edits)
@@ -136,20 +144,14 @@ class ServerPanes {
 
   /// The settings of [part] whose path starts with [under].
   List<Setting> _settings(Part part, {String under = '/'}) {
-    // The switch of the whole part first, the limits last.
-    int rank(String path) => path.endsWith('/enabled')
-        ? 0
-        : path.startsWith('/limits/')
-        ? 2
-        : 1;
     final paths = [
       for (final path in _flow.settings(part).keys)
-        if (path.startsWith(under)) path,
+        if (path.startsWith(under) && !_protocols.containsKey(path)) path,
     ];
     return [
-      for (final now in [0, 1, 2])
+      for (final limits in [false, true])
         for (final path in paths)
-          if (rank(path) == now) Setting(connection, path),
+          if (path.startsWith('/limits/') == limits) Setting(connection, path),
     ];
   }
 
@@ -184,39 +186,43 @@ class ServerPanes {
         for (final setting in row) setting.path,
       ...universes.paths,
     }..remove(universes.path);
-    final others = [
+    return [
+      sending,
       for (final setting in settings)
         if (setting.path == universes.path)
           universes
         else if (!inside.contains(setting.path))
           setting,
     ];
-    final first = others.indexWhere((s) => s.path != '$path/enabled');
-    return others..insert(first < 0 ? others.length : first, sending);
   }
 
   /// Whether the protocol at [path] is on as saved, so that one that waits
   /// for a restart can be set up. Older servers have no switch for some.
   bool _isOn(String path) => trees['/cfg$path/enabled'] != false;
 
-  /// The pane of the protocol at [path]: only its switch while it is off.
-  Pane _switched(
-    String path,
-    String title, {
-    List<Widget> found = const [],
-    required List<Setting> settings,
-  }) => Pane(
-    title,
-    children: _isOn(path)
-        ? [...found, _form(settings)]
-        : [
-            _form([Setting(connection, '$path/enabled')]),
-          ],
-  );
-
   Widget wsc() {
     return Panes(
       left: [
+        Pane(
+          'Enabled Protocols',
+          children: [
+            SettingsForm.columns(connection, [
+              for (final way in ['/inputs/', '/outputs/'])
+                [
+                  for (final MapEntry(key: path, value: part)
+                      in _protocols.entries)
+                    if (path.startsWith(way) &&
+                        _flow.settings(part).containsKey(path))
+                      Setting(
+                        connection,
+                        path,
+                        name: part.title,
+                        isSwitch: true,
+                      ),
+                ],
+            ], edits: edits),
+          ],
+        ),
         Pane(
           'Consoles',
           children: [
@@ -247,24 +253,31 @@ class ServerPanes {
             ),
           ],
         ),
-        _switched(
-          '/inputs/sacn',
-          'sACN input',
-          found: [
-            for (final source in objects(trees['/info/sacn/devices']))
-              InfoLine(
-                '${source['name']}',
-                '${valueAt(source, '/address/ip')}, universes '
-                    '${describe(valueAt(source, '/details/universes'))}',
+        if (_isOn('/inputs/sacn'))
+          Pane(
+            'sACN input',
+            children: [
+              for (final source in objects(trees['/info/sacn/devices']))
+                InfoLine(
+                  '${source['name']}',
+                  '${valueAt(source, '/address/ip')}, universes '
+                      '${describe(valueAt(source, '/details/universes'))}',
+                ),
+              _form(
+                _inOrder(
+                  [
+                    for (final setting in _settings(Part.sacnInput))
+                      setting.path,
+                  ],
+                  const [
+                    ('/limits/sacn_sources', 'Limits', 'Sources'),
+                    ('/limits/sacn_discovered', 'Limits', 'Discovered'),
+                    ('/inputs/sacn/routes', null, null),
+                  ],
+                ),
               ),
-          ],
-          settings: _inOrder(_flow.settings(Part.sacnInput).keys, const [
-            ('/inputs/sacn/enabled', null, null),
-            ('/limits/sacn_sources', 'Limits', 'Sources'),
-            ('/limits/sacn_discovered', 'Limits', 'Discovered'),
-            ('/inputs/sacn/routes', null, null),
-          ]),
-        ),
+            ],
+          ),
       ],
       right: [
         Pane(
@@ -312,19 +325,19 @@ class ServerPanes {
           'DMX settings',
           children: [_form(_settings(Part.sacn, under: '/limits/'))],
         ),
-        _switched(
-          '/outputs/rdm',
-          'RDM settings',
-          found: [
-            InfoLine(
-              'Connected Broker',
-              trees['/info/rdm/rdmnet_broker'] ?? '-',
-            ),
-            for (final device in objects(trees['/info/rdm/devices']))
-              InfoLine('${device['id']}', _rdmPlace(device['address'])),
-          ],
-          settings: _settings(Part.rdm),
-        ),
+        if (rdm)
+          Pane(
+            'RDM settings',
+            children: [
+              InfoLine(
+                'Connected Broker',
+                trees['/info/rdm/rdmnet_broker'] ?? '-',
+              ),
+              for (final device in objects(trees['/info/rdm/devices']))
+                InfoLine('${device['id']}', _rdmPlace(device['address'])),
+              _form(_settings(Part.rdm)),
+            ],
+          ),
         Pane(
           'USB DMX settings',
           children: [
@@ -340,34 +353,40 @@ class ServerPanes {
         ),
       ],
       right: [
-        _switched(
-          '/outputs/sacn',
-          'sACN',
-          settings: _ofOutput(
-            '/outputs/sacn',
+        if (_isOn('/outputs/sacn'))
+          Pane(
             'sACN',
-            _settings(Part.sacn, under: '/outputs/'),
-          ),
-        ),
-        _switched(
-          '/outputs/artnet',
-          'Art-Net',
-          found: [
-            for (final node in objects(trees['/info/artnet/devices']))
-              InfoLine(
-                '${node['name']}',
-                [
-                  valueAt(node, '/address/ip'),
-                  if (rdm && valueAt(node, '/details/rdm') == true) 'RDM',
-                ].join(', '),
+            children: [
+              _form(
+                _ofOutput(
+                  '/outputs/sacn',
+                  'sACN',
+                  _settings(Part.sacn, under: '/outputs/'),
+                ),
               ),
-          ],
-          settings: _ofOutput('/outputs/artnet', 'Art-Net', [
-            for (final setting in _settings(Part.artnet))
-              if (rdm || setting.path != '/outputs/artnet/rdm') setting,
-            ..._settings(Part.artnetNodes),
-          ]),
-        ),
+            ],
+          ),
+        if (_isOn('/outputs/artnet'))
+          Pane(
+            'Art-Net',
+            children: [
+              for (final node in objects(trees['/info/artnet/devices']))
+                InfoLine(
+                  '${node['name']}',
+                  [
+                    valueAt(node, '/address/ip'),
+                    if (rdm && valueAt(node, '/details/rdm') == true) 'RDM',
+                  ].join(', '),
+                ),
+              _form(
+                _ofOutput('/outputs/artnet', 'Art-Net', [
+                  for (final setting in _settings(Part.artnet))
+                    if (rdm || setting.path != '/outputs/artnet/rdm') setting,
+                  ..._settings(Part.artnetNodes),
+                ]),
+              ),
+            ],
+          ),
         for (final key in {
           ...devices.keys,
           if (saved is Map<String, Object?>) ...saved.keys,

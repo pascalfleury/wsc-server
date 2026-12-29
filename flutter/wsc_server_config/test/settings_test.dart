@@ -124,7 +124,7 @@ void main() {
     });
   }
 
-  testWidgets('a protocol that is off shows only its switch', (tester) async {
+  testWidgets('a protocol that is off has only its switch', (tester) async {
     server.change({
       'inputs': {
         'sacn': {'enabled': false},
@@ -143,20 +143,39 @@ void main() {
       expect(find.text(text), findsNothing, reason: text);
     }
     expect(find.text('USB DMX'), findsWidgets);
-    await open(tester, 'WSC');
-    expect(find.text('Enable sACN input'), findsOneWidget);
-    expect(field('/limits/sacn_sources'), findsNothing);
     await open(tester, 'DMX');
-    for (final text in ['Enable sACN', 'Enable Art-Net', 'Enable RDM']) {
-      expect(find.text(text), findsOneWidget, reason: text);
+    for (final text in ['sACN', 'Art-Net', 'RDM settings', 'Node 1']) {
+      expect(find.text(text), findsNothing, reason: text);
     }
-    expect(find.text('Node 1'), findsNothing);
-    expect(field('/limits/rdm_devices'), findsNothing);
-    expect(field('/limits/artnet_nodes'), findsNothing);
-    final artnet = find.byWidgetPredicate(
-      (widget) =>
-          widget is Checkbox && widget.semanticLabel == 'Enable Art-Net',
+    expect(find.textContaining('Enable'), findsNothing);
+    await open(tester, 'WSC');
+    expect(field('/limits/sacn_sources'), findsNothing);
+    for (final text in ['sACN', 'sACN input', 'Art-Net', 'RDM']) {
+      expect(
+        find.descendant(
+          of: find.widgetWithText(Pane, 'Enabled Protocols'),
+          matching: find.text(text),
+        ),
+        findsOneWidget,
+        reason: text,
+      );
+    }
+    Finder slider(String title) => find.descendant(
+      of: find.ancestor(of: find.text(title), matching: find.byType(Row)).first,
+      matching: find.byType(Switch),
     );
+    // The input at the left, the outputs at the right.
+    final input = tester.getCenter(slider('sACN input'));
+    final sacn = tester.getCenter(slider('sACN'));
+    final artnet = slider('Art-Net');
+    expect(input.dx, lessThan(sacn.dx));
+    expect(tester.getCenter(artnet).dx, sacn.dx);
+    expect(tester.getCenter(artnet).dy, greaterThan(sacn.dy));
+    expect(
+      tester.getCenter(slider('RDM')).dy,
+      greaterThan(tester.getCenter(artnet).dy),
+    );
+    expect(find.bySemanticsLabel('Art-Net'), findsWidgets);
     await tester.tap(artnet);
     await settle(tester);
     await apply(tester);
@@ -165,6 +184,7 @@ void main() {
         'artnet': {'enabled': true},
       },
     });
+    await open(tester, 'DMX');
     expect(find.text('Node 1'), findsOneWidget);
     expect(field('/limits/artnet_nodes'), findsOneWidget);
   });
@@ -759,14 +779,14 @@ void main() {
     expect(find.text('USB DMX: ENTTEC DMX USB PRO'), findsOneWidget);
     const device = '/usb_dmx/devices/EN~11';
     // RDM is off as a whole.
-    expect(find.text('Enable RDM'), findsOneWidget);
+    expect(find.text('Enable RDM'), findsNothing);
     server.change({
       'outputs': {
         'rdm': {'enabled': true},
       },
     });
     await settle(tester);
-    expect(find.text('Enable RDM'), findsNWidgets(3));
+    expect(find.text('Enable RDM'), findsNWidgets(2));
     await tester.enterText(input('$device/universes'), '7, 8');
     await tester.tap(box('$device/rdm', 'Enable RDM'));
     await settle(tester);
