@@ -70,7 +70,10 @@ class ServerConnection extends ValueNotifier<ServerTrees?> {
   // The stream first, then the trees: so no change is missed between them.
   // The events that come before the trees wait in the stream.
   Future<void> _follow(http.Client client) async {
-    final request = http.Request('GET', server.resolve('/api/v1/events'));
+    // Firefox lets a second page wait for the end of the first one's stream,
+    // to use what it stored.
+    final request = http.Request('GET', server.resolve('/api/v1/events'))
+      ..headers['Cache-Control'] = 'no-store';
     final response = await client.send(request).timeout(_silence);
     if (response.statusCode != 200) {
       throw http.ClientException('status ${response.statusCode}', request.url);

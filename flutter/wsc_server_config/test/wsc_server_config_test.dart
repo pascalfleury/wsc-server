@@ -39,6 +39,12 @@ void main() {
     expect(find.text('Nothing'), findsNothing);
   });
 
+  testWidgets('asks for a stream of its own', (tester) async {
+    await show(tester);
+    await settle(tester);
+    expect(server.cacheControl, 'no-store');
+  });
+
   testWidgets('keeps changes that come while the trees load', (tester) async {
     server.hold = Completer();
     await show(tester);

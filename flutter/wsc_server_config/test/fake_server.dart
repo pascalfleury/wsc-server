@@ -11,6 +11,7 @@ import 'package:wsc_server_config/src/server_trees.dart';
 /// keeps the requests that change something.
 class FakeServer {
   var events = StreamController<List<int>>();
+  String? cacheControl; // of the last request for events
   var streams = 0;
   final hosts = <String>[]; // that were asked for a stream
   var status = 200;
@@ -32,6 +33,7 @@ class FakeServer {
   http.Client client() => MockClient.streaming((request, body) async {
     final path = request.url.path;
     if (path == '/api/v1/events') {
+      cacheControl = request.headers['Cache-Control'];
       ++streams;
       hosts.add(request.url.host);
       events = StreamController<List<int>>();
