@@ -18,6 +18,7 @@ config::Json Midi();
 config::Json Rdm();
 config::Json Placement();
 config::Json Peers();
+config::Json Wsc();
 config::Json Artnet();
 config::Json Dmx512();
 config::Json Osc();

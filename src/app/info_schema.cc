@@ -263,6 +263,21 @@ Json Peers() {
                 "The other servers on the network.");
 }
 
+Json Wsc() {
+  return Object(
+      {{"servers",
+        ListOf(
+            Object({{"name", Text("The name it announces; empty: none.")},
+                    {"id", Text("The server's ID; empty: not known yet.")},
+                    {"api", Text("Its JSON API, host:port.")},
+                    {"url", Text("Its WebSocket endpoint, as the next hop "
+                                 "takes it; empty: not known yet.")},
+                    {"connected",
+                     Flag("Whether it answers; it is asked every second.")}}),
+            "The other servers that were found or are listed as peers.")}},
+      "The servers that packets can be passed on to.");
+}
+
 Json Artnet() {
   const Json port =
       Object({{"port", Number("The number of the port.")},

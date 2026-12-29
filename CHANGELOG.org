@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- =/info/wsc= lists the other servers that were found or are configured as peers, also those that do not answer, with their address and whether they are connected.
 - The web page shows the version and the address of the API in its title bar, and a red restart button while changed settings wait for a restart.
 - Fixed: a second tab of Firefox with the web page said that the server does not answer.
 - Fixed: the lines of the web page were far apart in a Firefox that zooms only the text, at some zoom levels.

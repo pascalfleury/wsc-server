@@ -33,7 +33,8 @@ constexpr auto kWords =
          {"mdns", "mDNS"},     {"midi", "MIDI"},      {"min", "minimum"},
          {"oem", "OEM"},       {"osc", "OSC"},        {"params", "parameters"},
          {"rdm", "RDM"},       {"rdmnet", "RDMnet"},  {"sacn", "sACN"},
-         {"uid", "UID"},       {"usb", "USB"},        {"wsc", "WSC"}});
+         {"uid", "UID"},       {"url", "URL"},        {"usb", "USB"},
+         {"wsc", "WSC"}});
 
 // Keys that say too little without the path above them.
 constexpr auto kTitles =

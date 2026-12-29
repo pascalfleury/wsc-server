@@ -83,6 +83,7 @@ absl::StatusOr<MdnsBrowsePtr> BrowseMdns(const asio::any_io_executor& executor,
 
 namespace {
 
+using ::testing::AllOf;
 using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::IsEmpty;
@@ -227,6 +228,45 @@ TEST_F(PeerDirectoryTest, ForgetsAPeerThatStopsAnswering) {
   peer.Stop();
   ASSERT_TRUE(WaitKnown(0));
   EXPECT_THAT(directory_->Choose(ArtNet(), false), IsEmpty());
+}
+
+TEST_F(PeerDirectoryTest, ListsAServerThatStoppedAnsweringAsNotConnected) {
+  using Server = PeerDirectory::Server;
+  PlacementServer self(R"({"id": "a", "port": 8080})");
+  PlacementServer peer(R"({"id": "b", "port": 8081})");
+  // The second name of the same server adds none.
+  const std::string port = std::to_string(peer.port());
+  Start({self.address(), peer.address(), "localhost:" + port});
+  ASSERT_TRUE(WaitKnown(1));
+  const auto listed = [&](bool connected) {
+    return ElementsAre(AllOf(Field(&Server::id, "b"),
+                             Field(&Server::api, peer.address()),
+                             Field(&Server::url, "ws://127.0.0.1:8081"),
+                             Field(&Server::connected, connected)));
+  };
+  EXPECT_THAT(directory_->Servers(), listed(true));
+  peer.Stop();
+  ASSERT_TRUE(WaitKnown(0));
+  EXPECT_THAT(directory_->Servers(), listed(false));
+}
+
+TEST_F(PeerDirectoryTest, ListsAFoundServerThatNeverAnswered) {
+  using Server = PeerDirectory::Server;
+  uint16_t port = 0;
+  {
+    const PlacementServer gone("{}");
+    port = gone.port();
+  }
+  StartFinding(port, /*refusals=*/0);
+  for (const absl::Time end = absl::Now() + kWait;
+       directory_->Servers().empty() && absl::Now() < end;) {
+    absl::SleepFor(absl::Milliseconds(20));
+  }
+  EXPECT_THAT(
+      directory_->Servers(),
+      ElementsAre(AllOf(Field(&Server::name, "b"), Field(&Server::id, "b"),
+                        Field(&Server::url, "ws://127.0.0.1:8080"),
+                        Field(&Server::connected, false))));
 }
 
 TEST_F(PeerDirectoryTest, ASilentPeerDoesNotDelayTheOthers) {

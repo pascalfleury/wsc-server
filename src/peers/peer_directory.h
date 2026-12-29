@@ -44,6 +44,15 @@ class PeerDirectory final : public Peers {
       std::function<std::vector<std::string>(const std::string& host)>;
   static std::vector<std::string> ResolveHost(const std::string& host);
 
+  // A server that is found or listed, whether it is a peer now or not.
+  struct Server {
+    std::string name;        // as mDNS announces it; empty: only listed
+    std::string api;         // its JSON API, "host:port"
+    std::string id;          // empty: it never answered, nor does mDNS tell
+    std::string url;         // of its WebSocket; empty: it never answered
+    bool connected = false;  // answered the last poll
+  };
+
   struct Options {
     std::string self;                 // this server's ID
     std::vector<std::string> listed;  // the JSON APIs of peers, "host:port"
@@ -69,6 +78,8 @@ class PeerDirectory final : public Peers {
 
   // The peers that answered the last poll, ordered by ID.
   [[nodiscard]] std::vector<Reach> Known() const;
+  // All that the last poll asked, those listed first, each server once.
+  [[nodiscard]] std::vector<Server> Servers() const;
 
  private:
   struct Table {
@@ -77,8 +88,8 @@ class PeerDirectory final : public Peers {
   };
 
   void Poll(const std::stop_token& stop);
-  // The JSON APIs to poll: those listed, then those found.
-  std::vector<std::string> Addresses() const ABSL_LOCKS_EXCLUDED(mutex_);
+  // Those to poll: listed, then found.
+  std::vector<Server> Searched() const ABSL_LOCKS_EXCLUDED(mutex_);
   // The link to the peer called `name` (host:port), which is at `url` now.
   // Null when there are max_links to others.
   WscLink* LinkTo(const std::string& name, const std::string& url)
@@ -92,6 +103,7 @@ class PeerDirectory final : public Peers {
   std::vector<MdnsService> found_ ABSL_GUARDED_BY(mutex_);
   std::shared_ptr<const Table> known_ ABSL_GUARDED_BY(mutex_) =
       std::make_shared<const Table>();
+  std::vector<Server> servers_ ABSL_GUARDED_BY(mutex_);
   // By name; kept until the end, since a link must outlive the io_context's
   // run. shortcut: max_links names per generation, when peers change more
   // than that between restarts, delete a link once its strand is idle.

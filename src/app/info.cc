@@ -416,6 +416,22 @@ absl::Status RegisterGenerationInfo(config::LiveNodes& info,
                                    }
                                    return list;
                                  }}));
+  RETURN_IF_ERROR(info.Register(
+      {.path = "/wsc",
+       .schema = info_schema::Wsc(),
+       .get = [peers = sources.peers] {
+         Json servers = Json::array();
+         if (peers != nullptr) {
+           for (const PeerDirectory::Server& server : peers->Servers()) {
+             servers.push_back({{"name", server.name},
+                                {"id", server.id},
+                                {"api", server.api},
+                                {"url", server.url},
+                                {"connected", server.connected}});
+           }
+         }
+         return Json{{"servers", servers}};
+       }}));
   const auto devices = [&info](std::string path, Json schema,
                                const DeviceTable& table) {
     return info.Register(

@@ -130,6 +130,44 @@ std::vector<PeerAnswer> AskAll(const std::vector<std::string>& names,
   return answers;
 }
 
+// `searched` with what the servers said: `last` has the last answer of each,
+// `answering` those that answered now. Each server once, without `self`.
+std::vector<PeerDirectory::Server> Merge(
+    std::vector<PeerDirectory::Server> searched, const LastAnswers& last,
+    const absl::flat_hash_set<std::string>& answering,
+    const std::string& self) {
+  std::vector<PeerDirectory::Server> servers;
+  for (PeerDirectory::Server& server : searched) {
+    if (const auto it = last.find(server.api); it != last.end()) {
+      const Reach& reach = it->second.reach;
+      server.id = reach.id;
+      // By its name, as the user would write it: its address may change.
+      if (const absl::StatusOr<HostPort> api = ParseHostPort(server.api);
+          api.ok()) {
+        server.url = absl::StrCat("ws://", UrlHost(api->host), ":", reach.port);
+      }
+    }
+    server.connected = answering.contains(server.api);
+    if (server.id == self) continue;
+    const auto same = absl::c_find_if(servers, [&](const auto& other) {
+      return server.id.empty() ? other.api == server.api
+                               : other.id == server.id;
+    });
+    if (same == servers.end()) {
+      servers.push_back(std::move(server));
+      continue;
+    }
+    // Listed and found, or found under two names.
+    if (same->name.empty()) same->name = std::move(server.name);
+    if (server.connected && !same->connected) {
+      same->api = std::move(server.api);
+      same->url = std::move(server.url);
+      same->connected = true;
+    }
+  }
+  return servers;
+}
+
 }  // namespace
 
 std::vector<std::string> PeerDirectory::ResolveHost(const std::string& host) {
@@ -170,8 +208,12 @@ void PeerDirectory::Start() {
   poller_ = std::jthread([this](const std::stop_token& stop) { Poll(stop); });
 }
 
-std::vector<std::string> PeerDirectory::Addresses() const {
-  std::vector<std::string> addresses = options_.listed;
+std::vector<PeerDirectory::Server> PeerDirectory::Searched() const {
+  std::vector<Server> servers;
+  servers.reserve(options_.listed.size());
+  for (const std::string& api : options_.listed) {
+    servers.push_back({.name = "", .api = api, .id = "", .url = ""});
+  }
   const absl::MutexLock lock(mutex_);
   for (const MdnsService& service : found_) {
     std::string_view id;
@@ -181,10 +223,15 @@ std::vector<std::string> PeerDirectory::Addresses() const {
       if (key == "api") api = value;
     }
     if (id != options_.self && !api.empty()) {
-      addresses.push_back(absl::StrCat(UrlHost(service.host), ":", api));
+      const std::string host = UrlHost(service.host);
+      servers.push_back(
+          {.name = service.key.name,
+           .api = absl::StrCat(host, ":", api),
+           .id = std::string(id),
+           .url = absl::StrCat("ws://", host, ":", service.port)});
     }
   }
-  return addresses;
+  return servers;
 }
 
 WscLink* PeerDirectory::LinkTo(const std::string& name,
@@ -214,8 +261,12 @@ void PeerDirectory::Poll(const std::stop_token& stop) {
   std::condition_variable_any sleep;
   LastAnswers last;
   while (!stop.stop_requested()) {
+    std::vector<Server> searched = Searched();
+    std::vector<std::string> names;
+    names.reserve(searched.size());
+    for (const Server& server : searched) names.push_back(server.api);
     std::optional<std::vector<PeerAnswer>> answers = CallOrStop(
-        stop, [names = Addresses(), last, resolve = options_.resolve] {
+        stop, [names = std::move(names), last, resolve = options_.resolve] {
           return AskAll(names, last, resolve);
         });
     if (!answers) return;
@@ -226,6 +277,7 @@ void PeerDirectory::Poll(const std::stop_token& stop) {
     };
     std::vector<Found> found;
     absl::flat_hash_set<std::string> ids;
+    absl::flat_hash_set<std::string> answering;
     LastAnswers asked;  // forgets those that are not asked any more
     for (auto& [name, answered] : *answers) {
       if (!answered) {
@@ -236,6 +288,7 @@ void PeerDirectory::Poll(const std::stop_token& stop) {
         continue;
       }
       asked.insert_or_assign(name, *answered);
+      answering.insert(name);
       Reach& reach = answered->reach;
       if (reach.id == options_.self || !ids.insert(reach.id).second) continue;
       std::string url =
@@ -245,6 +298,8 @@ void PeerDirectory::Poll(const std::stop_token& stop) {
                        .url = std::move(url)});
     }
     last = std::move(asked);
+    std::vector<Server> servers =
+        Merge(std::move(searched), last, answering, options_.self);
     absl::c_sort(found, [](const auto& a, const auto& b) {
       return a.reach.id < b.reach.id;
     });
@@ -270,6 +325,7 @@ void PeerDirectory::Poll(const std::stop_token& stop) {
         }
       }
       known_ = std::move(table);
+      servers_ = std::move(servers);
     }
     std::unique_lock lock(sleep_mutex);
     sleep.wait_for(lock, stop,
@@ -300,6 +356,11 @@ void PeerDirectory::RemoveSource(SourceId source) const {
 std::vector<Reach> PeerDirectory::Known() const {
   const absl::MutexLock lock(mutex_);
   return known_->reaches;
+}
+
+std::vector<PeerDirectory::Server> PeerDirectory::Servers() const {
+  const absl::MutexLock lock(mutex_);
+  return servers_;
 }
 
 }  // namespace wsc_server
