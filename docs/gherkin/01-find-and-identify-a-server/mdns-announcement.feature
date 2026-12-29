@@ -47,6 +47,11 @@ Feature: Announcement over mDNS
         | true   | true  | artnet,dmx512,midi,osc,rdm,sacn |
 
     @F-60
+    Scenario: The outputs without sACN
+      Given the setting "/outputs/sacn/enabled" is false
+      Then a client finds "Stage left" as _wsc._tcp with "outputs" being "artnet,dmx512,midi,osc"
+
+    @F-60
     Scenario: Long values are cut
       An instance name has at most 63 bytes, and is never cut inside a
       character. This name has 40 characters of 2 bytes each.

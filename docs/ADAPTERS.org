@@ -61,7 +61,7 @@ Next hop and peer links (=src/outputs/wsc/=, D-46):
 - Each packet gets an id of its own on the session. The next hop's ACK, answer or error goes back to the client with the client's id; a reply later than 5 s is dropped, and a packet that wants one (ACK or a query) then gets =STATE_ERROR(NO_ROUTE)=. So does such a packet while the next hop cannot be reached; others are dropped and counted (=outputs/wsc/dropped=).
 - Packets sent before the session is open wait for it, up to 256. A session that closed opens again on the next packet, after 1 s, then after up to 30 s. A keepalive goes out on each session that sent nothing for 1 s.
 - A server refuses the packets of a session whose =via= has its own ID, or more than 16 IDs, with =STATE_ERROR(NO_ROUTE)= "loop".
-- =/outputs/artnet/enabled= off makes a server pass Art-Net on, for a computer that is not on the Art-Net network.
+- =/outputs/artnet/enabled= or =/outputs/sacn/enabled= off makes a server pass Art-Net or sACN on, for a computer that is not on that network.
 
 Peers (=src/peers/=, D-46):
 - =PeerDirectory= finds the other servers by mDNS (=/outputs/wsc/find_peers=) and in =/outputs/wsc/peers=, reads each one's =/info/placement= every second on a thread of its own (a =Reach=: outputs on, networks, dongles), all peers at once so that one that does not answer delays no other, and leaves out those that do not answer. It searches through an =MdnsBrowser=, which tries again every 10 s while the OS service does not answer; the peers found before stay as long as they answer. Each peer is asked at the IP address where it answered last, and its name is looked up only when it is not there: without the mDNS service this computer finds no name under =.local=.
@@ -125,7 +125,7 @@ A transition bridge: lets existing sACN consoles drive the gateway until they sp
 
 ** RDM module (both directions)
 RDM is request/response and doesn't fit the stream/feedback split, so it is one module (=src/outputs/rdm/=) that owns all RDM mechanics (D-18):
-- off until configured (=/outputs/rdm/enabled=); then the Art-Net listener polls all the time (unless =/outputs/artnet/rdm= is false), not only while Art-Net streams run, and the USB DMX drivers look for devices;
+- off until configured (=/outputs/rdm/enabled=); then the Art-Net listener polls all the time (unless =/outputs/artnet/enabled= or =/outputs/artnet/rdm= is false), not only while Art-Net streams run, and the USB DMX drivers look for devices;
 - receives =RDM_*= and =DISCOVER= queries (=EXT=, CODEC.org) from the router;
 - per port: one request in flight, up to 64 that wait, a transaction number per try, three tries of 1 s. A late answer to an earlier try counts;
 - ACK_TIMER: waits the device's estimated time, then fetches the answer with =QUEUED_MESSAGE=, without involving the console. The port serves other devices meanwhile; requests to one device stay in order. When the device queued nothing, a GET is sent again; a SET never is, since it could act twice;

@@ -72,10 +72,15 @@ Feature: Routing of packets to outputs
       When client A sends STREAM_CHANNELS(universe 5, level 100) for NDI over UDP
       Then client A gets STATE_ERROR(INCOMPATIBLE_PROTOCOL)
 
-    Scenario: An output that is switched off
-      Given the setting "/outputs/artnet/enabled" is false
-      When client A sends STREAM_CHANNELS(universe 5, level 100) for ARTNET over UDP with MC = 1
+    Scenario Outline: An output that is switched off: <output>
+      Given the setting "/outputs/<output>/enabled" is false
+      When client A sends STREAM_CHANNELS(universe 5, level 100) for <protocol> over UDP with MC = 1
       Then client A gets STATE_ERROR(CONFIG_ERROR) with the text "is disabled"
+
+      Examples:
+        | output | protocol |
+        | artnet | ARTNET   |
+        | sacn   | SACN     |
 
     @unit
     Scenario: An output that takes no queries

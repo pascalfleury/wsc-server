@@ -40,6 +40,13 @@ Feature: A sACN console drives WSC outputs
         | 1:dmx512/2@10.0.0.9  |
         | 1:5@host             |
 
+    @F-30
+    Scenario: The input is switched off
+      Given the setting "/inputs/sacn/routes" is ["1:5"]
+      And the setting "/inputs/sacn/enabled" is false
+      When source A sends universe 1 with a ramp of levels
+      Then nothing is sent to sACN universe 5 by multicast
+
     @F-32
     Scenario: One universe can have several routes
       Given the setting "/inputs/sacn/routes" is ["1:5", "1:artnet/0"]

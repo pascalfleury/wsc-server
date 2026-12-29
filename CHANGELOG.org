@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- sACN output and sACN input can be switched off (=/outputs/sacn/enabled=, =/inputs/sacn/enabled=). Art-Net that is off has no RDM through its gateways any more.
 - The web page opens with the tab WSC, which is the first now.
 - The tab WSC of the web page has a table of the other servers to choose the next one from, the limits of a panel on one line, and the routes at its end.
 - =/info/wsc= lists the other servers that were found or are configured as peers, also those that do not answer, with their address and whether they are connected.

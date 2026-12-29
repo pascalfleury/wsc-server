@@ -647,7 +647,11 @@ std::vector<Node> Nodes() {
              Into(&Settings::bind_address, ReadBindAddress)}},
        .error_codes = {{"bad_address", {"value"}}}},
       {.path = "/outputs/sacn",
-       .settings = {{"merge", "htp", Merge(),
+       .settings = {{"enabled", defaults.sacn_enabled,
+                     Flag("Send sACN; off, a next hop (/outputs/wsc/next) "
+                          "gets it instead."),
+                     Into(&Settings::sacn_enabled)},
+                    {"merge", "htp", Merge(),
                      Into(&Settings::sacn_arbitration, ToArbitration)},
                     {"loss_action", "hold", LossActionSchema(),
                      Into(&Settings::sacn_loss_action, ToLossAction)},
@@ -659,8 +663,9 @@ std::vector<Node> Nodes() {
        .check = CheckOutput("/outputs/sacn", kSacnUniverses)},
       {.path = "/outputs/artnet",
        .settings = {{"enabled", defaults.artnet_enabled,
-                     Flag("Send Art-Net; off, a next hop (/outputs/wsc/next) "
-                          "gets it instead."),
+                     Flag("Send Art-Net, and use RDM through its gateways; "
+                          "off, a next hop (/outputs/wsc/next) gets the "
+                          "Art-Net instead."),
                      Into(&Settings::artnet_enabled)},
                     {"merge", "htp", Merge(),
                      Into(&Settings::artnet_arbitration, ToArbitration)},
@@ -714,7 +719,11 @@ std::vector<Node> Nodes() {
        .error_codes = {{"bad_address", {"value"}}},
        .check = CheckWsc},
       {.path = "/inputs/sacn",
-       .settings = {{"routes", empty,
+       .settings = {{"enabled", defaults.sacn_input_enabled,
+                     Flag("Receive sACN for the routes, and look for its "
+                          "sources."),
+                     Into(&Settings::sacn_input_enabled)},
+                    {"routes", empty,
                      Restart({{"type", "array"},
                               {"maxItems", 1024},
                               {"items",

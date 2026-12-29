@@ -347,6 +347,7 @@ struct Settings {
   // (D-22, D-23).
   Arbitration sacn_arbitration = Arbitration::kPriorityHtp;
   LossAction sacn_loss_action = LossAction::kHold;
+  bool sacn_enabled = true;
   // Channel range tables per universe of each output (D-23, F-29).
   RangeTables sacn_ranges;
   RangeTables artnet_ranges;
@@ -372,15 +373,17 @@ struct Settings {
   bool artnet_enabled = true;
   bool artnet_sync = false;
   bool artnet_strict = false;
-  bool artnet_rdm = true;  // where rdm_enabled
+  bool artnet_rdm = true;  // where artnet_enabled and rdm_enabled
   // RDM, and the Art-Net Port-Addresses it leaves alone.
   bool rdm_enabled = false;
   std::set<uint16_t> rdm_excluded;
   // The RDMnet scope, and its Broker; none: found through DNS-SD.
   std::string rdmnet_scope = "default";
   std::optional<rdmnet::BrokerHost> rdmnet_broker = std::nullopt;
-  // E1.31 input (F-30..F-33); none: no sACN input socket.
+  // E1.31 input (F-30..F-33); none or off: no sACN input socket. Off, it
+  // does not look for sACN sources either.
   std::vector<SacnInputRoute> sacn_input;
+  bool sacn_input_enabled = true;
   // USB DMX devices and their universes (D-36); none: devices are listed
   // but never written to.
   usb_dmx::UsbDmxConfig usb_dmx;

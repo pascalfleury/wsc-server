@@ -96,7 +96,7 @@ std::vector<std::string> OutputsOf(const Settings& settings) {
     outputs.emplace_back(output);
   }
   if (settings.rdm_enabled) outputs.emplace_back("rdm");
-  outputs.emplace_back("sacn");
+  if (settings.sacn_enabled) outputs.emplace_back("sacn");
   return outputs;
 }
 
@@ -422,16 +422,19 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   sacn_config.stream.locks = &locks_->locks();
   sacn_config.stream.on_held = [this] { status_.StateChanged(); };
   sacn_config.max_streams = live_->streams;
-  SacnAdapter sacn(
-      io.get_executor(), clock, std::move(sacn_config), **udp, metrics_,
-      {.enabled = true, .networks = &network_, .devices = &sacn_devices});
+  SacnAdapter sacn(io.get_executor(), clock, std::move(sacn_config), **udp,
+                   metrics_,
+                   {.enabled = settings_.sacn_enabled,
+                    .networks = &network_,
+                    .devices = &sacn_devices});
   RETURN_IF_ERROR(router.Register(sacn));
 
   const std::vector<Ipv4Endpoint> artnet_broadcasts =
       ArtNetBroadcasts(network->interfaces);
   // Art-Net output works without it, though strict mode then finds no
   // nodes; another program may hold the port.
-  const bool artnet_rdm_on = settings_.rdm_enabled && settings_.artnet_rdm;
+  const bool artnet_rdm_on =
+      settings_.rdm_enabled && settings_.artnet_enabled && settings_.artnet_rdm;
   absl::StatusOr<std::unique_ptr<ArtNetListener>> artnet_listener =
       ArtNetListener::Create(
           io.get_executor(),
@@ -616,6 +619,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                    midi_ports, metrics_, {.devices = &midi_devices});
   RETURN_IF_ERROR(router.Register(midi));
 
+  const bool sacn_input_on =
+      settings_.sacn_input_enabled && !settings_.sacn_input.empty();
   std::optional<WscLink> next_hop;
   if (!settings_.wsc_next.empty()) {
     next_hop.emplace(io.get_executor(), clock,
@@ -627,8 +632,8 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
     LOG(INFO) << "next hop: " << settings_.wsc_next;
     // Each route has a session there of its own, so that the next hop merges
     // and loses them one by one.
-    LOG_IF(WARNING,
-           settings_.sacn_input.size() >= size_t(live_->connections.Get()))
+    LOG_IF(WARNING, sacn_input_on && settings_.sacn_input.size() >=
+                                         size_t(live_->connections.Get()))
         << settings_.sacn_input.size()
         << " sACN input routes can need as many connections to the next hop: "
            "raise its /limits/connections above that";
@@ -648,7 +653,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
 
   std::unique_ptr<SacnInput> sacn_input;
   NetworkInterfaces::Follower input_follows;
-  if (!settings_.sacn_input.empty()) {
+  if (sacn_input_on) {
     absl::StatusOr<std::unique_ptr<SacnInput>> input =
         SacnInput::Create(io.get_executor(), clock,
                           {.routes = settings_.sacn_input,
@@ -688,21 +693,23 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   std::optional<OscDevices> osc_finder;
   std::optional<MdnsBrowser> osc_browser;
   if (settings_.discovery_enabled) {
-    absl::StatusOr<std::unique_ptr<SacnDiscovery>> discovery =
-        SacnDiscovery::Create(io.get_executor(), clock,
-                              {.interfaces = network->multicast,
-                               .max_sources = live_->sacn_discovered,
-                               .own_cid = sacn_cid},
-                              sacn_devices);
-    if (discovery.ok()) {
-      sacn_discovery = *std::move(discovery);
-      sacn_discovery->Start();
-      discovery_follows = network_.Follow(
-          [&sacn_discovery](const NetworkInterfaces::Current& now) {
-            sacn_discovery->SetInterfaces(now.multicast);
-          });
-    } else {
-      LOG(WARNING) << "sACN sources are not listed: " << discovery.status();
+    if (settings_.sacn_input_enabled) {
+      absl::StatusOr<std::unique_ptr<SacnDiscovery>> discovery =
+          SacnDiscovery::Create(io.get_executor(), clock,
+                                {.interfaces = network->multicast,
+                                 .max_sources = live_->sacn_discovered,
+                                 .own_cid = sacn_cid},
+                                sacn_devices);
+      if (discovery.ok()) {
+        sacn_discovery = *std::move(discovery);
+        sacn_discovery->Start();
+        discovery_follows = network_.Follow(
+            [&sacn_discovery](const NetworkInterfaces::Current& now) {
+              sacn_discovery->SetInterfaces(now.multicast);
+            });
+      } else {
+        LOG(WARNING) << "sACN sources are not listed: " << discovery.status();
+      }
     }
     osc_finder.emplace(osc_devices, live_->osc_refresh, live_->osc_timeout);
     osc_browser.emplace(

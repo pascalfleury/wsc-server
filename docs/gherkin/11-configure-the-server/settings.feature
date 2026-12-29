@@ -241,6 +241,8 @@ Feature: Settings
       Examples:
         | path                          | default | other     | bad       | code |
         | /server/keepalive_id          | true    | false     | "no"      | type |
+        | /inputs/sacn/enabled          | true    | false     | 0         | type |
+        | /outputs/sacn/enabled         | true    | false     | 0         | type |
         | /outputs/sacn/merge           | "htp"   | "ltp"     | "latest"  | enum |
         | /outputs/sacn/loss_action     | "hold"  | "release" | "stop"    | enum |
         | /outputs/sacn/partial_dmx     | false   | true      | 1         | type |
@@ -365,7 +367,7 @@ Feature: Settings
       Given the file "config.json" in the state directory contains {"inputs": {"sacn": {"interface": "eth0", "routes": ["1:5"]}}}
       When the server runs
       Then the log says "stored config /inputs/sacn/interface is no longer used"
-      And "/inputs/sacn" is {"routes": ["1:5"]}
+      And "/inputs/sacn" is {"enabled": true, "routes": ["1:5"]}
 
     @D-26 @F-52
     Scenario Outline: What has no setting
