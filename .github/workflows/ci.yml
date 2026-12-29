@@ -186,10 +186,35 @@ jobs:
       # The files generated from assets/metadata.json are up to date.
       - run: scripts/update_assets.sh --check
 
-  sanitizers:
-    name: ASan + UBSan + clang-tidy + fuzz
+  clang_tidy:
+    name: clang-tidy (${{ matrix.part }} of 3)
     needs: format
     # Pinned: newer clang-tidy versions add checks; match the local one (18).
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/vcpkg
+      - run: clang-tidy --version
+      - run: cmake --preset asan
+      # It needs no build, only how each file is compiled. Generated files do
+      # not exist yet, and are left out.
+      - name: Check every third file
+        shell: bash # with pipefail
+        run: |
+          jq -r '.[].file | select(contains("/build/") | not)' \
+              build/asan/compile_commands.json | sort -u |
+            awk 'NR % 3 == ${{ matrix.part }} - 1' > files.txt
+          wc -l files.txt
+          test -s files.txt
+          xargs -P "$(nproc)" -n 1 clang-tidy --quiet -p build/asan < files.txt
+
+  sanitizers:
+    name: ASan + UBSan + fuzz
+    needs: format
     runs-on: ubuntu-24.04
     env:
       # The dependencies are built to report and go on: stop at the first.
@@ -199,8 +224,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/vcpkg
-      - run: clang-tidy --version
-      - run: cmake --preset asan
+      # The jobs above run clang-tidy, which takes longer than the compiler.
+      - run: cmake --preset asan -DWSC_CLANG_TIDY=OFF
       - run: cmake --build --preset asan
       - run: ctest --preset asan
       - name: Fuzz for a minute each, as many at once as there are cores
@@ -267,7 +292,7 @@ jobs:
     # A pushed tag vX.Y.Z gets a draft release with every package, once all
     # other jobs passed. Publish it on GitHub.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, packages, format, sanitizers, tsan, coverage]
+    needs: [build, packages, format, clang_tidy, sanitizers, tsan, coverage]
     runs-on: ubuntu-latest
     permissions:
       contents: write
