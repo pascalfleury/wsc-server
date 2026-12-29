@@ -18,7 +18,7 @@ Two projects that share the JSON API and nothing else: =flutter/= (Dart) and the
 * Rules
 - The widget depends on nothing around it but a =MaterialApp=: no global state, no routes of the app it is in, no colors of its own. Pages inside it are its own business.
 - It works in a browser and in a native app: no =dart:io=, no =dart:js_interop=.
-- No download at run time. The app has to work on a show network without Internet, so its drawing engine and font are among the files (3.7 MB, compressed).
+- No download at run time. The app has to work on a show network without Internet, so its drawing engine and its fonts (Roboto in the three weights that the styles use, =flutter/web_app/fonts/=) are among the files (4 MB, compressed).
 - Only the JSON API. What the app needs and the API lacks goes into the API, for every client.
 - Settings come from the schema: a new setting shows up without a change of the app, in the pane of the part whose path it has, or else in the settings of the server.
 
