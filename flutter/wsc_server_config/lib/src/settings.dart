@@ -38,7 +38,8 @@ class Setting {
   /// Above it, where a new group of settings begins.
   final String? heading;
 
-  /// The name of the line that it shares with its neighbours of the same row.
+  /// The name of the line that it shares with its neighbours of the same row;
+  /// empty: the line has none.
   final String? row;
 
   /// Its name in a form that says the rest of it.
@@ -114,6 +115,24 @@ class Setting {
   /// to the default. Throws an [ApiError] when that cannot be.
   Object? patch(Object? before, Object? after) =>
       patchAt(path, after == null ? null : createPatch(before, after));
+}
+
+/// The next server: one of those that the server knows, or any address.
+class NextServerSetting extends Setting {
+  NextServerSetting(ServerConnection connection)
+    : super(
+        connection,
+        '/outputs/wsc/next',
+        name: 'Address of the next server',
+      );
+
+  /// Those that were found or are listed as peers.
+  List<Map<String, Object?>> get servers =>
+      switch (trees?['/info/wsc/servers']) {
+        final List<Object?> list =>
+          list.whereType<Map<String, Object?>>().toList(),
+        _ => const [],
+      };
 }
 
 /// How an output sends: one line in the form of the output at [path], edited
@@ -506,10 +525,14 @@ class _SettingsFormState extends State<SettingsForm> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 16),
-                      child: SizedBox(width: 90, child: Text(setting.row!)),
-                    ),
+                    if (setting.row!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: SizedBox(
+                          width: MediaQuery.textScalerOf(context).scale(90),
+                          child: Text(setting.row!),
+                        ),
+                      ),
                     Expanded(child: _beside(_rowOf(setting))),
                   ],
                 ),
@@ -709,7 +732,7 @@ class _SettingsFormState extends State<SettingsForm> {
       );
     }
     final error = errors[setting.path];
-    return Padding(
+    final line = Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: schema['type'] == 'boolean'
           ? Column(
@@ -739,6 +762,82 @@ class _SettingsFormState extends State<SettingsForm> {
                 Padding(padding: const EdgeInsets.only(top: 8), child: about),
               ],
             ),
+    );
+    if (setting is! NextServerSetting) return line;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [_servers(setting, '${value ?? ''}'), line],
+    );
+  }
+
+  /// The servers to choose the next one from; [next] is chosen.
+  Widget _servers(NextServerSetting setting, String next) {
+    final colors = Theme.of(context).colorScheme;
+    final small = Theme.of(context).textTheme.bodySmall;
+    TableRow row(String url, String name, {bool? connected}) => TableRow(
+      children: [
+        Semantics(
+          label: 'Next server: $name',
+          child: Radio<String>(
+            // Its address is not known before it answered once; the empty
+            // one is that of no server.
+            value: url.isEmpty && connected != null ? name : url,
+            enabled: url.isNotEmpty || connected == null,
+          ),
+        ),
+        Text(name, overflow: TextOverflow.ellipsis),
+        Text(
+          url.replaceFirst('ws://', ''),
+          style: small,
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (connected == null)
+          const SizedBox()
+        else
+          Tooltip(
+            message: connected ? 'Connected' : 'Not connected',
+            child: Icon(
+              connected ? Icons.link : Icons.link_off,
+              color: connected ? colors.primary : colors.error,
+              semanticLabel: connected ? 'Connected' : 'Not connected',
+            ),
+          ),
+      ],
+    );
+    return RadioGroup<String>(
+      groupValue: next,
+      onChanged: (url) {
+        _change(setting, url);
+        // The field below shows it too.
+        _starts[setting.id] = (_starts[setting.id] ?? 0) + 1;
+      },
+      child: Table(
+        columnWidths: const {
+          0: IntrinsicColumnWidth(),
+          1: FlexColumnWidth(),
+          2: FlexColumnWidth(),
+          3: IntrinsicColumnWidth(),
+        },
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        children: [
+          TableRow(
+            children: [
+              for (final title in ['Next', 'Server', 'Address', 'Connected'])
+                Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Text(title, style: small),
+                ),
+            ],
+          ),
+          row('', 'No next server'),
+          for (final server in setting.servers)
+            row(
+              '${server['url']}',
+              server['name'] == '' ? '${server['api']}' : '${server['name']}',
+              connected: server['connected'] == true,
+            ),
+        ],
+      ),
     );
   }
 }

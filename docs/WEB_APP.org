@@ -35,8 +35,8 @@ Each tab has two columns of panes: at the left the inputs and what holds for the
 | DMX    | DMX limits, RDM settings, USB DMX settings | sACN, Art-Net, each USB DMX device                         |
 | OSC    | rates, OSCQuery, feedback port, map        | "Add target", each OSC target and each device found        |
 | MIDI   | settings, map, numbers of the ports        | each MIDI device with its input and output number          |
-| WSC    | consoles, sACN input, feedback             | what is passed on, the next server, each server found      |
-RDM belongs to DMX: Art-Net and each USB DMX device have a box "Enable RDM", which counts while RDM is on in the RDM settings. sACN carries no RDM. A limit stands with the part that it protects. The settings of the server have what no tab has.
+| WSC    | consoles, sACN input, feedback             | what is passed on, with the next server; each peer         |
+RDM belongs to DMX: Art-Net and each USB DMX device have a box "Enable RDM", which counts while RDM is on in the RDM settings. sACN carries no RDM. A limit stands with the part that it protects; the limits of one part share a line, and its routes or map come last. The settings of the server have what no tab has. The next server is chosen in a table of the servers that were found or are listed as peers (=/info/wsc=), which shows whether each is connected, that is, answered within the last second or so; any other address can be typed below it.
 
 ** The diagram
 =signal_flow.dart= draws how the parts of the server work together: consoles and sACN input on the left, the outputs in the middle, the devices and other servers on the right. Full lines go to the devices, dashed ones bring feedback back, dotted ones are RDM. What is off or not set up is pale. It follows the server, and shows the values that are in use; a part with settings that wait for a restart has a mark.

@@ -140,6 +140,24 @@ class ServerPanes {
     ];
   }
 
+  /// The settings at [paths] in the order of [shown], which gives the path of
+  /// each, the name of its line and its own name there.
+  List<Setting> _inOrder(
+    Iterable<String> paths,
+    List<(String, String?, String?)> shown,
+  ) {
+    final has = paths.toSet();
+    return [
+      for (final (path, row, name) in shown)
+        if (has.remove(path))
+          path == '/outputs/wsc/next'
+              ? NextServerSetting(connection)
+              : Setting(connection, path, row: row, name: name),
+      // What a newer server has.
+      for (final path in has) Setting(connection, path),
+    ];
+  }
+
   Widget _form(List<Setting> settings) => Builder(
     builder: (context) => SettingsForm(
       connection,
@@ -174,7 +192,6 @@ class ServerPanes {
       _flow.isOn(Part.rdm) ? null : 'RDM is off in the RDM settings.';
 
   Widget wsc() {
-    final next = '${trees['/cfg/outputs/wsc/next'] ?? ''}';
     return Panes(
       left: [
         Pane(
@@ -185,7 +202,13 @@ class ServerPanes {
                 '${session['peer']}',
                 '${session['transport']}, since ${localTime(session['since'])}',
               ),
-            _form(_settings(Part.consoles)),
+            _form(
+              _inOrder(_flow.settings(Part.consoles).keys, const [
+                ('/limits/connections', 'Connections', 'Max'),
+                ('/limits/idle_timeout', 'Connections', 'Timeout'),
+                ('/server/keepalive_id', null, null),
+              ]),
+            ),
           ],
         ),
         Pane(
@@ -197,24 +220,46 @@ class ServerPanes {
                 '${valueAt(source, '/address/ip')}, universes '
                     '${describe(valueAt(source, '/details/universes'))}',
               ),
-            _form(_settings(Part.sacnInput)),
+            _form(
+              _inOrder(_flow.settings(Part.sacnInput).keys, const [
+                ('/limits/sacn_sources', 'Limits', 'Sources'),
+                ('/limits/sacn_discovered', 'Limits', 'Discovered'),
+                ('/inputs/sacn/routes', null, null),
+              ]),
+            ),
           ],
         ),
-        Pane('Feedback', children: [_form(_settings(Part.feedback))]),
+        Pane(
+          'Feedback',
+          children: [
+            _form(
+              _inOrder(_flow.settings(Part.feedback).keys, const [
+                ('/limits/feedback_events', 'Limits', 'Events'),
+                ('/limits/feedback_params', 'Limits', 'Parameters'),
+                ('/limits/feedback_queue', 'Limits', 'Max queue'),
+                ('/feedback/routes', null, null),
+              ]),
+            ),
+          ],
+        ),
       ],
       right: [
         Pane(
           'Passed on to other servers',
-          children: [_form(_settings(Part.relay))],
+          children: [
+            _form(
+              _inOrder(_flow.settings(Part.relay).keys, const [
+                ('/outputs/wsc/find_peers', '', 'Find peers'),
+                (
+                  '/limits/next_hop_silence',
+                  '',
+                  'Disconnect if silent for more than',
+                ),
+                ('/outputs/wsc/next', null, null),
+              ]),
+            ),
+          ],
         ),
-        if (next.isNotEmpty)
-          Pane(
-            'Next server',
-            children: [
-              InfoLine('Address', next),
-              const InfoLine('Gets', 'what no other server can send'),
-            ],
-          ),
         for (final peer in objects(trees['/info/peers']))
           Pane(
             'Server ${[for (final network in objects(peer['networks'])) network['address']].join(', ')}',
@@ -379,12 +424,12 @@ class ServerPanes {
       ...devices.keys,
       if (saved is Map<String, Object?>) ...saved.keys,
     };
-    final has = {
-      for (final part in [Part.osc, Part.oscDevices])
-        for (final setting in _settings(part)) setting.path,
-    };
-    final shown = [
-      for (final (path, row, name) in const [
+    final settings = _inOrder(
+      [
+        for (final part in [Part.osc, Part.oscDevices])
+          ..._flow.settings(part).keys.where((path) => path != targets),
+      ],
+      const [
         ('/outputs/osc/max_rate', 'Rate', 'Max'),
         ('/outputs/osc/min_rate', 'Rate', 'Min'),
         ('/limits/osc_path_length', null, null),
@@ -392,24 +437,11 @@ class ServerPanes {
         ('/discovery/osc_timeout', 'OSCQuery', 'Timeout'),
         ('/inputs/osc/port', null, null),
         ('/outputs/osc/map', null, null),
-      ])
-        Setting(connection, path, row: row, name: name),
-    ];
+      ],
+    );
     return Panes(
       left: [
-        Pane(
-          'OSC settings and mappings',
-          children: [
-            _form([
-              for (final setting in shown)
-                if (has.contains(setting.path)) setting,
-              // What a newer server has.
-              for (final path in has)
-                if (path != targets && !shown.any((s) => s.path == path))
-                  Setting(connection, path),
-            ]),
-          ],
-        ),
+        Pane('OSC settings and mappings', children: [_form(settings)]),
       ],
       right: [
         _AddTarget(connection, targets),

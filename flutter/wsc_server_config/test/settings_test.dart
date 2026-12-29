@@ -316,6 +316,91 @@ void main() {
     expect(server.changes, isEmpty);
   });
 
+  testWidgets('the settings of WSC are in the order of use', (tester) async {
+    await show(tester);
+    await open(tester, 'WSC');
+    for (final (row, below) in [
+      (
+        ['/limits/connections', '/limits/idle_timeout'],
+        find.text('Keepalive ID'),
+      ),
+      (
+        ['/limits/sacn_sources', '/limits/sacn_discovered'],
+        field('/inputs/sacn/routes'),
+      ),
+      (
+        [
+          '/limits/feedback_events',
+          '/limits/feedback_params',
+          '/limits/feedback_queue',
+        ],
+        find.byKey(const ValueKey('/feedback/routes')),
+      ),
+    ]) {
+      final places = [for (final path in row) tester.getRect(field(path))];
+      for (var i = 1; i < places.length; ++i) {
+        expect(places[i].top, places[0].top, reason: row[i]);
+        expect(places[i].left, greaterThan(places[i - 1].left));
+      }
+      expect(
+        tester.getRect(below).top,
+        greaterThan(places[0].top),
+        reason: '$below',
+      );
+    }
+  });
+
+  testWidgets('the next server is one of those found, or an address', (
+    tester,
+  ) async {
+    addInfo('/wsc', {
+      'servers': [
+        for (final (name, url, connected) in [
+          ('desk', 'ws://desk.local:4515', true),
+          ('dimmers', 'ws://dimmers.local:4515', false),
+          ('', '', false),
+        ])
+          {
+            'name': name,
+            'id': name,
+            'api': '10.0.0.7:4516',
+            'url': url,
+            'connected': connected,
+          },
+      ],
+    });
+    await show(tester);
+    await open(tester, 'WSC');
+    const next = '/outputs/wsc/next';
+    expect(find.byIcon(Icons.link), findsOneWidget);
+    expect(find.byIcon(Icons.link_off), findsNWidgets(2));
+    expect(find.text('10.0.0.7:4516'), findsOneWidget);
+    final top = tester.getRect(field('/limits/next_hop_silence')).top;
+    expect(tester.getRect(find.text('Find peers')).top, closeTo(top, 30));
+    expect(tester.getRect(find.text('desk')).top, greaterThan(top));
+
+    final radios = find.byType(Radio<String>);
+    String chosen() => tester
+        .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
+        .groupValue!;
+    String typed() => tester.widget<TextField>(input(next)).controller!.text;
+    await tester.tap(radios.at(2));
+    await settle(tester);
+    expect(typed(), 'ws://dimmers.local:4515');
+    // Nobody knows the address of the last one yet.
+    await tester.tap(radios.at(3));
+    await settle(tester);
+    expect(chosen(), 'ws://dimmers.local:4515');
+    await tester.enterText(input(next), 'ws://desk.local:4515');
+    await settle(tester);
+    expect(chosen(), 'ws://desk.local:4515');
+    await apply(tester, next);
+    expect(valueAt(server.changes.single.$3, next), 'ws://desk.local:4515');
+    await tester.tap(radios.first);
+    await settle(tester);
+    expect(typed(), '');
+  });
+
   testWidgets('the settings of OSC are in the order of use', (tester) async {
     await show(tester);
     await open(tester, 'OSC');
