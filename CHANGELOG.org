@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Universe map: =/outputs/sacn/send_as= and =/outputs/artnet/send_as= send a universe under another number, for devices whose number cannot be changed: ={"1": 101}=. An error in the rates of one universe now names the right setting.
 - New setting =/outputs/artnet/rdm=: whether RDM uses the Art-Net gateways.
 - The schemas of the JSON API give each value a short name (=title=), a description and a unit (=x-unit=), in English or German: =?lang=de= or the language of the browser.
 - The names of settings no longer have the unit in them, their schema has it (=x-unit=): =max_rate=, =min_rate=, =poll_interval=, =osc_refresh=, =osc_timeout=, =rdm_timeout=, =idle_timeout=, =next_hop_silence=, =osc_path_length=. Saved settings are taken over; scripts that use the old names of the API must change.

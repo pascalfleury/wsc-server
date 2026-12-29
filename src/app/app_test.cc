@@ -664,6 +664,28 @@ TEST_F(AppTest, RatesAreCheckedWhenSavedAndNeedNoRestart) {
   EXPECT_TRUE(store.PendingRestart().empty());
 }
 
+TEST_F(AppTest, UniverseMapsAreCheckedWhenSaved) {
+  auto opened = config::ConfigStore::Open(options_.state_dir / "config.json");
+  ASSERT_TRUE(opened.ok()) << opened.status();
+  config::ConfigStore& store = **opened;
+  LiveSettings live;
+  ASSERT_TRUE(RegisterSettings(store, config::Json::object(), live).ok());
+  using testing::ElementsAre;
+  for (const auto& [at, beyond, last] :
+       {std::tuple<std::string_view, std::string, int>{"/outputs/sacn/send_as",
+                                                       "64000", 63999},
+        {"/outputs/artnet/send_as", "32768", 32767}}) {
+    const auto patch = [&](const config::Json& value) {
+      return store.Patch(at, value).status();
+    };
+    EXPECT_THAT(Codes(patch({{beyond, 1}})), ElementsAre("bad_universe"));
+    EXPECT_THAT(Codes(patch({{"1", last + 1}})), ElementsAre("maximum"));
+    EXPECT_THAT(Codes(patch({{"1", 5}, {"2", 5}})), ElementsAre("same_number"));
+    EXPECT_TRUE(patch({{"1", 2}, {"2", 1}}).ok());  // they change places
+  }
+  EXPECT_EQ(store.PendingRestart().size(), 2u);
+}
+
 TEST_F(AppTest, SettingsOfAUniverseAreCheckedWhenSavedAndNeedNoRestart) {
   auto opened = config::ConfigStore::Open(options_.state_dir / "config.json");
   ASSERT_TRUE(opened.ok()) << opened.status();
@@ -689,8 +711,11 @@ TEST_F(AppTest, SettingsOfAUniverseAreCheckedWhenSavedAndNeedNoRestart) {
     EXPECT_THAT(Codes(patch(at, {{"3", {{"max_rate", 45}}}})),
                 ElementsAre("maximum"));
     // Each against the output's other rate, too.
-    EXPECT_THAT(Codes(patch(at, {{"3", {{"max_rate", 5}, {"min_rate", 6}}}})),
-                ElementsAre("min_above_max"));
+    const absl::Status above =
+        patch(at, {{"3", {{"max_rate", 5}, {"min_rate", 6}}}});
+    EXPECT_THAT(Codes(above), ElementsAre("min_above_max"));
+    EXPECT_EQ(config::ErrorDocument(above)["error"]["details"][0]["path"],
+              absl::StrCat(at, "/3"));
     ASSERT_TRUE(patch(at, {{"3", {{"min_rate", 10}}}}).ok());
     EXPECT_THAT(Codes(patch(node, {{"max_rate", 9}})),
                 ElementsAre("min_above_max"));

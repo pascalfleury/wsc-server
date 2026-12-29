@@ -149,6 +149,25 @@ Json RangesSchema(Universes universes,
                  {"description", "The level of a channel."}}}}}}}}}}}});
 }
 
+// The numbers of an output's universes on the network (D-53).
+Json SendAsSchema(Universes universes) {
+  return Restart(
+      {{"type", "object"},
+       {"description",
+        "Per universe of the consoles, the number under which it is sent, for "
+        "devices whose numbers cannot be changed. What is left out keeps its "
+        "number. A universe whose number another one has is not sent. All "
+        "other settings go by the universe of the consoles."},
+       {"x-error-codes",
+        {{"bad_universe", {"key"}}, {"same_number", {"number", "universe"}}}},
+       {"maxProperties", 4096},
+       {"additionalProperties",
+        {{"type", "integer"},
+         {"minimum", universes.first},
+         {"maximum", universes.last},
+         {"description", "The universe that the devices get."}}}});
+}
+
 // Whether `key`, at `path`, is one of the universes; an error if not.
 bool CheckUniverse(const std::string& key, const std::string& path,
                    Universes universes, std::vector<ValueError>& errors) {
@@ -238,19 +257,42 @@ void CheckRates(int min, int max, std::string path,
        .params = {{"min", min}, {"max", max}}});
 }
 
-// The checks of a DMX-family output's node; DMX512 has no `loss_action`.
+// Rules of a universe map that the schema cannot express; `at` is its path.
+void CheckSendAs(const Json& send_as, std::string_view at, Universes universes,
+                 std::vector<ValueError>& errors) {
+  std::map<int, std::string> senders;  // by number
+  for (const auto& [key, number] : send_as.items()) {
+    const std::string path =
+        absl::StrCat(at, config::FormatPointer(std::vector<std::string>{key}));
+    if (!CheckUniverse(key, path, universes, errors)) continue;
+    const auto [other, first] = senders.try_emplace(number.get<int>(), key);
+    if (first) continue;
+    errors.push_back(
+        {.path = path,
+         .code = "same_number",
+         .message = absl::StrCat("universe ", other->second, " is sent as ",
+                                 other->first, " already"),
+         .params = {{"number", other->first}, {"universe", other->second}}});
+  }
+}
+
+// The checks of a DMX-family output's node; DMX512 has no `loss_action` and
+// no `send_as`.
 std::function<std::vector<ValueError>(const Json&)> CheckOutput(
     std::string path, Universes universes) {
   return [path = std::move(path), universes](const Json& output) {
     std::vector<ValueError> errors;
     CheckRanges(output["ranges"], absl::StrCat(path, "/ranges"), universes,
                 output.value("loss_action", "hold") == "release", errors);
+    CheckSendAs(output.value("send_as", Json::object()),
+                absl::StrCat(path, "/send_as"), universes, errors);
     const int min = output["min_rate"].get<int>();
     const int max = output["max_rate"].get<int>();
     CheckRates(min, max, absl::StrCat(path, "/min_rate"), errors);
     for (const auto& [key, own] : output["universes"].items()) {
-      const std::string at = absl::StrCat(
-          path, "/rates", config::FormatPointer(std::vector<std::string>{key}));
+      const std::string at =
+          absl::StrCat(path, "/universes",
+                       config::FormatPointer(std::vector<std::string>{key}));
       if (!CheckUniverse(key, at, universes, errors)) continue;
       CheckRates(own.value("min_rate", min), own.value("max_rate", max), at,
                  errors);
@@ -272,6 +314,16 @@ std::function<std::vector<ValueError>(const Json&)> CheckEventOutput(
     }
     return errors;
   };
+}
+
+UniverseMap ToUniverseMap(const Json& send_as) {
+  std::map<uint16_t, uint16_t> numbers;
+  for (const auto& [key, number] : send_as.items()) {
+    int universe = 0;  // checked: a number
+    if (!absl::SimpleAtoi(key, &universe)) continue;
+    numbers[static_cast<uint16_t>(universe)] = number.get<uint16_t>();
+  }
+  return UniverseMap(numbers);
 }
 
 RangeTables ToRanges(const Json& ranges) {
@@ -600,7 +652,9 @@ std::vector<Node> Nodes() {
                     {"loss_action", "hold", LossActionSchema(),
                      Into(&Settings::sacn_loss_action, ToLossAction)},
                     {"ranges", none, RangesSchema(kSacnUniverses),
-                     Into(&Settings::sacn_ranges, ToRanges)}},
+                     Into(&Settings::sacn_ranges, ToRanges)},
+                    {"send_as", none, SendAsSchema(kSacnUniverses),
+                     Into(&Settings::sacn_send_as, ToUniverseMap)}},
        .error_codes = rate_errors,
        .check = CheckOutput("/outputs/sacn", kSacnUniverses)},
       {.path = "/outputs/artnet",
@@ -614,6 +668,8 @@ std::vector<Node> Nodes() {
                      Into(&Settings::artnet_loss_action, ToLossAction)},
                     {"ranges", none, RangesSchema(kPortAddresses),
                      Into(&Settings::artnet_ranges, ToRanges)},
+                    {"send_as", none, SendAsSchema(kPortAddresses),
+                     Into(&Settings::artnet_send_as, ToUniverseMap)},
                     {"sync", defaults.artnet_sync,
                      Flag("Broadcast an ArtSync after each round of ArtDmx."),
                      Into(&Settings::artnet_sync)},

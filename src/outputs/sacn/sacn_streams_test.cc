@@ -95,6 +95,31 @@ TEST_F(SacnStreamsTest, SendsTheFirstUpdateAtOnceAsAFullUniverse) {
   EXPECT_THAT(d.slots().subspan(49, 75), Each(9));
 }
 
+TEST_F(SacnStreamsTest, SendsAUniverseUnderItsNumberOnTheNetwork) {
+  SacnConfig config{.cid = SacnCid(kServerId, "main")};
+  config.send_as = UniverseMap({{1, 101}});
+  std::vector<uint16_t> asked;  // whose rates
+  config.stream.policy = [&asked](uint16_t universe) {
+    asked.push_back(universe);
+    return UniversePolicy{};
+  };
+  SacnStreams streams(std::move(config), sender_, metrics_);
+  const std::vector<uint8_t> values = {9};
+  ASSERT_TRUE(streams.Apply(kSource, Channels(1, 1, values, true)).ok());
+  streams.Tick(kStart);
+  ASSERT_EQ(sender_.sent.size(), 1u);
+  EXPECT_EQ(sender_.sent[0].to, (Ipv4Endpoint{{239, 255, 0, 101}, 5568}));
+  EXPECT_EQ(View(sender_.sent[0]).universe(), 101);
+  EXPECT_THAT(asked, ElementsAre(1));
+
+  // Its levels would mix with those of universe 1.
+  EXPECT_THAT(
+      wsc::GetErrorCode(streams.Apply(kSource, Channels(101, 1, values))),
+      Optional(wsc::ErrorCode::kConfigError));
+  EXPECT_TRUE(streams.Apply(kSource, Channels(2, 1, values)).ok());
+  EXPECT_EQ(streams.stream_count(), 2u);
+}
+
 TEST_F(SacnStreamsTest, PortZeroMeansTheSacnPort) {
   const std::vector<uint8_t> values = {1};
   const std::array<uint8_t, 6> no_port = {10, 0, 0, 7, 0, 0};

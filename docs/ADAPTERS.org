@@ -24,7 +24,7 @@ class OutputAdapter {
 |---------+---------------+-----------------------------------------+-------------------------------+------------------------------------------------------------------------------------------|
 |         |               |                                         |                               | <40>                                                                                     |
 | sACN    | cyclic        | UDP 5568, multicast/unicast             | 1 s / 44 Hz                   | TD port 0 means 5568; priority from TD =PRIORITY= (default 100), sync, termination (3 pkts); =MC= -> multicast, on every interface that can broadcast |
-| Art-Net | cyclic        | UDP 6454, uni/broadcast                 | 1 s / 44 Hz                   | ArtDmx, optional ArtSync, ArtTimeCode, ArtPoll; universe = Port-Address (D-37); =MC= -> broadcast (D-38) |
+| Art-Net | cyclic        | UDP 6454, uni/broadcast                 | 1 s / 44 Hz                   | ArtDmx, optional ArtSync, ArtTimeCode, ArtPoll; universe = Port-Address (D-37, D-53); =MC= -> broadcast (D-38) |
 | USB DMX | cyclic        | USB serial widget (TD iface USB/SERIAL) | 1 s / 44 Hz (Open DMX: 30 Hz) | per widget type, see USB DMX widgets                                                     |
 | OSC     | event         | UDP                                     | n/a / 250 Hz                  | target mapping, see below                                                                |
 | MIDI    | event         | libremidi (D-43)                        | n/a / 250 Hz, line speed      | notes, CC, MSC, MTC; target mapping                                                      |

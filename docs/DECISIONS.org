@@ -231,7 +231,7 @@ The universe each port plays is the server node's configuration, keyed by USB se
 :DATE: 2026-12-10
 :STATUS: confirmed
 :END:
-For TD protocol ARTNET, the =STREAM_CHANNELS= universe is the 15-bit Port-Address (Net, Sub-Net, Universe) as-is: 0-32767, low byte in SubUni, high byte in Net. The spec does not say how a WSC universe maps to Art-Net; the upstream JS server writes it the same way, so the two gateways drive the same Art-Net universe for the same packet. Consoles that number Art-Net universes from 1 must subtract one. Raised upstream (WSC_UPSTREAM.org).
+For TD protocol ARTNET, the =STREAM_CHANNELS= universe is the 15-bit Port-Address (Net, Sub-Net, Universe) as-is: 0-32767, low byte in SubUni, high byte in Net. The spec does not say how a WSC universe maps to Art-Net; the upstream JS server writes it the same way, so the two gateways drive the same Art-Net universe for the same packet. Consoles that number Art-Net universes from 1 must subtract one, or the server does it with =send_as= (D-53). Raised upstream (WSC_UPSTREAM.org).
 
 * D-38 Art-Net broadcasts by default, Art-Net 4 to the letter on request
 :PROPERTIES:
@@ -467,3 +467,14 @@ The key of a setting does not name its unit; the schema has it as =x-unit=. The 
 *Costs.* A number in =config.json= or in a =curl= command no longer shows its unit. The program grows by the texts of each language. Whoever changes an English text changes its translations too.
 
 *Alternatives.* An address of its own for these texts: clients must put two answers together. Translations in the apps: an app may meet a server with settings that it has no texts for, and other clients get none.
+
+* D-53 A map per output for the numbers of the universes
+:PROPERTIES:
+:DATE: 2026-12-29
+:STATUS: confirmed
+:END:
+=send_as= of the sACN and the Art-Net output gives single universes another number on the network, for devices whose numbers cannot be changed. The number is chosen when a stream starts, as part of its address; all else goes by the universe that the consoles use, so an operator sees one number everywhere. No two universes may get the same number, since a receiver would get the levels of both in turn.
+
+*Costs.* The numbers that come from the network, such as those of Art-Net nodes and RDM gateways, are not those of the consoles where a map is set. RDM requests are not affected: they name a device by its ID.
+
+*Alternatives.* A map per address, for two nodes that both expect universe 0: more to set up, and nobody needs it yet; it can be added beside the one per output. An offset for the whole output: too little for devices with numbers here and there. A change without a restart: the old streams would have to be ended and their merge moved.

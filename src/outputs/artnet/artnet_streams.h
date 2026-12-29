@@ -24,6 +24,7 @@
 #include "src/outputs/device_table.h"
 #include "src/platform/ip_address.h"
 #include "src/shaping/source_id.h"
+#include "src/shaping/universe_map.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
 #include "src/shaping/universe_streams.h"
@@ -37,6 +38,8 @@ constexpr absl::Duration NodeTimeout(absl::Duration poll_interval) {
 
 struct ArtNetConfig {
   UniverseStreamConfig stream = {};
+  // The WSC universes that go out under another number.
+  UniverseMap send_as = {};
   // Broadcast an ArtSync after each round of ArtDmx, so that nodes in sync
   // mode output all universes of the round together.
   bool sync = false;
@@ -65,10 +68,10 @@ struct ArtNetConfig {
 
 // The streams of one Art-Net output: per (destination, Port-Address) the
 // merge of its sources and a latest-value slot (UniverseStream,
-// DATAPATH.org). The WSC universe is the 15-bit Port-Address. Timecode goes
-// out as it comes, and is never repeated: one that stopped must look so. Pure
-// logic: the caller supplies the time and runs Tick(). Not thread-safe: lives
-// on a strand.
+// DATAPATH.org). The WSC universe is the 15-bit Port-Address, unless
+// `send_as` has another. Timecode goes out as it comes, and is never repeated:
+// one that stopped must look so. Pure logic: the caller supplies the time and
+// runs Tick(). Not thread-safe: lives on a strand.
 class ArtNetStreams {
  public:
   using Config = ArtNetConfig;
@@ -119,7 +122,7 @@ class ArtNetStreams {
  private:
   struct Key {
     std::optional<Ipv4Endpoint> destination;  // none: MC, see SendToAll
-    uint16_t port_address;
+    uint16_t port_address;                    // on the network
 
     friend bool operator==(const Key&, const Key&) = default;
     template <typename H>

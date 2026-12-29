@@ -45,9 +45,12 @@ absl::Status SacnStreams::Apply(SourceId source, const wsc::Packet& packet) {
                                 e131::kMaxUniverse));
   }
 
-  Key key{.destination = {}, .universe = channels->universe};
+  const absl::StatusOr<uint16_t> sent_as =
+      config_.send_as.Of(channels->universe);
+  if (!sent_as.ok()) return sent_as.status();
+  Key key{.destination = {}, .universe = *sent_as};
   if ((packet.header.flags & wsc::flags::kMulticast) != 0) {
-    key.destination = {.address = e131::MulticastAddress(channels->universe),
+    key.destination = {.address = e131::MulticastAddress(*sent_as),
                        .port = e131::kPort};
   } else if (td.addr_type == wsc::AddrType::kIpv4) {
     key.destination = EndpointOf(td.addr_data, e131::kPort);
@@ -61,10 +64,10 @@ absl::Status SacnStreams::Apply(SourceId source, const wsc::Packet& packet) {
                                 e131::kMaxPriority));
   }
 
-  return streams_.Apply(key, source, priority, *channels, [&key] {
+  return streams_.Apply(key, source, priority, *channels, [&] {
     const std::string where = ToString(key.destination);
     return decltype(streams_)::Start{
-        .name = {.output = {}, .where = where, .universe = key.universe},
+        .name = {.output = {}, .where = where, .universe = channels->universe},
         .instance = where,
         .state = {}};
   });

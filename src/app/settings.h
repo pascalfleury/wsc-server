@@ -23,6 +23,7 @@
 #include "src/outputs/osc/osc_map.h"
 #include "src/platform/net_interfaces.h"
 #include "src/rdmnet/broker_finder.h"
+#include "src/shaping/universe_map.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
 #include "src/translators/sacn/sacn_to_wsc.h"
@@ -350,6 +351,10 @@ struct Settings {
   RangeTables sacn_ranges;
   RangeTables artnet_ranges;
   RangeTables dmx512_ranges;
+  // The numbers of single universes on the network, where they are not those
+  // of the consoles (D-53).
+  UniverseMap sacn_send_as;
+  UniverseMap artnet_send_as;
   // Where OSC messages go, by WSC address (D-24).
   std::vector<OscMapping> osc_map;
   // MIDI port names by the consoles' port_index, and what goes there.

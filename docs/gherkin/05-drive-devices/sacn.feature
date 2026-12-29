@@ -126,3 +126,37 @@ Feature: sACN (E1.31) output
       When client A sends STREAM_CHANNELS(universe 5, level 100) for SACN over UDP at 192.0.2.1:5568 with ACK = 1
       Then client A gets STATE_ANSWER(SUCCESS)
       And "/info/metrics/since_start/outputs/sacn/send_errors" is at least 1
+
+  Rule: Universes with another number on the network
+
+    @F-17 @D-53
+    Scenario Outline: A universe is sent under the number of the map: <output>
+      Given the setting "/outputs/<output>/send_as" is {"5": 105}
+      When client A sends <name> 5 by <how> with level 100
+      And client A sends <name> 6 by <how> with level 60
+      Then <name> 105 by <how> gets level 100
+      And <name> 6 by <how> gets level 60
+      And nothing is sent to <name> 5 by <how>
+      And "/info/metrics/since_start/outputs/<output>/send_errors" is 0
+
+      Examples:
+        | output | name                 | how       |
+        | sacn   | sACN universe        | multicast |
+        | artnet | Art-Net Port-Address | broadcast |
+
+    @F-17 @D-53
+    Scenario: A universe whose number another one has is refused
+      Given the setting "/outputs/sacn/send_as" is {"5": 105}
+      When client A sends STREAM_CHANNELS(universe 105, level 100) for SACN over UDP with MC = 1
+      Then client A gets STATE_ERROR(CONFIG_ERROR)
+
+    @F-71 @D-53
+    Scenario Outline: Maps that are refused: <value>
+      When a client sets "/outputs/sacn/send_as" to <value>
+      Then the change is refused with the code <code>
+
+      Examples:
+        | value              | code         |
+        | {"1": 5, "2": 5}   | same_number  |
+        | {"0": 5}           | bad_universe |
+        | {"1": 64000}       | maximum      |

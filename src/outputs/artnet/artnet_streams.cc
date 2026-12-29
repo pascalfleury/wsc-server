@@ -110,14 +110,17 @@ absl::Status ArtNetStreams::Apply(SourceId source, const wsc::Packet& packet) {
     return Invalid(absl::StrCat("Art-Net universe ", channels->universe,
                                 " is not in 0-", artnet::kMaxPortAddress));
   }
-  const Key key{.destination = to, .port_address = channels->universe};
+  const uint16_t universe = channels->universe;
+  const absl::StatusOr<uint16_t> port_address = config_.send_as.Of(universe);
+  if (!port_address.ok()) return port_address.status();
+  const Key key{.destination = to, .port_address = *port_address};
   const uint8_t priority = wsc::PriorityOf(td).value_or(kDefaultPriority);
 
-  RETURN_IF_ERROR(streams_.Apply(key, source, priority, *channels, [&key] {
+  RETURN_IF_ERROR(streams_.Apply(key, source, priority, *channels, [&] {
     const std::string where =
         key.destination ? ToString(*key.destination) : "all";
     return decltype(streams_)::Start{
-        .name = {.output = {}, .where = where, .universe = key.port_address},
+        .name = {.output = {}, .where = where, .universe = universe},
         .instance = where,
         .state = 0};
   }));

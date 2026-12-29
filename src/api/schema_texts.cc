@@ -49,6 +49,7 @@ constexpr auto kTitles =
          {"rdmnet_broker", "RDMnet Broker"},
          {"running", "Running value"},
          {"saved", "Saved value"},
+         {"send_as", "Send as universe"},
          {"strict", "Strict Art-Net 4"},
          {"sync", "ArtSync"}});
 

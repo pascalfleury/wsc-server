@@ -116,6 +116,25 @@ TEST_F(ArtNetStreamsTest, SendsTheFirstUpdateAtOnceAsAFullUniverse) {
   EXPECT_THAT(d.slots().subspan(49, 75), Each(9));
 }
 
+TEST_F(ArtNetStreamsTest, SendsAUniverseUnderItsNumberOnTheNetwork) {
+  ArtNetConfig config = Config(/*strict=*/true);
+  config.send_as = UniverseMap({{1, 0}, {2, 1}});
+  ArtNetStreams streams(config, sender_, metrics_);
+  const std::vector<uint8_t> values = {9};
+  // The nodes know only the number on the network.
+  streams.OnPollReply({.ip = {10, 0, 0, 5}, .port_addresses = {0}}, kStart);
+  ASSERT_TRUE(streams.Apply(kSource, Channels(1, 1, values, true)).ok());
+  streams.Tick(kStart);
+  ASSERT_EQ(sender_.sent.size(), 1u);
+  EXPECT_EQ(sender_.sent[0].to, (Ipv4Endpoint{{10, 0, 0, 5}, 6454}));
+  EXPECT_EQ(View(sender_.sent[0]).port_address(), 0);
+
+  // Its levels would mix with those of universe 1.
+  EXPECT_EQ(wsc::GetErrorCode(streams.Apply(kSource, Channels(0, 1, values))),
+            wsc::ErrorCode::kConfigError);
+  EXPECT_TRUE(streams.Apply(kSource, Channels(3, 1, values)).ok());
+}
+
 TEST_F(ArtNetStreamsTest, PortZeroMeansTheArtNetPort) {
   const std::vector<uint8_t> values = {1};
   const std::array<uint8_t, 6> no_port = {10, 0, 0, 9, 0, 0};

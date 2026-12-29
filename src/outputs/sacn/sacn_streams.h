@@ -19,6 +19,7 @@
 #include "src/metrics/metrics.h"
 #include "src/outputs/datagram_sender.h"
 #include "src/shaping/source_id.h"
+#include "src/shaping/universe_map.h"
 #include "src/shaping/universe_merge.h"
 #include "src/shaping/universe_stream.h"
 #include "src/shaping/universe_streams.h"
@@ -29,6 +30,8 @@ struct SacnConfig {
   Uuid cid;  // SacnCid(); one per output (D-28)
   std::string source_name = "wsc-server";
   UniverseStreamConfig stream = {};
+  // The WSC universes that go out under another number.
+  UniverseMap send_as = {};
   // Streams at once; a held stream lives until a user ends it.
   Live<size_t> max_streams = 1024;
 };
@@ -82,7 +85,7 @@ class SacnStreams {
  private:
   struct Key {
     Ipv4Endpoint destination;
-    uint16_t universe;
+    uint16_t universe;  // on the network
 
     friend bool operator==(const Key&, const Key&) = default;
     template <typename H>
