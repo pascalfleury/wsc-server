@@ -4,6 +4,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+
+* 0.4.9 (2026-12-29)
 - The checks on GitHub run clang-tidy in three jobs of its own, beside the sanitizer tests; nothing changes in the server.
 - The web page shows only the switch of sACN, sACN input, Art-Net or RDM while that is off; the settings stay.
 - sACN output and sACN input can be switched off (=/outputs/sacn/enabled=, =/inputs/sacn/enabled=). Art-Net that is off has no RDM through its gateways any more.
