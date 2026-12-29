@@ -261,11 +261,7 @@ class ServerPanes {
             _form(
               _inOrder(_flow.settings(Part.relay).keys, const [
                 ('/outputs/wsc/find_peers', '', 'Find peers'),
-                (
-                  '/limits/next_hop_silence',
-                  '',
-                  'Disconnect if silent for more than',
-                ),
+                ('/limits/next_hop_silence', '', 'Disconnect silence'),
                 ('/outputs/wsc/next', null, null),
               ]),
             ),

@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The web page calls the time after which the next server counts as lost "Disconnect silence"; its tooltip explains it.
 - The web page opens with the tab Status, which is the first again; WSC comes second.
 
 * 0.4.9 (2026-12-29)
