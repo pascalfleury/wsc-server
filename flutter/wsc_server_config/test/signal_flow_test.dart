@@ -176,4 +176,20 @@ void main() {
       expect(find.textContaining('Tap a box'), findsOneWidget);
     });
   }
+
+  testWidgets('the boxes grow with the text', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Scaffold(
+            body: SingleChildScrollView(
+              child: SignalFlow(ServerTrees(const {'cfg': {}, 'info': {}})),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

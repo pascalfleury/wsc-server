@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:wsc_server_config/wsc_server_config.dart';
 
 import 'server_address.dart';
+import 'text_spacing.dart';
 
 void main(List<String> arguments) {
   // In a browser, the page comes from the server that it configures.
@@ -39,6 +40,7 @@ class WebApp extends StatelessWidget {
       colorSchemeSeed: Colors.indigo,
       brightness: Brightness.dark,
     ),
+    builder: (context, child) => TextSpacing(child: child!),
     home: Scaffold(
       body: SafeArea(child: WscServerConfig(server: server)),
     ),

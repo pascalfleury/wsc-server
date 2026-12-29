@@ -309,8 +309,7 @@ class SignalFlow extends StatefulWidget {
 }
 
 class _SignalFlowState extends State<SignalFlow> {
-  static const _rowHeight = 68.0;
-  static const _boxHeight = 52.0;
+  static const _gap = 16.0;
 
   Part? _selected;
 
@@ -319,24 +318,30 @@ class _SignalFlowState extends State<SignalFlow> {
     final state = FlowState(widget.trees);
     final colors = Theme.of(context).colorScheme;
     final selected = _selected;
+    // Two lines of text, which the user may have enlarged.
+    final boxHeight = math.max(
+      52.0,
+      MediaQuery.textScalerOf(context).scale(40),
+    );
+    final rowHeight = boxHeight + _gap;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth.clamp(620.0, 1000.0);
-            final box = Size(width * 0.25, _boxHeight);
+            final box = Size(width * 0.25, boxHeight);
             Rect place(Part part) =>
                 Offset(
                   part.column * (width - box.width) / 2,
-                  part.row * _rowHeight,
+                  part.row * rowHeight,
                 ) &
                 box;
             return SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SizedBox(
                 width: width,
-                height: 7 * _rowHeight + _boxHeight,
+                height: 7 * rowHeight + boxHeight,
                 child: CustomPaint(
                   painter: _LinkPainter(state, selected, place, colors),
                   child: Stack(

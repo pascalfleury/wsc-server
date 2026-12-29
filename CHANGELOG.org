@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- Fixed: the lines of the web page were far apart in a Firefox that zooms only the text, at some zoom levels.
 - The titles and tabs of the web page are in medium weight, as in the Linux app: the page brings the fonts for it.
 - The web page changes the settings: tabs for DMX, OSC, MIDI and WSC with a pane for each output and device, and buttons to rename, restart and set up the server.
 - The web page can also be built as a Linux app, which takes the address of the server: =wsc-server-config 10.0.0.1:4516= (=flutter/README.md=).
