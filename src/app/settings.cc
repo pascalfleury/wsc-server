@@ -620,7 +620,11 @@ std::vector<Node> Nodes() {
                     {"strict", defaults.artnet_strict,
                      Flag("Follow Art-Net 4 to the letter instead of doing as "
                           "QLC+ does."),
-                     Into(&Settings::artnet_strict)}},
+                     Into(&Settings::artnet_strict)},
+                    {"rdm", defaults.artnet_rdm,
+                     Flag("Use RDM through the Art-Net gateways when "
+                          "/outputs/rdm/enabled is set."),
+                     Into(&Settings::artnet_rdm)}},
        .error_codes = rate_errors,
        .check = CheckOutput("/outputs/artnet", kPortAddresses)},
       {.path = "/outputs/wsc",

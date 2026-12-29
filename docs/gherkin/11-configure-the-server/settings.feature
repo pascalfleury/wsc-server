@@ -249,6 +249,7 @@ Feature: Settings
         | /outputs/artnet/loss_action   | "hold"  | "release" | "stop"    | enum |
         | /outputs/artnet/sync          | false   | true      | 1         | type |
         | /outputs/artnet/strict        | false   | true      | 1         | type |
+        | /outputs/artnet/rdm           | true    | false     | 1         | type |
         | /outputs/artnet/partial_dmx   | false   | true      | 1         | type |
         | /outputs/dmx512/partial_dmx   | false   | true      | 1         | type |
         | /outputs/rdm/enabled          | false   | true      | 1         | type |

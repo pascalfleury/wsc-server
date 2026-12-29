@@ -430,14 +430,15 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
       ArtNetBroadcasts(network->interfaces);
   // Art-Net output works without it, though strict mode then finds no
   // nodes; another program may hold the port.
+  const bool artnet_rdm_on = settings_.rdm_enabled && settings_.artnet_rdm;
   absl::StatusOr<std::unique_ptr<ArtNetListener>> artnet_listener =
-      ArtNetListener::Create(io.get_executor(),
-                             {.poll_to = artnet_broadcasts,
-                              .poll_interval = live_->artnet_poll,
-                              .strict = settings_.artnet_strict,
-                              .always_poll = settings_.rdm_enabled ||
-                                             (settings_.artnet_enabled &&
-                                              settings_.discovery_enabled)});
+      ArtNetListener::Create(
+          io.get_executor(),
+          {.poll_to = artnet_broadcasts,
+           .poll_interval = live_->artnet_poll,
+           .strict = settings_.artnet_strict,
+           .always_poll = artnet_rdm_on || (settings_.artnet_enabled &&
+                                            settings_.discovery_enabled)});
   const bool listening = artnet_listener.ok();
   const NetworkInterfaces::Follower listener_follows = network_.Follow(
       [&artnet_listener, listening](const NetworkInterfaces::Current& now) {
@@ -512,7 +513,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
   ArtNetListenerEvents artnet_events;
   std::optional<usb_dmx::RdmListener> usb_events;
   if (settings_.rdm_enabled) {
-    if (listening) {
+    if (artnet_rdm_on && listening) {
       artnet_rdm.emplace(rdm, **artnet_listener, settings_.rdm_excluded,
                          live_->rdm_devices, metrics_);
       artnet_events.on_tod = [&artnet_rdm](const auto& from, const auto& tod) {
@@ -522,7 +523,7 @@ absl::StatusOr<App::Outcome> App::RunGeneration() {
                                            const auto& packet) {
         artnet_rdm->OnRdm(from, packet);
       };
-    } else {
+    } else if (artnet_rdm_on) {
       LOG(WARNING) << "no RDM through Art-Net: it needs the Art-Net port";
     }
     usb_rdm.emplace(rdm, usb_dmx, metrics_);

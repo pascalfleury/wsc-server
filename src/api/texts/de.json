@@ -208,6 +208,7 @@
   "The levels sent when the sources are lost, one per channel.": "Die Werte, die beim Ausfall der Quellen gesendet werden, einer je Kanal.",
   "The level of a channel.": "Der Wert eines Kanals.",
   "Follow Art-Net 4 to the letter instead of doing as QLC+ does.": "Hält sich genau an Art-Net 4, statt es wie QLC+ zu machen.",
+  "Use RDM through the Art-Net gateways when /outputs/rdm/enabled is set.": "Benutzt RDM über die Art-Net-Gateways, wenn /outputs/rdm/enabled gesetzt ist.",
   "Broadcast an ArtSync after each round of ArtDmx.": "Sendet nach jeder Runde ArtDmx ein ArtSync als Broadcast.",
   "Per universe, what replaces max_rate, min_rate and partial_dmx of the output, for example for a device that cannot keep up. What is left out is the output's.": "Je Universum, was max_rate, min_rate und partial_dmx des Ausgangs ersetzt, zum Beispiel für ein Gerät, das nicht nachkommt. Was fehlt, gilt wie beim Ausgang.",
   "Which MIDI message a WSC cue or parameter becomes. The first entry that matches is used. Cues for protocol MSC use the msc entries; without one, lighting.cue.42 becomes MSC cue 42 for all lighting devices. Everything else without an entry is refused.": "Welche MIDI-Meldung aus einem WSC-Cue oder -Parameter wird. Der erste passende Eintrag gilt. Cues für das Protokoll MSC benutzen die Einträge mit msc; ohne einen wird aus lighting.cue.42 der MSC-Cue 42 für alle Lichtgeräte. Alles andere ohne Eintrag wird abgelehnt.",

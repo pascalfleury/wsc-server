@@ -72,6 +72,15 @@ Feature: RDM devices are found and watched
       Then "/info/rdm/devices" has 1 entries
       And the gateway is asked for no table of Port-Address 5
 
+    @F-43
+    Scenario: Art-Net without RDM
+      Given the setting "/outputs/artnet/rdm" is false
+      And the setting "/outputs/rdm/enabled" is true
+      And an Art-Net gateway at the Port-Addresses 5 and 6 with one RDM device each
+      And "/info/artnet/devices" has 1 entries
+      When nothing changes for 1 seconds
+      Then the node is asked for no table
+
     @D-48
     Scenario: Too many devices
       A table that would make more is dropped.

@@ -125,7 +125,7 @@ A transition bridge: lets existing sACN consoles drive the gateway until they sp
 
 ** RDM module (both directions)
 RDM is request/response and doesn't fit the stream/feedback split, so it is one module (=src/outputs/rdm/=) that owns all RDM mechanics (D-18):
-- off until configured (=/outputs/rdm/enabled=); then the Art-Net listener polls all the time, not only while Art-Net streams run, and the USB DMX drivers look for devices;
+- off until configured (=/outputs/rdm/enabled=); then the Art-Net listener polls all the time (unless =/outputs/artnet/rdm= is false), not only while Art-Net streams run, and the USB DMX drivers look for devices;
 - receives =RDM_*= and =DISCOVER= queries (=EXT=, CODEC.org) from the router;
 - per port: one request in flight, up to 64 that wait, a transaction number per try, three tries of 1 s. A late answer to an earlier try counts;
 - ACK_TIMER: waits the device's estimated time, then fetches the answer with =QUEUED_MESSAGE=, without involving the console. The port serves other devices meanwhile; requests to one device stay in order. When the device queued nothing, a GET is sent again; a SET never is, since it could act twice;
@@ -158,7 +158,7 @@ The server is one RDMnet controller (=src/rdmnet/=, D-45) and keeps a TCP connec
 | Art-Net        | our code (ArtRdm, ArtTod*)                                                                  | polling =QUEUED_MESSAGE=, one device per port each second                      |
 | USB/serial DMX | our code, per widget                                                                        | the same; RDM traffic lowers the DMX refresh rate on that line                 |
 | RDMnet         | ETCLabs/RDMnet C library (Apache-2.0, E1.33-2019, Win/macOS/Linux, EtcPal), Controller role | unsolicited RDM responses pushed by devices through the Broker, no polling     |
-- RDM can be switched off per port (=/outputs/rdm/exclude= for Art-Net, =rdm= of a device in =/usb_dmx/devices=; some older fixtures misbehave on RDM traffic).
+- RDM can be switched off for Art-Net as a whole (=/outputs/artnet/rdm=) and per port (=/outputs/rdm/exclude= for Art-Net, =rdm= of a device in =/usb_dmx/devices=; some older fixtures misbehave on RDM traffic).
 - The server does not run its own Broker or an RDMnet Gateway role for its DMX ports (not needed to talk to RDMnet devices; can be added later from the same library).
 
 * Downstream discovery
