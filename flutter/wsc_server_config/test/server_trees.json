@@ -16,6 +16,7 @@
     "port": 0
    },
    "sacn": {
+    "enabled": true,
     "routes": []
    }
   },
@@ -48,10 +49,10 @@
     "poll_interval": 2500,
     "ranges": {},
     "rdm": true,
+    "send_as": {},
     "strict": false,
     "sync": false,
-    "universes": {},
-    "send_as": {}
+    "universes": {}
    },
    "dmx512": {
     "max_rate": 44,
@@ -79,14 +80,15 @@
     "rdmnet_scope": "default"
    },
    "sacn": {
+    "enabled": true,
     "loss_action": "hold",
     "max_rate": 44,
     "merge": "htp",
     "min_rate": 1,
     "partial_dmx": false,
     "ranges": {},
-    "universes": {},
-    "send_as": {}
+    "send_as": {},
+    "universes": {}
    },
    "wsc": {
     "find_peers": false,
@@ -441,6 +443,12 @@
      "sacn": {
       "additionalProperties": false,
       "properties": {
+       "enabled": {
+        "description": "Receive sACN for the routes, and look for its sources.",
+        "title": "Enabled",
+        "type": "boolean",
+        "x-restart": true
+       },
        "routes": {
         "description": "<in>:<output>/<out> sends input universe <in> on as universe <out> of an output: sacn (the default: <in>:<out>), artnet or dmx512 (USB DMX ports). sacn is sent multicast and artnet to every node, or both unicast with @a.b.c.d[:port] at the end.",
         "items": {
@@ -1387,6 +1395,12 @@
      "sacn": {
       "additionalProperties": false,
       "properties": {
+       "enabled": {
+        "description": "Send sACN; off, a next hop (/outputs/wsc/next) gets it instead.",
+        "title": "Enabled",
+        "type": "boolean",
+        "x-restart": true
+       },
        "loss_action": {
         "description": "What a universe does when its last source is lost: hold (keep sending the last levels) or release (stop).",
         "enum": [

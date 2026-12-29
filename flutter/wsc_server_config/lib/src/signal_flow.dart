@@ -202,11 +202,26 @@ class FlowState {
     return found;
   }
 
+  /// Whether the user switched [part] off: then nothing shows it.
+  bool isHidden(Part part) => switch (part) {
+    Part.sacnInput => running('/inputs/sacn/enabled') == false,
+    Part.sacn ||
+    Part.sacnReceivers => running('/outputs/sacn/enabled') == false,
+    Part.artnet ||
+    Part.artnetNodes => running('/outputs/artnet/enabled') == false,
+    Part.rdm => running('/outputs/rdm/enabled') == false,
+    _ => false,
+  };
+
+  /// The links between parts that are not hidden.
+  Iterable<Link> get shown =>
+      links.where((link) => !isHidden(link.from) && !isHidden(link.to));
+
   /// Whether [part] takes part: is on, and has something to do.
   bool isOn(Part part) => switch (part) {
-    Part.sacnInput => _routes.isNotEmpty,
-    Part.artnet => running('/outputs/artnet/enabled') != false,
-    Part.artnetNodes => isOn(Part.artnet) || _artnetRdm,
+    Part.sacnInput => !isHidden(part) && _routes.isNotEmpty,
+    Part.sacn || Part.sacnReceivers => !isHidden(part),
+    Part.artnet || Part.artnetNodes => !isHidden(part),
     Part.dmx512 || Part.usbDevices => _size('/usb_dmx/devices') > 0,
     Part.midi => _size('/outputs/midi/ports') > 0,
     Part.midiDevices => isOn(Part.midi) || _size('/inputs/midi/ports') > 0,
@@ -235,13 +250,13 @@ class FlowState {
       _ => 'all networks',
     },
     Part.sacn => _universes('sacn'),
-    Part.artnet => isOn(part) ? _universes('artnet') : 'off',
+    Part.artnet => _universes('artnet'),
     Part.dmx512 => isOn(part) ? _universes('dmx512') : 'no universes set',
     Part.osc => _count(_length(running('/outputs/osc/map')), 'map entry'),
     Part.midi =>
       '${_count(_size('/outputs/midi/ports'), 'port')}, '
           '${_count(_length(running('/outputs/midi/map')), 'map entry')}',
-    Part.rdm => isOn(part) ? _count(_found('rdm'), 'device') : 'off',
+    Part.rdm => _count(_found('rdm'), 'device'),
     Part.relay => switch ((_peers, _next)) {
       (0, '') => 'no other server',
       (final n, '') => 'to ${_count(n, 'server')}',
@@ -257,7 +272,9 @@ class FlowState {
   };
 
   bool get _artnetRdm =>
-      isOn(Part.rdm) && running('/outputs/artnet/rdm') != false;
+      isOn(Part.rdm) &&
+      isOn(Part.artnet) &&
+      running('/outputs/artnet/rdm') != false;
 
   int get _peers => _length(_trees['/info/peers']);
 
@@ -317,7 +334,10 @@ class _SignalFlowState extends State<SignalFlow> {
   Widget build(BuildContext context) {
     final state = FlowState(widget.trees);
     final colors = Theme.of(context).colorScheme;
-    final selected = _selected;
+    final selected = switch (_selected) {
+      final part? when !state.isHidden(part) => part,
+      _ => null,
+    };
     // Two lines of text, which the user may have enlarged.
     final boxHeight = math.max(
       52.0,
@@ -347,10 +367,11 @@ class _SignalFlowState extends State<SignalFlow> {
                   child: Stack(
                     children: [
                       for (final part in Part.values)
-                        Positioned.fromRect(
-                          rect: place(part),
-                          child: _box(part, state, colors),
-                        ),
+                        if (!state.isHidden(part))
+                          Positioned.fromRect(
+                            rect: place(part),
+                            child: _box(part, state, colors),
+                          ),
                     ],
                   ),
                 ),
@@ -367,18 +388,19 @@ class _SignalFlowState extends State<SignalFlow> {
               (LinkKind.feedback, 'back to the consoles'),
               (LinkKind.rdm, 'RDM, both ways'),
             ])
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CustomPaint(
-                    size: const Size(40, 12),
-                    painter: _LegendPainter(kind, colors),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(name),
-                ],
-              ),
-            const Text('Pale: off or not set up'),
+              if (kind != LinkKind.rdm || !state.isHidden(Part.rdm))
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CustomPaint(
+                      size: const Size(40, 12),
+                      painter: _LegendPainter(kind, colors),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(name),
+                  ],
+                ),
+            const Text('Pale: not set up'),
           ],
         ),
         const SizedBox(height: 16),
@@ -464,7 +486,7 @@ class _Details extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(part.title, style: text.titleMedium),
-        for (final link in links)
+        for (final link in state.shown)
           if (link.from == part || link.to == part)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -544,7 +566,7 @@ class _LinkPainter extends CustomPainter {
     // The pale ones first: the others cross over them.
     int rank(Link link) =>
         (isSelected(link) ? 2 : 0) + (state.isActive(link) ? 1 : 0);
-    for (final link in [...links]..sort((a, b) => rank(a) - rank(b))) {
+    for (final link in [...state.shown]..sort((a, b) => rank(a) - rank(b))) {
       final from = place(link.from);
       final to = place(link.to);
       final right = to.left > from.left;

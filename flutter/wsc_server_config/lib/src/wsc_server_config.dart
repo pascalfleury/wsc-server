@@ -131,6 +131,7 @@ class _WscServerConfigState extends State<WscServerConfig> {
 
   Widget _status(ServerTrees trees) {
     const counters = '/info/metrics/since_restart';
+    final flow = FlowState(trees);
     return SelectionArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -161,7 +162,11 @@ class _WscServerConfigState extends State<WscServerConfig> {
                     ('midi', 'MIDI'),
                     ('rdm', 'RDM'),
                   ])
-                    InfoLine(name, packets(trees['$counters/outputs/$output'])),
+                    if (flow.running('/outputs/$output/enabled') != false)
+                      InfoLine(
+                        name,
+                        packets(trees['$counters/outputs/$output']),
+                      ),
                   InfoLine(
                     'Feedback',
                     '${trees['$counters/feedback/received'] ?? 0} received, '

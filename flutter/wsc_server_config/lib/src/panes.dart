@@ -118,11 +118,7 @@ class ServerPanes {
   final FlowState _flow;
 
   /// The settings of [part] whose path starts with [under].
-  List<Setting> _settings(
-    Part part, {
-    String under = '/',
-    Map<String, String> notes = const {},
-  }) {
+  List<Setting> _settings(Part part, {String under = '/'}) {
     // The switch of the whole part first, the limits last.
     int rank(String path) => path.endsWith('/enabled')
         ? 0
@@ -136,7 +132,7 @@ class ServerPanes {
     return [
       for (final now in [0, 1, 2])
         for (final path in paths)
-          if (rank(path) == now) Setting(connection, path, note: notes[path]),
+          if (rank(path) == now) Setting(connection, path),
     ];
   }
 
@@ -187,9 +183,24 @@ class ServerPanes {
     return others..insert(first < 0 ? others.length : first, sending);
   }
 
-  /// "RDM" of an output: works only while RDM is on at all.
-  String? get _rdmNote =>
-      _flow.isOn(Part.rdm) ? null : 'RDM is off in the RDM settings.';
+  /// Whether the protocol at [path] is on as saved, so that one that waits
+  /// for a restart can be set up. Older servers have no switch for some.
+  bool _isOn(String path) => trees['/cfg$path/enabled'] != false;
+
+  /// The pane of the protocol at [path]: only its switch while it is off.
+  Pane _switched(
+    String path,
+    String title, {
+    List<Widget> found = const [],
+    required List<Setting> settings,
+  }) => Pane(
+    title,
+    children: _isOn(path)
+        ? [...found, _form(settings)]
+        : [
+            _form([Setting(connection, '$path/enabled')]),
+          ],
+  );
 
   Widget wsc() {
     return Panes(
@@ -224,23 +235,23 @@ class ServerPanes {
             ),
           ],
         ),
-        Pane(
+        _switched(
+          '/inputs/sacn',
           'sACN input',
-          children: [
+          found: [
             for (final source in objects(trees['/info/sacn/devices']))
               InfoLine(
                 '${source['name']}',
                 '${valueAt(source, '/address/ip')}, universes '
                     '${describe(valueAt(source, '/details/universes'))}',
               ),
-            _form(
-              _inOrder(_flow.settings(Part.sacnInput).keys, const [
-                ('/limits/sacn_sources', 'Limits', 'Sources'),
-                ('/limits/sacn_discovered', 'Limits', 'Discovered'),
-                ('/inputs/sacn/routes', null, null),
-              ]),
-            ),
           ],
+          settings: _inOrder(_flow.settings(Part.sacnInput).keys, const [
+            ('/inputs/sacn/enabled', null, null),
+            ('/limits/sacn_sources', 'Limits', 'Sources'),
+            ('/limits/sacn_discovered', 'Limits', 'Discovered'),
+            ('/inputs/sacn/routes', null, null),
+          ]),
         ),
       ],
       right: [
@@ -280,6 +291,7 @@ class ServerPanes {
   }
 
   Widget dmx() {
+    final rdm = _isOn('/outputs/rdm');
     const usb = '/usb_dmx/devices';
     final devices = {
       for (final device in objects(trees['/info/usb_dmx/devices']))
@@ -292,17 +304,18 @@ class ServerPanes {
           'DMX settings',
           children: [_form(_settings(Part.sacn, under: '/limits/'))],
         ),
-        Pane(
+        _switched(
+          '/outputs/rdm',
           'RDM settings',
-          children: [
+          found: [
             InfoLine(
               'Connected Broker',
               trees['/info/rdm/rdmnet_broker'] ?? '-',
             ),
             for (final device in objects(trees['/info/rdm/devices']))
               InfoLine('${device['id']}', _rdmPlace(device['address'])),
-            _form(_settings(Part.rdm)),
           ],
+          settings: _settings(Part.rdm),
         ),
         Pane(
           'USB DMX settings',
@@ -319,39 +332,33 @@ class ServerPanes {
         ),
       ],
       right: [
-        Pane(
+        _switched(
+          '/outputs/sacn',
           'sACN',
-          children: [
-            _form(
-              _ofOutput(
-                '/outputs/sacn',
-                'sACN',
-                _settings(Part.sacn, under: '/outputs/'),
-              ),
-            ),
-          ],
+          settings: _ofOutput(
+            '/outputs/sacn',
+            'sACN',
+            _settings(Part.sacn, under: '/outputs/'),
+          ),
         ),
-        Pane(
+        _switched(
+          '/outputs/artnet',
           'Art-Net',
-          children: [
+          found: [
             for (final node in objects(trees['/info/artnet/devices']))
               InfoLine(
                 '${node['name']}',
                 [
                   valueAt(node, '/address/ip'),
-                  if (valueAt(node, '/details/rdm') == true) 'RDM',
+                  if (rdm && valueAt(node, '/details/rdm') == true) 'RDM',
                 ].join(', '),
               ),
-            _form(
-              _ofOutput('/outputs/artnet', 'Art-Net', [
-                ..._settings(
-                  Part.artnet,
-                  notes: {'/outputs/artnet/rdm': ?_rdmNote},
-                ),
-                ..._settings(Part.artnetNodes),
-              ]),
-            ),
           ],
+          settings: _ofOutput('/outputs/artnet', 'Art-Net', [
+            for (final setting in _settings(Part.artnet))
+              if (rdm || setting.path != '/outputs/artnet/rdm') setting,
+            ..._settings(Part.artnetNodes),
+          ]),
         ),
         for (final key in {
           ...devices.keys,
@@ -376,12 +383,12 @@ class ServerPanes {
               if (devices[key]?['error'] case final error?)
                 InfoLine('Error', error),
               _form([
-                for (final name in ['universes', 'kind', 'rdm', 'rdm_timeout'])
-                  Setting(
-                    connection,
-                    '$usb/${escapeKey(key)}/$name',
-                    note: name == 'rdm' ? _rdmNote : null,
-                  ),
+                for (final name in [
+                  'universes',
+                  'kind',
+                  if (rdm) ...['rdm', 'rdm_timeout'],
+                ])
+                  Setting(connection, '$usb/${escapeKey(key)}/$name'),
               ]),
               if (valueAt(saved, '/${escapeKey(key)}') != null)
                 _Remove(connection, '$usb/${escapeKey(key)}'),

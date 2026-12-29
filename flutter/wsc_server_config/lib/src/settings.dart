@@ -54,6 +54,9 @@ class Setting {
     '/outputs/midi/ports': 'Output ports',
     '/outputs/rdm/enabled': 'Enable RDM',
     '/outputs/artnet/rdm': 'Enable RDM',
+    '/outputs/artnet/enabled': 'Enable Art-Net',
+    '/outputs/sacn/enabled': 'Enable sACN',
+    '/inputs/sacn/enabled': 'Enable sACN input',
   };
 
   ServerTrees? get trees => connection.last;

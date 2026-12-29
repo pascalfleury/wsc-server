@@ -92,30 +92,52 @@ void main() {
     expect(state.isActive(link(Part.consoles, Part.relay)), isFalse);
   });
 
-  test('RDM reaches Art-Net gateways while Art-Net is off', () {
+  test('hides what is switched off, with its links', () {
     final state = flow(
       cfg: {
+        'inputs': {
+          'sacn': {'enabled': false},
+        },
         'outputs': {
+          'sacn': {'enabled': false},
           'artnet': {'enabled': false},
-          'rdm': {'enabled': true},
+          'rdm': {'enabled': false},
         },
       },
     );
-    expect(state.isOn(Part.artnetNodes), isTrue);
-    expect(state.isActive(link(Part.rdm, Part.artnetNodes)), isTrue);
-    expect(state.isActive(link(Part.artnet, Part.artnetNodes)), isFalse);
-    // None is set up.
-    expect(state.isActive(link(Part.rdm, Part.usbDevices)), isFalse);
-    final without = flow(
-      cfg: {
-        'outputs': {
-          'artnet': {'enabled': false, 'rdm': false},
-          'rdm': {'enabled': true},
+    expect(Part.values.where(state.isHidden), [
+      Part.sacnInput,
+      Part.sacn,
+      Part.artnet,
+      Part.rdm,
+      Part.sacnReceivers,
+      Part.artnetNodes,
+    ]);
+    for (final link in state.shown) {
+      expect(state.isHidden(link.from) || state.isHidden(link.to), isFalse);
+    }
+    // An older server has no switch for sACN.
+    expect(Part.values.where(flow().isHidden), isEmpty);
+  });
+
+  test('RDM reaches the gateways of an Art-Net output with RDM', () {
+    for (final (artnet, rdm) in [
+      (<String, Object?>{'enabled': true}, true),
+      (<String, Object?>{'enabled': true, 'rdm': false}, false),
+      (<String, Object?>{'enabled': false}, false),
+    ]) {
+      final state = flow(
+        cfg: {
+          'outputs': {
+            'artnet': artnet,
+            'rdm': {'enabled': true},
+          },
         },
-      },
-    );
-    expect(without.isOn(Part.artnetNodes), isFalse);
-    expect(without.isActive(link(Part.rdm, Part.artnetNodes)), isFalse);
+      );
+      expect(state.isActive(link(Part.rdm, Part.artnetNodes)), rdm);
+      // None is set up.
+      expect(state.isActive(link(Part.rdm, Part.usbDevices)), isFalse);
+    }
   });
 
   test('passes on to servers that were found, and to the next one', () {
