@@ -4,6 +4,8 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+
+* 0.4.10 (2026-12-29)
 - The help of "Strict Art-Net 4" (=/outputs/artnet/strict=, =--artnet_strict=) says what changes, instead of comparing with another program.
 - The web page switches sACN input, sACN, Art-Net and RDM with sliders in one panel "Enabled Protocols" of the tab WSC. The other tabs show nothing of what is off.
 - The web page has one "Apply" beside the tabs, which saves the changes of all tabs together, and "Reset" while something is changed. Two MIDI devices cannot be given the same number at once.
