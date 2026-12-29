@@ -654,13 +654,13 @@ void main() {
       {'path': '/server/port', 'saved': 5000, 'running': 4515, 'api': false},
     ]);
     await show(tester);
-    await tester.tap(find.byIcon(Icons.restart_alt).first);
+    await tester.tap(find.byIcon(Icons.sync_problem));
     await settle(tester);
     expect(find.textContaining('4515 to 5000'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await settle(tester);
     expect(server.changes, isEmpty);
-    await tester.tap(find.byIcon(Icons.restart_alt).first);
+    await tester.tap(find.byIcon(Icons.sync_problem));
     await settle(tester);
     await tester.tap(find.text('Restart'));
     await settle(tester);

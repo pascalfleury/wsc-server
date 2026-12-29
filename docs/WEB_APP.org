@@ -24,13 +24,13 @@ Two projects that share the JSON API and nothing else: =flutter/= (Dart) and the
 
 * Design
 ** Title bar
-The name of the server with a button to change it; at the right a button to restart the server, with the number of changed settings that wait for it, and one for the settings of the server itself, such as its ports. The restart asks first: it lists what takes effect, and says that the light output stops for a moment.
+The name of the server with a button to change it; at the right the version of the server and the address where its API listens, a button to restart the server, and one for the settings of the server itself, such as its ports. When changed settings wait for a restart, its button has another icon on a red ground. The restart asks first: it lists what takes effect, and says that the light output stops for a moment.
 
 ** Tabs
 Each tab has two columns of panes: at the left the inputs and what holds for the whole protocol, at the right one pane per output or endpoint, with what is known about it and its settings. A narrow window shows one column. Counters and statistics are in the tab Status only.
 | Tab    | Left                                       | Right                                                      |
 |--------+--------------------------------------------+------------------------------------------------------------|
-| Status | the server, what waits for a restart       | packets of each output and feedback since the last restart |
+| Status | the server                                 | packets of each output and feedback since the last restart |
 |        | the diagram, below both                    |                                                            |
 | DMX    | DMX limits, RDM settings, USB DMX settings | sACN, Art-Net, each USB DMX device                         |
 | OSC    | rates, OSCQuery, feedback port, map        | "Add target", each OSC target and each device found        |

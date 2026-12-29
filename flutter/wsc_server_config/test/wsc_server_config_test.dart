@@ -28,15 +28,44 @@ void main() {
     await show(tester);
     await settle(tester);
     expect(find.text('Stage left'), findsOneWidget);
-    expect(find.text('Nothing'), findsOneWidget);
+    expect(find.text('Version 1.2'), findsOneWidget);
+    expect(find.text('API on all addresses, port 14516'), findsOneWidget);
+    expect(find.byIcon(Icons.restart_alt), findsOneWidget);
+    expect(find.byIcon(Icons.sync_problem), findsNothing);
     server.send('/config', {
       'pending_restart': [
         {'path': '/server/port'},
       ],
     });
     await settle(tester);
-    expect(find.text('/server/port'), findsOneWidget);
-    expect(find.text('Nothing'), findsNothing);
+    expect(find.byIcon(Icons.sync_problem), findsOneWidget);
+    expect(
+      find.byTooltip('Restart the server: 1 changed setting waits for it'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('shows the address that the API has until a restart', (
+    tester,
+  ) async {
+    await show(tester);
+    await settle(tester);
+    for (final (address, shown) in [
+      ('10.0.0.1', 'API 10.0.0.1:14516'),
+      ('fd00::1', 'API [fd00::1]:14516'),
+    ]) {
+      server.send('/config', {
+        'pending_restart': [
+          {
+            'path': '/server/bind_address',
+            'running': address,
+            'saved': '10.0.0.2',
+          },
+        ],
+      });
+      await settle(tester);
+      expect(find.text(shown), findsOneWidget);
+    }
   });
 
   testWidgets('asks for a stream of its own', (tester) async {
@@ -69,7 +98,7 @@ void main() {
     server.status = 200;
     await tester.pump(ServerConnection.retryAfter);
     await settle(tester);
-    expect(find.text('1.2'), findsOneWidget);
+    expect(find.text('Version 1.2'), findsOneWidget);
   });
 
   testWidgets('a silent server counts as lost', (tester) async {
@@ -80,7 +109,7 @@ void main() {
     expect(find.textContaining('does not answer'), findsOneWidget);
     await tester.pump(ServerConnection.retryAfter);
     await settle(tester);
-    expect(find.text('1.2'), findsOneWidget);
+    expect(find.text('Version 1.2'), findsOneWidget);
   });
 
   testWidgets('tries again after an answer that makes no sense', (
@@ -93,7 +122,7 @@ void main() {
     expect(find.textContaining('does not answer'), findsOneWidget);
     await tester.pump(ServerConnection.retryAfter);
     await settle(tester);
-    expect(find.text('1.2'), findsOneWidget);
+    expect(find.text('Version 1.2'), findsOneWidget);
   });
 
   testWidgets('follows another server, and stops when it leaves', (
@@ -105,7 +134,7 @@ void main() {
     await tester.pumpWidget(app(address: '10.0.0.2'));
     await settle(tester);
     expect(server.hosts, ['10.0.0.1', '10.0.0.2']);
-    expect(find.text('1.2'), findsOneWidget);
+    expect(find.text('Version 1.2'), findsOneWidget);
     first.add(utf8.encode('data: {}\n'));
     await settle(tester);
     expect(first.hasListener, isFalse);

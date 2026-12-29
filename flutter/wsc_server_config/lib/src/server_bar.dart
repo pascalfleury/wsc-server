@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'panes.dart';
 import 'server_connection.dart';
+import 'server_trees.dart';
 import 'settings.dart';
 import 'signal_flow.dart';
 import 'value_field.dart';
@@ -16,22 +17,51 @@ class ServerBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final trees = connection.last!;
     final waiting = objects(trees['/info/config/pending_restart']).length;
+    final colors = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
       child: Row(
         children: [
           Expanded(child: _Name(connection)),
-          IconButton(
-            tooltip: waiting == 0
-                ? 'Restart the server'
-                : 'Restart the server: $waiting changed settings wait for it',
-            icon: Badge.count(
-              count: waiting,
-              isLabelVisible: waiting > 0,
-              child: const Icon(Icons.restart_alt),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: SelectionArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (final line in [
+                    'Version ${trees['/info/server/version']}',
+                    'API ${_endpoint(trees)}',
+                  ])
+                    Text(
+                      line,
+                      style: Theme.of(context).textTheme.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                ],
+              ),
             ),
-            onPressed: () => showRestart(context, connection),
           ),
+          const SizedBox(width: 8),
+          if (waiting == 0)
+            IconButton(
+              tooltip: 'Restart the server',
+              icon: const Icon(Icons.restart_alt),
+              onPressed: () => showRestart(context, connection),
+            )
+          else
+            IconButton.filled(
+              tooltip:
+                  'Restart the server: '
+                  '$waiting changed ${waiting == 1 ? 'setting waits' : 'settings wait'} for it',
+              style: IconButton.styleFrom(
+                backgroundColor: colors.error,
+                foregroundColor: colors.onError,
+              ),
+              icon: const Icon(Icons.sync_problem),
+              onPressed: () => showRestart(context, connection),
+            ),
           IconButton(
             tooltip: 'Settings of the server',
             icon: const Icon(Icons.settings),
@@ -46,6 +76,16 @@ class ServerBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Where the JSON API listens now, not where it will after a restart.
+String _endpoint(ServerTrees trees) {
+  final port = trees['/info/server/api_port'];
+  return switch (FlowState(trees).running('/server/bind_address')) {
+    final String address when address.contains(':') => '[$address]:$port',
+    final String address when address.isNotEmpty => '$address:$port',
+    _ => 'on all addresses, port $port',
+  };
 }
 
 /// Asks whether to restart the server, and does it.

@@ -131,7 +131,6 @@ class _WscServerConfigState extends State<WscServerConfig> {
 
   Widget _status(ServerTrees trees) {
     const counters = '/info/metrics/since_restart';
-    final pending = objects(trees['/info/config/pending_restart']);
     return SelectionArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -141,19 +140,12 @@ class _WscServerConfigState extends State<WscServerConfig> {
               Pane(
                 'Server',
                 children: [
-                  InfoLine('Version', trees['/info/server/version']),
                   InfoLine('ID', trees['/info/server/id']),
                   InfoLine('WebSocket port', trees['/info/server/port']),
-                  InfoLine('API port', trees['/info/server/api_port']),
                   InfoLine(
                     'Running since',
                     localTime(trees['/info/server/started']),
                   ),
-                  if (pending.isEmpty)
-                    const InfoLine('Waiting for a restart', 'Nothing')
-                  else
-                    for (final entry in pending)
-                      InfoLine('Waiting for a restart', entry['path']),
                 ],
               ),
             ],
