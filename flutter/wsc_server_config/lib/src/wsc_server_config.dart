@@ -99,8 +99,8 @@ class _WscServerConfigState extends State<WscServerConfig> {
           isScrollable: true,
           tabAlignment: TabAlignment.start,
           tabs: [
-            Tab(text: 'WSC'),
             Tab(text: 'Status'),
+            Tab(text: 'WSC'),
             Tab(text: 'DMX'),
             Tab(text: 'OSC'),
             Tab(text: 'MIDI'),
@@ -110,8 +110,8 @@ class _WscServerConfigState extends State<WscServerConfig> {
           child: TabBarView(
             children: [
               for (final view in [
-                panes.wsc(),
                 _status(trees),
+                panes.wsc(),
                 panes.dmx(),
                 panes.osc(),
                 panes.midi(),
