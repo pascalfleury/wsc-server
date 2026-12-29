@@ -1,0 +1,1785 @@
+{
+ "cfg": {
+  "discovery": {
+   "enabled": true,
+   "osc_refresh": 60,
+   "osc_timeout": 2000
+  },
+  "feedback": {
+   "routes": []
+  },
+  "inputs": {
+   "midi": {
+    "ports": {}
+   },
+   "osc": {
+    "port": 0
+   },
+   "sacn": {
+    "routes": []
+   }
+  },
+  "limits": {
+   "artnet_nodes": 1024,
+   "connections": 256,
+   "feedback_events": 1024,
+   "feedback_params": 4096,
+   "feedback_queue": 4096,
+   "idle_timeout": 10,
+   "mdns_services": 64,
+   "next_hop_silence": 5,
+   "osc_path_length": 256,
+   "rdm_devices": 4096,
+   "rdmnet_commands": 4096,
+   "sacn_discovered": 256,
+   "sacn_sources": 16,
+   "stream_counters": 4096,
+   "streams": 1024,
+   "universe_sources": 8
+  },
+  "outputs": {
+   "artnet": {
+    "enabled": true,
+    "loss_action": "hold",
+    "max_rate": 44,
+    "merge": "htp",
+    "min_rate": 1,
+    "partial_dmx": false,
+    "poll_interval": 2500,
+    "ranges": {},
+    "rdm": true,
+    "strict": false,
+    "sync": false,
+    "universes": {},
+    "send_as": {}
+   },
+   "dmx512": {
+    "max_rate": 44,
+    "min_rate": 1,
+    "partial_dmx": false,
+    "ranges": {},
+    "universes": {}
+   },
+   "midi": {
+    "map": [],
+    "max_rate": 250,
+    "min_rate": 0,
+    "ports": {}
+   },
+   "osc": {
+    "map": [],
+    "max_rate": 250,
+    "min_rate": 0,
+    "targets": {}
+   },
+   "rdm": {
+    "enabled": false,
+    "exclude": [],
+    "rdmnet_broker": "",
+    "rdmnet_scope": "default"
+   },
+   "sacn": {
+    "loss_action": "hold",
+    "max_rate": 44,
+    "merge": "htp",
+    "min_rate": 1,
+    "partial_dmx": false,
+    "ranges": {},
+    "universes": {},
+    "send_as": {}
+   },
+   "wsc": {
+    "find_peers": false,
+    "next": "",
+    "peers": []
+   }
+  },
+  "server": {
+   "api_hosts": [],
+   "api_port": 4516,
+   "bind_address": "",
+   "interfaces": [],
+   "keepalive_id": true,
+   "max_event_streams": 4,
+   "name": "Stage left",
+   "port": 4515
+  },
+  "usb_dmx": {
+   "devices": {}
+  }
+ },
+ "state": {},
+ "info": {
+  "artnet": {
+   "broadcast": [],
+   "devices": []
+  },
+  "config": {
+   "api_restart": false,
+   "pending_restart": []
+  },
+  "dmx512": {
+   "devices": []
+  },
+  "interfaces": [],
+  "metrics": {
+   "since_restart": {
+    "feedback": {
+     "dropped": 0,
+     "events": {
+      "sent": 0
+     },
+     "params": {
+      "coalesced": 0,
+      "repeats": 0,
+      "sent": 0,
+      "updates": 0
+     },
+     "received": 3
+    },
+    "frame_pool": {
+     "exhausted": 0
+    },
+    "outputs": {
+     "artnet": {
+      "applied": 0,
+      "rejected": 0,
+      "send_errors": 0,
+      "timecode": {
+       "sent": 0
+      }
+     },
+     "dmx512": {
+      "applied": 0,
+      "rejected": 0
+     },
+     "midi": {
+      "applied": 0,
+      "cues": {
+       "sent": 0
+      },
+      "params": {
+       "coalesced": 0,
+       "repeats": 0,
+       "sent": 0,
+       "updates": 0
+      },
+      "rejected": 0,
+      "send_errors": 0,
+      "timecode": {
+       "sent": 0
+      }
+     },
+     "osc": {
+      "applied": 0,
+      "cues": {
+       "sent": 0
+      },
+      "params": {
+       "coalesced": 0,
+       "repeats": 0,
+       "sent": 0,
+       "updates": 0
+      },
+      "rejected": 0,
+      "send_errors": 0
+     },
+     "rdm": {
+      "applied": 0,
+      "rejected": 0
+     },
+     "sacn": {
+      "applied": 0,
+      "rejected": 0,
+      "send_errors": 0
+     }
+    }
+   },
+   "since_start": {
+    "feedback": {
+     "dropped": 0,
+     "events": {
+      "sent": 0
+     },
+     "params": {
+      "coalesced": 0,
+      "repeats": 0,
+      "sent": 0,
+      "updates": 0
+     },
+     "received": 3
+    },
+    "frame_pool": {
+     "exhausted": 0
+    },
+    "outputs": {
+     "artnet": {
+      "applied": 0,
+      "rejected": 0,
+      "send_errors": 0,
+      "timecode": {
+       "sent": 0
+      }
+     },
+     "dmx512": {
+      "applied": 0,
+      "rejected": 0
+     },
+     "midi": {
+      "applied": 0,
+      "cues": {
+       "sent": 0
+      },
+      "params": {
+       "coalesced": 0,
+       "repeats": 0,
+       "sent": 0,
+       "updates": 0
+      },
+      "rejected": 0,
+      "send_errors": 0,
+      "timecode": {
+       "sent": 0
+      }
+     },
+     "osc": {
+      "applied": 0,
+      "cues": {
+       "sent": 0
+      },
+      "params": {
+       "coalesced": 0,
+       "repeats": 0,
+       "sent": 0,
+       "updates": 0
+      },
+      "rejected": 0,
+      "send_errors": 0
+     },
+     "rdm": {
+      "applied": 0,
+      "rejected": 0
+     },
+     "sacn": {
+      "applied": 0,
+      "rejected": 0,
+      "send_errors": 0
+     }
+    }
+   }
+  },
+  "midi": {
+   "devices": [],
+   "inputs": {
+    "devices": [],
+    "ports": {}
+   },
+   "outputs": {
+    "devices": [],
+    "ports": {}
+   }
+  },
+  "osc": {
+   "devices": []
+  },
+  "peers": [],
+  "placement": {},
+  "rdm": {
+   "devices": [],
+   "rdmnet_broker": null,
+   "uid": "7ff0:00000001"
+  },
+  "sacn": {
+   "devices": []
+  },
+  "server": {
+   "api_port": 14516,
+   "generation": 1,
+   "id": "00000000-0000-4000-8000-000000000001",
+   "last_restart": null,
+   "name": "Stage left",
+   "port": 14515,
+   "started": "2026-12-29T02:45:53.344652114+00:00",
+   "version": "1.2"
+  },
+  "sessions": [],
+  "usb_dmx": {
+   "devices": [],
+   "warnings": []
+  }
+ },
+ "schema": {
+  "additionalProperties": false,
+  "properties": {
+   "discovery": {
+    "additionalProperties": false,
+    "properties": {
+     "enabled": {
+      "description": "Look for the devices behind the server: ask Art-Net nodes all the time and not only while Art-Net is sent, listen for sACN sources, browse for OSC devices, and ask MIDI devices who they are. RDM has its own switch, /outputs/rdm/enabled.",
+      "title": "Enabled",
+      "type": "boolean",
+      "x-restart": true
+     },
+     "osc_refresh": {
+      "description": "Time after which an OSCQuery device is asked again for its methods.",
+      "maximum": 86400,
+      "minimum": 5,
+      "title": "OSC refresh",
+      "type": "integer",
+      "x-unit": "s"
+     },
+     "osc_timeout": {
+      "description": "Time that an OSCQuery device has to take the connection, and again for each of its two answers.",
+      "maximum": 30000,
+      "minimum": 100,
+      "title": "OSC timeout",
+      "type": "integer",
+      "x-unit": "ms"
+     }
+    },
+    "title": "Discovery",
+    "type": "object"
+   },
+   "feedback": {
+    "additionalProperties": false,
+    "properties": {
+     "routes": {
+      "description": "Which consoles get which feedback. The first entry that matches a message is used; a message without one goes to every console.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "address": {
+         "description": "Only feedback for this WSC address in dot notation; INDEX stands for any number.",
+         "maxLength": 256,
+         "title": "Address",
+         "type": "string"
+        },
+        "sessions": {
+         "description": "The IP addresses of the consoles that get it; empty: none does.",
+         "items": {
+          "description": "The IP address of a console.",
+          "maxLength": 45,
+          "type": "string"
+         },
+         "maxItems": 256,
+         "title": "Sessions",
+         "type": "array"
+        },
+        "source": {
+         "description": "Only feedback from this source.",
+         "enum": [
+          "artnet",
+          "dmx512",
+          "midi",
+          "osc",
+          "rdm",
+          "sacn"
+         ],
+         "title": "Source",
+         "type": "string"
+        }
+       },
+       "required": [
+        "sessions"
+       ],
+       "type": "object"
+      },
+      "maxItems": 1024,
+      "title": "Routes",
+      "type": "array",
+      "x-error-codes": {
+       "bad_address": [],
+       "bad_session": []
+      },
+      "x-restart": true
+     }
+    },
+    "title": "Feedback",
+    "type": "object"
+   },
+   "inputs": {
+    "additionalProperties": false,
+    "properties": {
+     "midi": {
+      "additionalProperties": false,
+      "properties": {
+       "ports": {
+        "additionalProperties": {
+         "description": "The name or id of a port.",
+         "maxLength": 256,
+         "minLength": 1,
+         "type": "string"
+        },
+        "description": "The MIDI inputs whose messages go to the consoles as feedback, by number (0-255); give a device the number of its output. /info/midi lists the names. Where devices have the same name, use the port's id: name@location.",
+        "maxProperties": 256,
+        "title": "Ports",
+        "type": "object",
+        "x-error-codes": {
+         "bad_port_number": []
+        },
+        "x-restart": true
+       }
+      },
+      "title": "MIDI",
+      "type": "object"
+     },
+     "osc": {
+      "additionalProperties": false,
+      "properties": {
+       "port": {
+        "description": "UDP port for OSC messages, which go to the consoles as feedback; 0: none.",
+        "maximum": 65535,
+        "minimum": 0,
+        "title": "Port",
+        "type": "integer",
+        "x-restart": true
+       }
+      },
+      "title": "OSC",
+      "type": "object"
+     },
+     "sacn": {
+      "additionalProperties": false,
+      "properties": {
+       "routes": {
+        "description": "<in>:<output>/<out> sends input universe <in> on as universe <out> of an output: sacn (the default: <in>:<out>), artnet or dmx512 (USB DMX ports). sacn is sent multicast and artnet to every node, or both unicast with @a.b.c.d[:port] at the end.",
+        "items": {
+         "description": "A route.",
+         "maxLength": 64,
+         "type": "string"
+        },
+        "maxItems": 1024,
+        "title": "Routes",
+        "type": "array",
+        "x-restart": true
+       }
+      },
+      "title": "sACN",
+      "type": "object",
+      "x-error-codes": {
+       "bad_route": [
+        "value"
+       ]
+      }
+     }
+    },
+    "title": "Inputs",
+    "type": "object"
+   },
+   "limits": {
+    "additionalProperties": false,
+    "properties": {
+     "artnet_nodes": {
+      "description": "Art-Net nodes the server keeps from their ArtPollReply; one more is left out until another falls silent.",
+      "maximum": 65536,
+      "minimum": 1,
+      "title": "Art-Net nodes",
+      "type": "integer"
+     },
+     "connections": {
+      "description": "WebSockets and WebRTC peer connections at once; one more is closed.",
+      "maximum": 4096,
+      "minimum": 1,
+      "title": "Connections",
+      "type": "integer"
+     },
+     "feedback_events": {
+      "description": "Feedback events that wait for each console that does not keep up; further ones are dropped.",
+      "maximum": 65536,
+      "minimum": 1,
+      "title": "Feedback events",
+      "type": "integer"
+     },
+     "feedback_params": {
+      "description": "Feedback parameters whose latest value is kept for each console; further ones are dropped.",
+      "maximum": 65536,
+      "minimum": 1,
+      "title": "Feedback parameters",
+      "type": "integer"
+     },
+     "feedback_queue": {
+      "description": "Feedback messages that wait to be handed to the consoles; further ones are dropped.",
+      "maximum": 65536,
+      "minimum": 1,
+      "title": "Feedback queue",
+      "type": "integer"
+     },
+     "idle_timeout": {
+      "description": "Time after which a connection that has started no WSC session is closed.",
+      "maximum": 3600,
+      "minimum": 1,
+      "title": "Idle timeout",
+      "type": "integer",
+      "x-unit": "s"
+     },
+     "mdns_services": {
+      "description": "Services each mDNS search keeps: peers, RDMnet Brokers and OSC devices; one more is left out until another goes.",
+      "maximum": 4096,
+      "minimum": 1,
+      "title": "mDNS services",
+      "type": "integer"
+     },
+     "next_hop_silence": {
+      "description": "Time the next hop may stay silent, not even answering keepalives, before the link to it is closed and opened again.",
+      "maximum": 600,
+      "minimum": 1,
+      "title": "Next hop silence",
+      "type": "integer",
+      "x-unit": "s"
+     },
+     "osc_path_length": {
+      "description": "Length of the longest OSC path the OSC input takes; each path is kept per console as feedback.",
+      "maximum": 8192,
+      "minimum": 16,
+      "title": "OSC path length",
+      "type": "integer",
+      "x-unit": "B"
+     },
+     "rdm_devices": {
+      "description": "RDM devices the server holds from Art-Net gateways, and from RDMnet gateways; a table that would make more is dropped.",
+      "maximum": 65536,
+      "minimum": 1,
+      "title": "RDM devices",
+      "type": "integer"
+     },
+     "rdmnet_commands": {
+      "description": "RDM commands sent through RDMnet that wait for an answer; past that, the oldest is forgotten.",
+      "maximum": 65536,
+      "minimum": 1,
+      "title": "RDMnet commands",
+      "type": "integer"
+     },
+     "sacn_discovered": {
+      "description": "sACN sources listed from their universe discovery; one more is left out until another falls silent.",
+      "maximum": 4096,
+      "minimum": 1,
+      "title": "sACN discovered",
+      "type": "integer"
+     },
+     "sacn_sources": {
+      "description": "sACN sources of each input universe at once; packets from one more are dropped.",
+      "maximum": 1024,
+      "minimum": 1,
+      "title": "sACN sources",
+      "type": "integer"
+     },
+     "stream_counters": {
+      "description": "Output streams with counters of their own in /info/metrics, kept after the stream ends; further streams count together under \"other\".",
+      "maximum": 1048576,
+      "minimum": 1,
+      "title": "Stream counters",
+      "type": "integer"
+     },
+     "streams": {
+      "description": "Streams (destination and universe) of each of the sACN and Art-Net outputs, and parameters of the OSC output, at once; one more is refused with CONFIG_ERROR.",
+      "maximum": 65536,
+      "minimum": 1,
+      "title": "Streams",
+      "type": "integer"
+     },
+     "universe_sources": {
+      "description": "Sources (sessions and sACN input routes) of each universe of the sACN, Art-Net and USB DMX outputs at once; one more is refused.",
+      "maximum": 256,
+      "minimum": 1,
+      "title": "Universe sources",
+      "type": "integer"
+     }
+    },
+    "title": "Limits",
+    "type": "object"
+   },
+   "outputs": {
+    "additionalProperties": false,
+    "properties": {
+     "artnet": {
+      "additionalProperties": false,
+      "properties": {
+       "enabled": {
+        "description": "Send Art-Net; off, a next hop (/outputs/wsc/next) gets it instead.",
+        "title": "Enabled",
+        "type": "boolean",
+        "x-restart": true
+       },
+       "loss_action": {
+        "description": "What a universe does when its last source is lost: hold (keep sending the last levels) or release (stop).",
+        "enum": [
+         "hold",
+         "release"
+        ],
+        "title": "Loss action",
+        "type": "string",
+        "x-restart": true
+       },
+       "max_rate": {
+        "description": "Frames a second that a universe is sent at most; of updates that come faster, only the latest is sent. An Open DMX interface sends 30 at most.",
+        "maximum": 44,
+        "minimum": 1,
+        "title": "Maximum rate",
+        "type": "integer",
+        "x-unit": "Hz"
+       },
+       "merge": {
+        "description": "How sources of equal priority on one universe merge: htp (highest value per channel) or ltp (latest write).",
+        "enum": [
+         "htp",
+         "ltp"
+        ],
+        "title": "Merge",
+        "type": "string",
+        "x-restart": true
+       },
+       "min_rate": {
+        "description": "Frames a second that a universe is sent at least: without news, its last levels are repeated. Not above the maximum rate.",
+        "maximum": 44,
+        "minimum": 1,
+        "title": "Minimum rate",
+        "type": "integer",
+        "x-unit": "Hz"
+       },
+       "partial_dmx": {
+        "description": "Send channels 1 up to the highest that was written instead of all 512; what a receiver does with the others is up to it. Art-Net sends an even number, a USB widget 24 at least.",
+        "title": "Partial DMX",
+        "type": "boolean"
+       },
+       "poll_interval": {
+        "description": "Time between two ArtPolls, which ask the nodes who they are. Art-Net 4 asks for 2.5 to 3 seconds. A node that is silent for two of them and half a second is gone.",
+        "maximum": 10000,
+        "minimum": 1000,
+        "title": "Poll interval",
+        "type": "integer",
+        "x-unit": "ms"
+       },
+       "ranges": {
+        "additionalProperties": {
+         "description": "The channel ranges of the universe.",
+         "items": {
+          "additionalProperties": false,
+          "properties": {
+           "first": {
+            "description": "The first channel of the range.",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "First channel",
+            "type": "integer"
+           },
+           "last": {
+            "description": "The last channel of the range.",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Last channel",
+            "type": "integer"
+           },
+           "merge": {
+            "description": "How sources of equal priority merge: htp (highest value), ltp (latest write) or exclusive (one owner).",
+            "enum": [
+             "htp",
+             "ltp",
+             "exclusive"
+            ],
+            "title": "Merge",
+            "type": "string"
+           },
+           "on_loss": {
+            "description": "What happens when the sources are lost: hold (keep the last levels) or safe_value (send the safe values).",
+            "enum": [
+             "hold",
+             "safe_value"
+            ],
+            "title": "On loss",
+            "type": "string"
+           },
+           "safe_value": {
+            "description": "The levels sent when the sources are lost, one per channel.",
+            "items": {
+             "description": "The level of a channel.",
+             "maximum": 255,
+             "minimum": 0,
+             "type": "integer"
+            },
+            "maxItems": 512,
+            "title": "Safe value",
+            "type": "array"
+           }
+          },
+          "required": [
+           "first",
+           "last",
+           "merge"
+          ],
+          "type": "object"
+         },
+         "maxItems": 512,
+         "type": "array"
+        },
+        "description": "Per universe (0-32767), its channel ranges: how each merges (htp, ltp, or exclusive: one owner) and what it does when its sources are lost (hold, or safe_value: one value per channel). Channels outside every range merge as `merge` says and hold. An exclusive range needs on_loss, and its owner's loss locks it until released in state.",
+        "maxProperties": 4096,
+        "title": "Channel ranges",
+        "type": "object",
+        "x-error-codes": {
+         "bad_range": [
+          "first",
+          "last"
+         ],
+         "bad_safe_value": [
+          "expected"
+         ],
+         "bad_universe": [
+          "key"
+         ],
+         "no_loss_action": [
+          "first",
+          "last"
+         ],
+         "release_with_exclusive": []
+        },
+        "x-restart": true
+       },
+       "rdm": {
+        "description": "Use RDM through the Art-Net gateways when /outputs/rdm/enabled is set.",
+        "title": "RDM",
+        "type": "boolean",
+        "x-restart": true
+       },
+       "send_as": {
+        "additionalProperties": {
+         "description": "The universe that the devices get.",
+         "maximum": 32767,
+         "minimum": 0,
+         "type": "integer"
+        },
+        "description": "Per universe of the consoles, the number under which it is sent, for devices whose numbers cannot be changed. What is left out keeps its number. A universe whose number another one has is not sent. All other settings go by the universe of the consoles.",
+        "maxProperties": 4096,
+        "title": "Send as universe",
+        "type": "object",
+        "x-error-codes": {
+         "bad_universe": [
+          "key"
+         ],
+         "same_number": [
+          "number",
+          "universe"
+         ]
+        },
+        "x-restart": true
+       },
+       "strict": {
+        "description": "Follow Art-Net 4 to the letter instead of doing as QLC+ does.",
+        "title": "Strict Art-Net 4",
+        "type": "boolean",
+        "x-restart": true
+       },
+       "sync": {
+        "description": "Broadcast an ArtSync after each round of ArtDmx.",
+        "title": "ArtSync",
+        "type": "boolean",
+        "x-restart": true
+       },
+       "universes": {
+        "additionalProperties": {
+         "additionalProperties": false,
+         "properties": {
+          "max_rate": {
+           "description": "Frames a second that a universe is sent at most; of updates that come faster, only the latest is sent. An Open DMX interface sends 30 at most.",
+           "maximum": 44,
+           "minimum": 1,
+           "title": "Maximum rate",
+           "type": "integer",
+           "x-unit": "Hz"
+          },
+          "min_rate": {
+           "description": "Frames a second that a universe is sent at least: without news, its last levels are repeated. Not above the maximum rate.",
+           "maximum": 44,
+           "minimum": 1,
+           "title": "Minimum rate",
+           "type": "integer",
+           "x-unit": "Hz"
+          },
+          "partial_dmx": {
+           "description": "Send channels 1 up to the highest that was written instead of all 512; what a receiver does with the others is up to it. Art-Net sends an even number, a USB widget 24 at least.",
+           "title": "Partial DMX",
+           "type": "boolean"
+          }
+         },
+         "type": "object"
+        },
+        "description": "Per universe, what replaces max_rate, min_rate and partial_dmx of the output, for example for a device that cannot keep up. What is left out is the output's.",
+        "maxProperties": 4096,
+        "title": "Universes",
+        "type": "object",
+        "x-error-codes": {
+         "bad_universe": [
+          "key"
+         ]
+        }
+       }
+      },
+      "title": "Art-Net",
+      "type": "object",
+      "x-error-codes": {
+       "min_above_max": [
+        "min",
+        "max"
+       ]
+      }
+     },
+     "dmx512": {
+      "additionalProperties": false,
+      "properties": {
+       "max_rate": {
+        "description": "Frames a second that a universe is sent at most; of updates that come faster, only the latest is sent. An Open DMX interface sends 30 at most.",
+        "maximum": 44,
+        "minimum": 1,
+        "title": "Maximum rate",
+        "type": "integer",
+        "x-unit": "Hz"
+       },
+       "min_rate": {
+        "description": "Frames a second that a universe is sent at least: without news, its last levels are repeated. Not above the maximum rate.",
+        "maximum": 44,
+        "minimum": 1,
+        "title": "Minimum rate",
+        "type": "integer",
+        "x-unit": "Hz"
+       },
+       "partial_dmx": {
+        "description": "Send channels 1 up to the highest that was written instead of all 512; what a receiver does with the others is up to it. Art-Net sends an even number, a USB widget 24 at least.",
+        "title": "Partial DMX",
+        "type": "boolean"
+       },
+       "ranges": {
+        "additionalProperties": {
+         "description": "The channel ranges of the universe.",
+         "items": {
+          "additionalProperties": false,
+          "properties": {
+           "first": {
+            "description": "The first channel of the range.",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "First channel",
+            "type": "integer"
+           },
+           "last": {
+            "description": "The last channel of the range.",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Last channel",
+            "type": "integer"
+           },
+           "merge": {
+            "description": "How sources of equal priority merge: htp (highest value), ltp (latest write) or exclusive (one owner).",
+            "enum": [
+             "htp",
+             "ltp",
+             "exclusive"
+            ],
+            "title": "Merge",
+            "type": "string"
+           },
+           "on_loss": {
+            "description": "What happens when the sources are lost: hold (keep the last levels) or safe_value (send the safe values).",
+            "enum": [
+             "hold",
+             "safe_value"
+            ],
+            "title": "On loss",
+            "type": "string"
+           },
+           "safe_value": {
+            "description": "The levels sent when the sources are lost, one per channel.",
+            "items": {
+             "description": "The level of a channel.",
+             "maximum": 255,
+             "minimum": 0,
+             "type": "integer"
+            },
+            "maxItems": 512,
+            "title": "Safe value",
+            "type": "array"
+           }
+          },
+          "required": [
+           "first",
+           "last",
+           "merge"
+          ],
+          "type": "object"
+         },
+         "maxItems": 512,
+         "type": "array"
+        },
+        "description": "Per universe (0-65535), its channel ranges: how each merges (htp, ltp, or exclusive: one owner) and what it does when its sources are lost (hold, or safe_value: one value per channel). Channels outside every range merge htp and hold. An exclusive range needs on_loss, and its owner's loss locks it until released in state.",
+        "maxProperties": 4096,
+        "title": "Channel ranges",
+        "type": "object",
+        "x-error-codes": {
+         "bad_range": [
+          "first",
+          "last"
+         ],
+         "bad_safe_value": [
+          "expected"
+         ],
+         "bad_universe": [
+          "key"
+         ],
+         "no_loss_action": [
+          "first",
+          "last"
+         ],
+         "release_with_exclusive": []
+        },
+        "x-restart": true
+       },
+       "universes": {
+        "additionalProperties": {
+         "additionalProperties": false,
+         "properties": {
+          "max_rate": {
+           "description": "Frames a second that a universe is sent at most; of updates that come faster, only the latest is sent. An Open DMX interface sends 30 at most.",
+           "maximum": 44,
+           "minimum": 1,
+           "title": "Maximum rate",
+           "type": "integer",
+           "x-unit": "Hz"
+          },
+          "min_rate": {
+           "description": "Frames a second that a universe is sent at least: without news, its last levels are repeated. Not above the maximum rate.",
+           "maximum": 44,
+           "minimum": 1,
+           "title": "Minimum rate",
+           "type": "integer",
+           "x-unit": "Hz"
+          },
+          "partial_dmx": {
+           "description": "Send channels 1 up to the highest that was written instead of all 512; what a receiver does with the others is up to it. Art-Net sends an even number, a USB widget 24 at least.",
+           "title": "Partial DMX",
+           "type": "boolean"
+          }
+         },
+         "type": "object"
+        },
+        "description": "Per universe, what replaces max_rate, min_rate and partial_dmx of the output, for example for a device that cannot keep up. What is left out is the output's.",
+        "maxProperties": 4096,
+        "title": "Universes",
+        "type": "object",
+        "x-error-codes": {
+         "bad_universe": [
+          "key"
+         ]
+        }
+       }
+      },
+      "title": "DMX512",
+      "type": "object",
+      "x-error-codes": {
+       "min_above_max": [
+        "min",
+        "max"
+       ]
+      }
+     },
+     "midi": {
+      "additionalProperties": false,
+      "properties": {
+       "map": {
+        "description": "Which MIDI message a WSC cue or parameter becomes. The first entry that matches is used. Cues for protocol MSC use the msc entries; without one, lighting.cue.42 becomes MSC cue 42 for all lighting devices. Everything else without an entry is refused.",
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "action": {
+           "description": "Only cues with this action; without it, every action.",
+           "enum": [
+            "load",
+            "start",
+            "stop",
+            "pause",
+            "resume",
+            "release"
+           ],
+           "maxLength": 256,
+           "title": "Action",
+           "type": "string"
+          },
+          "address": {
+           "description": "WSC address in dot notation; INDEX stands for any number: lighting.cue.INDEX.",
+           "maxLength": 256,
+           "title": "Address",
+           "type": "string"
+          },
+          "channel": {
+           "description": "MIDI channel, 1 when omitted; \"{index}\" takes the address's next INDEX.",
+           "maxLength": 32,
+           "maximum": 16,
+           "minimum": 1,
+           "title": "Channel",
+           "type": [
+            "integer",
+            "string"
+           ]
+          },
+          "cue": {
+           "description": "MSC: the cue, e.g. \"{index}\" or \"{index}.5\"; takes the INDEX after the list's.",
+           "maxLength": 256,
+           "title": "Cue",
+           "type": "string"
+          },
+          "device_id": {
+           "description": "MSC: the device, 127 (all) when omitted.",
+           "maximum": 127,
+           "minimum": 0,
+           "title": "Device ID",
+           "type": "integer"
+          },
+          "format": {
+           "description": "MSC: the device family; without it, that of the address's domain.",
+           "enum": [
+            "lighting",
+            "sound",
+            "machinery",
+            "video",
+            "projection",
+            "process_control",
+            "pyro",
+            "all"
+           ],
+           "maxLength": 256,
+           "title": "Format",
+           "type": "string"
+          },
+          "list": {
+           "description": "MSC: the cue list, e.g. \"1\" or \"{index}\".",
+           "maxLength": 256,
+           "title": "List",
+           "type": "string"
+          },
+          "message": {
+           "description": "Whether the entry is for cues or parameters.",
+           "enum": [
+            "cue",
+            "param"
+           ],
+           "maxLength": 256,
+           "title": "Message",
+           "type": "string"
+          },
+          "number": {
+           "description": "Note, controller or program, counted from 0; \"{index}\" takes the next INDEX. A parameter's program is its value.",
+           "maxLength": 32,
+           "maximum": 127,
+           "minimum": 0,
+           "title": "Number",
+           "type": [
+            "integer",
+            "string"
+           ]
+          },
+          "on_loss": {
+           "description": "One source at a time controls the parameter, and this happens when it is lost. Needed for motion and env addresses.",
+           "enum": [
+            "hold",
+            "safe_value"
+           ],
+           "maxLength": 256,
+           "title": "On loss",
+           "type": "string"
+          },
+          "port": {
+           "description": "Only for messages to this port.",
+           "maximum": 255,
+           "minimum": 0,
+           "title": "Port",
+           "type": "integer"
+          },
+          "safe_value": {
+           "description": "Sent when the source is lost.",
+           "maximum": 127,
+           "minimum": 0,
+           "title": "Safe value",
+           "type": "integer"
+          },
+          "send": {
+           "description": "The MIDI message to send.",
+           "enum": [
+            "note",
+            "control_change",
+            "program_change",
+            "msc"
+           ],
+           "maxLength": 256,
+           "title": "Send",
+           "type": "string"
+          },
+          "value": {
+           "description": "Cues: velocity or controller value, 127 when omitted; note with 0 is note off.",
+           "maximum": 127,
+           "minimum": 0,
+           "title": "Value",
+           "type": "integer"
+          }
+         },
+         "required": [
+          "address",
+          "message",
+          "send"
+         ],
+         "type": "object"
+        },
+        "maxItems": 1024,
+        "title": "Map",
+        "type": "array",
+        "x-error-codes": {
+         "bad_address": [],
+         "bad_channel": [],
+         "bad_cue": [],
+         "bad_index": [],
+         "bad_number": [],
+         "bad_safe_value": [],
+         "no_action": [],
+         "no_loss_action": [],
+         "wrong_message": []
+        },
+        "x-restart": true
+       },
+       "max_rate": {
+        "description": "Messages a second at most; 0: no limit. Of the updates of a parameter that come faster, only the latest is sent. The cues of a destination wait in order.",
+        "maximum": 1000,
+        "minimum": 0,
+        "title": "Maximum rate",
+        "type": "integer",
+        "x-unit": "Hz"
+       },
+       "min_rate": {
+        "description": "Times a second that the last value of a parameter is repeated, while the client that set it is connected; 0: never. Cues are not repeated. Not above the maximum rate.",
+        "maximum": 1000,
+        "minimum": 0,
+        "title": "Minimum rate",
+        "type": "integer",
+        "x-unit": "Hz"
+       },
+       "ports": {
+        "additionalProperties": {
+         "description": "The name or id of a port.",
+         "maxLength": 256,
+         "minLength": 1,
+         "type": "string"
+        },
+        "description": "The MIDI outputs by the number that consoles use for them (port_index, 0-255). /info/midi lists the names. Where devices have the same name, use the port's id: name@location.",
+        "maxProperties": 256,
+        "title": "Ports",
+        "type": "object",
+        "x-error-codes": {
+         "bad_port_number": []
+        },
+        "x-restart": true
+       }
+      },
+      "title": "MIDI",
+      "type": "object",
+      "x-error-codes": {
+       "min_above_max": [
+        "min",
+        "max"
+       ]
+      }
+     },
+     "osc": {
+      "additionalProperties": false,
+      "properties": {
+       "map": {
+        "description": "Which OSC message a WSC cue or parameter becomes. The first entry that matches is used; without one, the OSC address is the WSC address with slashes, and a cue's ends with its action: /lighting/cue/42/START.",
+        "items": {
+         "additionalProperties": false,
+         "properties": {
+          "action": {
+           "description": "Only cues with this action; without it, every action.",
+           "enum": [
+            "load",
+            "start",
+            "stop",
+            "pause",
+            "resume",
+            "release"
+           ],
+           "maxLength": 256,
+           "title": "Action",
+           "type": "string"
+          },
+          "address": {
+           "description": "WSC address in dot notation; INDEX stands for any number: lighting.cue.INDEX.",
+           "maxLength": 256,
+           "title": "Address",
+           "type": "string"
+          },
+          "destination": {
+           "description": "Only for messages to this a.b.c.d[:port]; port 8000 when omitted.",
+           "maxLength": 256,
+           "title": "Destination",
+           "type": "string"
+          },
+          "message": {
+           "description": "Whether the entry is for cues or parameters.",
+           "enum": [
+            "cue",
+            "param"
+           ],
+           "maxLength": 256,
+           "title": "Message",
+           "type": "string"
+          },
+          "on_loss": {
+           "description": "One source at a time controls the parameter, and this happens when it is lost. Needed for motion and env addresses.",
+           "enum": [
+            "hold",
+            "safe_value"
+           ],
+           "maxLength": 256,
+           "title": "On loss",
+           "type": "string"
+          },
+          "path": {
+           "description": "OSC address. Each {index} takes the next INDEX, {action} the cue's action: /eos/cue/{index}/fire.",
+           "maxLength": 256,
+           "title": "Path",
+           "type": "string"
+          },
+          "safe_value": {
+           "description": "Sent when the source is lost.",
+           "maxLength": 256,
+           "maximum": 9007199254740991,
+           "minimum": -9007199254740991,
+           "title": "Safe value",
+           "type": [
+            "number",
+            "boolean",
+            "string"
+           ]
+          },
+          "type": {
+           "description": "The OSC argument's type; without it, the one closest to the WSC value's.",
+           "enum": [
+            "int32",
+            "int64",
+            "float32",
+            "float64",
+            "bool",
+            "string"
+           ],
+           "maxLength": 256,
+           "title": "Type",
+           "type": "string"
+          }
+         },
+         "required": [
+          "address",
+          "message",
+          "path"
+         ],
+         "type": "object"
+        },
+        "maxItems": 1024,
+        "title": "Map",
+        "type": "array",
+        "x-error-codes": {
+         "bad_address": [],
+         "bad_destination": [],
+         "bad_path": [],
+         "bad_safe_value": [],
+         "no_loss_action": [],
+         "wrong_message": []
+        },
+        "x-restart": true
+       },
+       "max_rate": {
+        "description": "Messages a second at most; 0: no limit. Of the updates of a parameter that come faster, only the latest is sent. The cues of a destination wait in order.",
+        "maximum": 1000,
+        "minimum": 0,
+        "title": "Maximum rate",
+        "type": "integer",
+        "x-unit": "Hz"
+       },
+       "min_rate": {
+        "description": "Times a second that the last value of a parameter is repeated, while the client that set it is connected; 0: never. Cues are not repeated. Not above the maximum rate.",
+        "maximum": 1000,
+        "minimum": 0,
+        "title": "Minimum rate",
+        "type": "integer",
+        "x-unit": "Hz"
+       },
+       "targets": {
+        "additionalProperties": {
+         "additionalProperties": false,
+         "properties": {
+          "bundle": {
+           "description": "Send the messages that wait for the target together in one OSC bundle; only for a device that reads bundles. Not built yet: it is saved, but has no effect.",
+           "title": "Bundle",
+           "type": "boolean"
+          }
+         },
+         "type": "object"
+        },
+        "description": "Options of single OSC targets, by a.b.c.d:port: {\"10.0.0.5:8000\": {\"bundle\": true}}.",
+        "maxProperties": 1024,
+        "title": "Targets",
+        "type": "object",
+        "x-error-codes": {
+         "bad_target": [
+          "key"
+         ]
+        }
+       }
+      },
+      "title": "OSC",
+      "type": "object",
+      "x-error-codes": {
+       "min_above_max": [
+        "min",
+        "max"
+       ]
+      }
+     },
+     "rdm": {
+      "additionalProperties": false,
+      "properties": {
+       "enabled": {
+        "description": "Find RDM devices through Art-Net gateways, USB DMX devices and the RDMnet Broker, and let consoles read and set their parameters.",
+        "title": "Enabled",
+        "type": "boolean",
+        "x-restart": true
+       },
+       "exclude": {
+        "description": "Art-Net Port-Addresses (0-32767) without RDM, for lines whose devices misbehave when they get it.",
+        "items": {
+         "description": "A Port-Address.",
+         "maximum": 32767,
+         "minimum": 0,
+         "type": "integer"
+        },
+        "maxItems": 32768,
+        "title": "Universes without RDM",
+        "type": "array",
+        "x-restart": true
+       },
+       "rdmnet_broker": {
+        "description": "The RDMnet Broker as <host>:<port>; empty: the one that the network announces for the scope.",
+        "maxLength": 270,
+        "title": "RDMnet Broker",
+        "type": "string",
+        "x-restart": true
+       },
+       "rdmnet_scope": {
+        "description": "The scope whose RDMnet Broker the server uses.",
+        "maxLength": 62,
+        "minLength": 1,
+        "title": "RDMnet scope",
+        "type": "string",
+        "x-restart": true
+       }
+      },
+      "title": "RDM",
+      "type": "object",
+      "x-error-codes": {
+       "bad_address": [
+        "value"
+       ]
+      }
+     },
+     "sacn": {
+      "additionalProperties": false,
+      "properties": {
+       "loss_action": {
+        "description": "What a universe does when its last source is lost: hold (keep sending the last levels) or release (stop).",
+        "enum": [
+         "hold",
+         "release"
+        ],
+        "title": "Loss action",
+        "type": "string",
+        "x-restart": true
+       },
+       "max_rate": {
+        "description": "Frames a second that a universe is sent at most; of updates that come faster, only the latest is sent. An Open DMX interface sends 30 at most.",
+        "maximum": 44,
+        "minimum": 1,
+        "title": "Maximum rate",
+        "type": "integer",
+        "x-unit": "Hz"
+       },
+       "merge": {
+        "description": "How sources of equal priority on one universe merge: htp (highest value per channel) or ltp (latest write).",
+        "enum": [
+         "htp",
+         "ltp"
+        ],
+        "title": "Merge",
+        "type": "string",
+        "x-restart": true
+       },
+       "min_rate": {
+        "description": "Frames a second that a universe is sent at least: without news, its last levels are repeated. Not above the maximum rate.",
+        "maximum": 44,
+        "minimum": 1,
+        "title": "Minimum rate",
+        "type": "integer",
+        "x-unit": "Hz"
+       },
+       "partial_dmx": {
+        "description": "Send channels 1 up to the highest that was written instead of all 512; what a receiver does with the others is up to it. Art-Net sends an even number, a USB widget 24 at least.",
+        "title": "Partial DMX",
+        "type": "boolean"
+       },
+       "ranges": {
+        "additionalProperties": {
+         "description": "The channel ranges of the universe.",
+         "items": {
+          "additionalProperties": false,
+          "properties": {
+           "first": {
+            "description": "The first channel of the range.",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "First channel",
+            "type": "integer"
+           },
+           "last": {
+            "description": "The last channel of the range.",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Last channel",
+            "type": "integer"
+           },
+           "merge": {
+            "description": "How sources of equal priority merge: htp (highest value), ltp (latest write) or exclusive (one owner).",
+            "enum": [
+             "htp",
+             "ltp",
+             "exclusive"
+            ],
+            "title": "Merge",
+            "type": "string"
+           },
+           "on_loss": {
+            "description": "What happens when the sources are lost: hold (keep the last levels) or safe_value (send the safe values).",
+            "enum": [
+             "hold",
+             "safe_value"
+            ],
+            "title": "On loss",
+            "type": "string"
+           },
+           "safe_value": {
+            "description": "The levels sent when the sources are lost, one per channel.",
+            "items": {
+             "description": "The level of a channel.",
+             "maximum": 255,
+             "minimum": 0,
+             "type": "integer"
+            },
+            "maxItems": 512,
+            "title": "Safe value",
+            "type": "array"
+           }
+          },
+          "required": [
+           "first",
+           "last",
+           "merge"
+          ],
+          "type": "object"
+         },
+         "maxItems": 512,
+         "type": "array"
+        },
+        "description": "Per universe (1-63999), its channel ranges: how each merges (htp, ltp, or exclusive: one owner) and what it does when its sources are lost (hold, or safe_value: one value per channel). Channels outside every range merge as `merge` says and hold. An exclusive range needs on_loss, and its owner's loss locks it until released in state.",
+        "maxProperties": 4096,
+        "title": "Channel ranges",
+        "type": "object",
+        "x-error-codes": {
+         "bad_range": [
+          "first",
+          "last"
+         ],
+         "bad_safe_value": [
+          "expected"
+         ],
+         "bad_universe": [
+          "key"
+         ],
+         "no_loss_action": [
+          "first",
+          "last"
+         ],
+         "release_with_exclusive": []
+        },
+        "x-restart": true
+       },
+       "send_as": {
+        "additionalProperties": {
+         "description": "The universe that the devices get.",
+         "maximum": 63999,
+         "minimum": 1,
+         "type": "integer"
+        },
+        "description": "Per universe of the consoles, the number under which it is sent, for devices whose numbers cannot be changed. What is left out keeps its number. A universe whose number another one has is not sent. All other settings go by the universe of the consoles.",
+        "maxProperties": 4096,
+        "title": "Send as universe",
+        "type": "object",
+        "x-error-codes": {
+         "bad_universe": [
+          "key"
+         ],
+         "same_number": [
+          "number",
+          "universe"
+         ]
+        },
+        "x-restart": true
+       },
+       "universes": {
+        "additionalProperties": {
+         "additionalProperties": false,
+         "properties": {
+          "max_rate": {
+           "description": "Frames a second that a universe is sent at most; of updates that come faster, only the latest is sent. An Open DMX interface sends 30 at most.",
+           "maximum": 44,
+           "minimum": 1,
+           "title": "Maximum rate",
+           "type": "integer",
+           "x-unit": "Hz"
+          },
+          "min_rate": {
+           "description": "Frames a second that a universe is sent at least: without news, its last levels are repeated. Not above the maximum rate.",
+           "maximum": 44,
+           "minimum": 1,
+           "title": "Minimum rate",
+           "type": "integer",
+           "x-unit": "Hz"
+          },
+          "partial_dmx": {
+           "description": "Send channels 1 up to the highest that was written instead of all 512; what a receiver does with the others is up to it. Art-Net sends an even number, a USB widget 24 at least.",
+           "title": "Partial DMX",
+           "type": "boolean"
+          }
+         },
+         "type": "object"
+        },
+        "description": "Per universe, what replaces max_rate, min_rate and partial_dmx of the output, for example for a device that cannot keep up. What is left out is the output's.",
+        "maxProperties": 4096,
+        "title": "Universes",
+        "type": "object",
+        "x-error-codes": {
+         "bad_universe": [
+          "key"
+         ]
+        }
+       }
+      },
+      "title": "sACN",
+      "type": "object",
+      "x-error-codes": {
+       "min_above_max": [
+        "min",
+        "max"
+       ]
+      }
+     },
+     "wsc": {
+      "additionalProperties": false,
+      "properties": {
+       "find_peers": {
+        "description": "Find the other servers on the network by mDNS, as peers.",
+        "title": "Find peers",
+        "type": "boolean",
+        "x-restart": true
+       },
+       "next": {
+        "description": "The next hop, ws://<host>:<port>: the server that gets what this one cannot output; empty: none.",
+        "maxLength": 270,
+        "pattern": "^(ws://[^/?#]+)?$",
+        "title": "Next hop",
+        "type": "string",
+        "x-restart": true
+       },
+       "peers": {
+        "description": "The JSON APIs, <host>:<port> or [<IPv6>]:<port>, of other servers that are peers besides those that mDNS finds.",
+        "items": {
+         "description": "The address of a JSON API.",
+         "maxLength": 260,
+         "pattern": "^([^:/?#\\[\\]]+|\\[[0-9A-Fa-f:.]+\\]):[0-9]{1,5}$",
+         "type": "string"
+        },
+        "maxItems": 64,
+        "title": "Peers",
+        "type": "array",
+        "x-restart": true
+       }
+      },
+      "title": "WSC",
+      "type": "object",
+      "x-error-codes": {
+       "bad_address": [
+        "value"
+       ]
+      }
+     }
+    },
+    "title": "Outputs",
+    "type": "object"
+   },
+   "server": {
+    "additionalProperties": false,
+    "properties": {
+     "api_hosts": {
+      "description": "Names by which clients reach the JSON API, besides IP addresses, names without a dot, and names under local, lan, internal and home.arpa.",
+      "items": {
+       "description": "A name.",
+       "maxLength": 253,
+       "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*$",
+       "type": "string"
+      },
+      "maxItems": 16,
+      "title": "API hosts",
+      "type": "array",
+      "x-restart-api": true
+     },
+     "api_port": {
+      "description": "Port of the JSON API; 0: any free port.",
+      "maximum": 65535,
+      "minimum": 0,
+      "title": "API port",
+      "type": "integer",
+      "x-restart": true,
+      "x-restart-api": true
+     },
+     "bind_address": {
+      "description": "IP address to listen on, or localhost; empty: all interfaces.",
+      "maxLength": 45,
+      "title": "Bind address",
+      "type": "string",
+      "x-restart-api": true
+     },
+     "interfaces": {
+      "description": "Names of the network interfaces to use for the outputs (/info/interfaces lists them); empty: all. Applies within seconds, without a restart.",
+      "items": {
+       "description": "The name of a network interface.",
+       "maxLength": 255,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 64,
+      "title": "Interfaces",
+      "type": "array"
+     },
+     "keepalive_id": {
+      "description": "Name the server ID in the answers to the keepalives of WSC clients. Off: they carry no data; mDNS and the JSON API name the ID all the same.",
+      "title": "Keepalive ID",
+      "type": "boolean"
+     },
+     "max_event_streams": {
+      "description": "How many clients may follow the change stream /api/v1/events at once; each holds one API thread.",
+      "maximum": 64,
+      "minimum": 0,
+      "title": "Maximum event streams",
+      "type": "integer",
+      "x-restart-api": true
+     },
+     "name": {
+      "description": "Display name of the server; clients identify servers by ID, not by name.",
+      "maxLength": 63,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "port": {
+      "description": "Port of the WebSocket endpoint ws://host:port/ws; 0: any free port.",
+      "maximum": 65535,
+      "minimum": 0,
+      "title": "Port",
+      "type": "integer",
+      "x-restart": true
+     }
+    },
+    "title": "Server",
+    "type": "object",
+    "x-error-codes": {
+     "bad_address": [
+      "value"
+     ]
+    }
+   },
+   "usb_dmx": {
+    "additionalProperties": false,
+    "properties": {
+     "devices": {
+      "additionalProperties": {
+       "additionalProperties": false,
+       "properties": {
+        "kind": {
+         "description": "The widget's kind; auto: the detected one.",
+         "enum": [
+          "auto",
+          "open-dmx",
+          "enttec-pro",
+          "enttec-pro-mk2",
+          "dmxking-ultra",
+          "dmxis",
+          "vince",
+          "dmx4all",
+          "eurolite-pro",
+          "nano-dmx",
+          "usbdmx-legacy",
+          "udmx",
+          "peperoni"
+         ],
+         "title": "Kind",
+         "type": "string"
+        },
+        "rdm": {
+         "default": true,
+         "description": "Use RDM on the outputs when /outputs/rdm/enabled is set and the widget can.",
+         "title": "RDM",
+         "type": "boolean"
+        },
+        "rdm_timeout": {
+         "default": 100,
+         "description": "Time the widget may take to answer an RDM question; DMX pauses as long on each question no device answers.",
+         "maximum": 1000,
+         "minimum": 5,
+         "title": "RDM timeout",
+         "type": "integer",
+         "x-unit": "ms"
+        },
+        "universes": {
+         "description": "The universes its outputs play: the first output plays the first.",
+         "items": {
+          "description": "A universe.",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+         },
+         "maxItems": 32,
+         "title": "Universes",
+         "type": "array"
+        }
+       },
+       "type": "object"
+      },
+      "description": "USB DMX devices that play universes, by USB serial number or @<USB socket> (tools/usb_dmx_list); other devices are listed but never written to.",
+      "maxProperties": 64,
+      "title": "Devices",
+      "type": "object",
+      "x-error-codes": {
+       "bad_device": [
+        "key"
+       ]
+      },
+      "x-restart": true
+     }
+    },
+    "title": "USB DMX",
+    "type": "object"
+   }
+  },
+  "type": "object"
+ }
+}

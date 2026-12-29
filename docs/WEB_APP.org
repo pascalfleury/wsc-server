@@ -8,8 +8,9 @@ Two projects that share the JSON API and nothing else: =flutter/= (Dart) and the
 
 - =flutter/wsc_server_config/=: a package for any Flutter app, with one widget, =WscServerConfig(server: ...)=. It connects, follows the server, tries again every 2 s when the server does not answer, and disconnects when it leaves the widget tree. A mixer app shows it as it is.
   - =server_connection.dart= opens the change stream, loads the three trees and applies each event to them (=server_trees.dart=).
-  - It shows the start page: name, version, ID, ports, and what waits for a restart.
-- =flutter/web_app/=: the app that the server serves, a frame around the widget.
+  - It shows a title bar (=server_bar.dart=), the tabs with their panes (=panes.dart=), and the diagram (=signal_flow.dart=).
+  - =value_field.dart= edits a value of any schema, =settings.dart= has the form around it that saves.
+- =flutter/web_app/=: the app that the server serves, a frame around the widget. It also builds as a Linux app, =wsc-server-config <address>=, for a computer without a browser at hand (=flutter/README.md=). That one is not in the packages of the server.
 - =flutter/build_web.sh= builds the web app into =build/web_app/=. This folder is the only thing that goes from one project to the other. The CI builds it once, for all platforms.
 - =src/web_app/=: the build of the server puts the files of that folder (=WSC_WEB_APP_DIR=) into the program, compressed (=cmake/EmbedWebFiles.cmake=), so the packages need nothing more. Without the folder the server has no web app and says =not_found= at =/=; =scripts/build.sh= makes no packages without it.
 - =ApiServer= serves the files (=Options::web_files=) with headers that let a page load nothing from elsewhere, run no script written inside the HTML, and appear inside no page of another site. The browser keeps the files and asks with their =ETag= whether they are current.
@@ -19,30 +20,44 @@ Two projects that share the JSON API and nothing else: =flutter/= (Dart) and the
 - It works in a browser and in a native app: no =dart:io=, no =dart:js_interop=.
 - No download at run time. The app has to work on a show network without Internet, so its drawing engine and font are among the files (3.7 MB, compressed).
 - Only the JSON API. What the app needs and the API lacks goes into the API, for every client.
-- Settings come from the schema: a new setting shows up without a change of the app.
+- Settings come from the schema: a new setting shows up without a change of the app, in the pane of the part whose path it has, or else in the settings of the server.
 
 * Design
-** Pages
-| Page     | Shows                                                                   | From                                                                     |
-|----------+-------------------------------------------------------------------------+--------------------------------------------------------------------------|
-| Start    | the server, warnings, what waits for a restart, the last failed restart | =/info/server=, =/info/config=, =/info/usb_dmx/warnings=                 |
-| Outputs  | the settings of each output and its devices; USB DMX interfaces         | =/cfg/outputs=, =/cfg/usb_dmx=, =/info/{protocol}/devices=               |
-| Inputs   | sACN routes, OSC, MIDI; where feedback goes                             | =/cfg/inputs=, =/cfg/feedback=, =/info/sacn=, =/info/midi=               |
-| Network  | interfaces, ports, names, peers, next hop                               | =/cfg/server=, =/cfg/outputs/wsc=, =/info/interfaces=, =/info/peers=     |
-| Live     | sessions, held universes and locks with a button to release, counters   | =/state=, =/info/sessions=, =/info/metrics=                              |
-| Advanced | everything else, such as the limits                                     | =/cfg=                                                                   |
+** Title bar
+The name of the server with a button to change it; at the right a button to restart the server, with the number of changed settings that wait for it, and one for the settings of the server itself, such as its ports. The restart asks first: it lists what takes effect, and says that the light output stops for a moment.
+
+** Tabs
+Each tab has two columns of panes: at the left the inputs and what holds for the whole protocol, at the right one pane per output or endpoint, with what is known about it and its settings. A narrow window shows one column. Counters and statistics are in the tab Status only.
+| Tab    | Left                                       | Right                                                      |
+|--------+--------------------------------------------+------------------------------------------------------------|
+| Status | the server, what waits for a restart       | packets of each output and feedback since the last restart |
+|        | the diagram, below both                    |                                                            |
+| DMX    | DMX limits, RDM settings, USB DMX settings | sACN, Art-Net, each USB DMX device                         |
+| OSC    | rates, OSCQuery, feedback port, map        | "Add target", each OSC target and each device found        |
+| MIDI   | settings, map, numbers of the ports        | each MIDI device with its input and output number          |
+| WSC    | consoles, sACN input, feedback             | what is passed on, the next server, each server found      |
+RDM belongs to DMX: Art-Net and each USB DMX device have a box "Enable RDM", which counts while RDM is on in the RDM settings. sACN carries no RDM. A limit stands with the part that it protects. The settings of the server have what no tab has.
+
+** The diagram
+=signal_flow.dart= draws how the parts of the server work together: consoles and sACN input on the left, the outputs in the middle, the devices and other servers on the right. Full lines go to the devices, dashed ones bring feedback back, dotted ones are RDM. What is off or not set up is pale. It follows the server, and shows the values that are in use; a part with settings that wait for a restart has a mark.
+
+A tap on a part highlights its links, says what each one does, and lists the settings of the part. =Part= is the one list of the parts and of the paths that belong to each: the longest match counts, so the limits stand with the part they protect, and a setting that nobody named shows up under "This server".
 
 ** Forms
-One function makes a form from a JSON Schema (=/api/v1/schema/cfg=): =boolean= a checkbox, =enum= a choice, =integer= a number with its bounds, =string= a text, an array or a map a list with rows to add and remove. =description= is the help text. Special editors only where a form is hard to use: channel ranges, USB DMX assignments (pick from =/info/usb_dmx/devices=), sACN routes, and the maps of OSC and MIDI.
+Each pane is a form that is edited in place (=SettingsForm=). A setting is one line: a field made from its JSON Schema (=/api/v1/schema/cfg=) with its name in the upper line of the frame, also while it is empty (=framed()=), and a button that explains it: =boolean= a check box, =enum= a choice, a number or a text a box with the unit in it, a list of these a box with one per line. A list of objects or an object with free keys is a line that opens to cards to add and remove. An empty number is the default. The explanation has =description= and the bounds. The app checks nothing itself; the server does.
 
-A value shows where it comes from (=?layer=stored=, =flags=, =defaults=), and can go back to its default (=null= in the patch).
+How sACN, Art-Net and USB DMX send is one line in the pane of each, with a button that opens the same dialog for all of them (=SendingSettings=): =min_rate=, =max_rate= and =partial_dmx= in the first line, =merge= and =loss_action= in the second, which USB DMX does not have. The dialog has its own "Apply", which saves and closes it.
+
+What single universes of an output have of their own is one list by universe (=UniverseSettings=): the number under which it is sent, its rates, and its channel ranges. The server has a table by universe for each of these (=send_as=, =universes=, =ranges=); the list puts them together, saves them in one patch, and shows an error of any of them at its field.
+
+The name of a changed setting is bold. What is typed stays when another tab shows, the window gets narrow, or the server is away for a while, until "Apply" or "Reset". A setting that nobody edits follows the server. The settings of the server are one form of this kind in a dialog, since they belong to no tab.
 
 ** Saving
-1. The app collects the edits of a page and sends them as one =PATCH /api/v1/cfg= with =If-Match=. All of them are saved or none.
-2. =validation_failed=: each entry of =details= has a =path=; the app marks that field and shows the text for its =code=.
-3. =stale_revision=: somebody else changed a setting. The app shows what changed and keeps the edits.
-4. Settings with =x-restart= wait. A bar on every page lists them (=/info/config/pending_restart=) with a button for =POST /api/v1/restart=. It warns that the light output stops for a moment.
-5. When =api_restart= is true, the address of the app may change. The app says so before, and links to the new port.
+1. "Apply" at the bottom of a pane saves all its changes as one =PATCH /api/v1/cfg= with only what changed, and =If-Match=: all of them or none.
+2. =validation_failed=: each entry of =details= has a =path=; the form shows the message at that field and keeps what was typed.
+3. When somebody else changed one of these settings in the meantime, the form shows their value and saves only when "Apply" is pressed again.
+4. A setting whose change waits for a restart says so, with the value that runs, and the form has a button "Restart…".
+5. When =/server/api_port= changed, the app shows the new address after the restart, since it cannot go there itself.
 
 ** More than one page open
 Each open page takes one of the =/server/max_event_streams= (4). When there is none left (=too_many_streams=), the app has to say so and read the trees every few seconds instead. The start page now treats it as a server that does not answer.

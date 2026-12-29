@@ -167,9 +167,11 @@ Steps, each one usable by itself:
 * TODO Phase 12c — Web app to configure the server (F-73)
 Design: [[file:WEB_APP.org][WEB_APP.org]], D-51.
 - [X] Groundwork: the widget =WscServerConfig= (=flutter/wsc_server_config/=) with a connection that follows the server and a start page; the web app around it, which the server serves at the port of the API
-- [ ] Forms from the schemas, saving with =If-Match=, errors at their fields, restart with what waits for it
-- [ ] Pages for outputs, inputs and network, with the special editors: channel ranges, USB DMX assignments, sACN routes, maps of OSC and MIDI
-- [ ] Live page: sessions, held universes and locks to release, counters
+- [X] A diagram on the start page: how consoles, inputs, outputs, devices and other servers work together, with the settings of each part
+- [X] Forms from the schemas, saving with =If-Match=, errors at their fields, restart with what waits for it
+- [X] Tabs for status, DMX, OSC, MIDI and WSC, with a pane per endpoint
+- [ ] Special editors where the form is hard to use: channel ranges, sACN routes, maps of OSC and MIDI
+- [ ] Held universes and locks, with a button to release them
 - [ ] Reads the trees every few seconds when no change stream is free
 - [ ] Access rules (ACL, phase 12) in the app
 - Milestone: a new server is set up for a show without the command line

@@ -26,6 +26,55 @@ void main() {
     );
   });
 
+  test('a patch that was made turns one value into the other', () {
+    for (final (before, after) in <(Object?, Object?)>[
+      (1, 2),
+      (<String, Object?>{}, [1]),
+      (
+        {
+          'same': {
+            'x': [1],
+          },
+          'gone': 1,
+          'other': {'a': 1, 'b': 2},
+        },
+        {
+          'same': {
+            'x': [1],
+          },
+          'other': {'b': 3},
+          'new': <String, Object?>{},
+        },
+      ),
+    ]) {
+      final patch = createPatch(before, after);
+      expect(mergePatch(before, patch), after);
+      if (patch is Map) expect(patch.containsKey('same'), isFalse);
+    }
+    expect(sameJson([1, 2], [1]), isFalse);
+    expect(patchAt('/a/b~1c', 5), {
+      'a': {'b/c': 5},
+    });
+  });
+
+  test('joined patches do what both do, removals too', () {
+    expect(
+      joinPatches(
+        {
+          'a': {'b': null, 'c': 1},
+        },
+        {
+          'a': {'d': null},
+          'e': 2,
+        },
+      ),
+      {
+        'a': {'b': null, 'c': 1, 'd': null},
+        'e': 2,
+      },
+    );
+  });
+
   test('an event changes the value at its path', () {
     const trees = ServerTrees({
       'cfg': {

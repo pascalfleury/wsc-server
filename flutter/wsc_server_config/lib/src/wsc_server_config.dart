@@ -1,8 +1,11 @@
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'panes.dart';
+import 'server_bar.dart';
 import 'server_connection.dart';
 import 'server_trees.dart';
+import 'signal_flow.dart';
 
 /// Shows and configures the server at [server].
 ///
@@ -49,59 +52,170 @@ class _WscServerConfigState extends State<WscServerConfig> {
   @override
   Widget build(BuildContext context) => Material(
     type: MaterialType.transparency,
-    child: ValueListenableBuilder(
-      valueListenable: _connection,
-      builder: (context, trees, _) => trees == null
-          ? const Center(
-              child: Text('The server does not answer. Trying again…'),
-            )
-          : _StartPage(trees),
+    // Outside of what follows the server: a restart keeps the tab.
+    child: DefaultTabController(
+      key: ValueKey(widget.server),
+      length: 5,
+      child: ValueListenableBuilder(
+        valueListenable: _connection,
+        // What is typed stays while the server is away.
+        builder: (context, trees, _) => switch (_connection.last) {
+          null => Center(child: Text(_away)),
+          final last => _tabs(last, answers: trees != null),
+        },
+      ),
     ),
   );
-}
 
-class _StartPage extends StatelessWidget {
-  const _StartPage(this.trees);
+  String get _away =>
+      'The server at ${widget.server.authority} does not answer. '
+      'Trying again…';
 
-  final ServerTrees trees;
+  Widget _tabs(ServerTrees trees, {required bool answers}) {
+    final panes = ServerPanes(_connection);
+    final failed = trees['/info/server/last_restart/error'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ServerBar(_connection),
+        if (!answers)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              _away,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        if (failed != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'The last restart failed, so the server runs with the settings '
+              'from before: $failed',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        const TabBar(
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          tabs: [
+            Tab(text: 'Status'),
+            Tab(text: 'DMX'),
+            Tab(text: 'OSC'),
+            Tab(text: 'MIDI'),
+            Tab(text: 'WSC'),
+          ],
+        ),
+        Expanded(
+          child: TabBarView(
+            children: [
+              for (final view in [
+                _status(trees),
+                panes.dmx(),
+                panes.osc(),
+                panes.midi(),
+                panes.wsc(),
+              ])
+                _KeepAlive(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(12),
+                    child: view,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    final started = DateTime.tryParse('${trees['/info/server/started']}');
-    final pending = trees['/info/config/pending_restart'];
-    final paths = [
-      if (pending is List)
-        for (final entry in pending) '${(entry as Map)['path']}',
-    ];
-    final text = Theme.of(context).textTheme;
+  Widget _status(ServerTrees trees) {
+    const counters = '/info/metrics/since_restart';
+    final pending = objects(trees['/info/config/pending_restart']);
     return SelectionArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('${trees['/info/server/name']}', style: text.headlineMedium),
-          const SizedBox(height: 16),
-          _row('Version', trees['/info/server/version']),
-          _row('ID', trees['/info/server/id']),
-          _row('WebSocket port', trees['/info/server/port']),
-          _row('API port', trees['/info/server/api_port']),
-          _row('Running since', started?.toLocal().toString().split('.').first),
-          const SizedBox(height: 16),
-          Text('Waiting for a restart', style: text.titleMedium),
-          for (final path in paths.isEmpty ? const ['Nothing'] : paths)
-            Text(path),
+          Panes(
+            left: [
+              Pane(
+                'Server',
+                children: [
+                  InfoLine('Version', trees['/info/server/version']),
+                  InfoLine('ID', trees['/info/server/id']),
+                  InfoLine('WebSocket port', trees['/info/server/port']),
+                  InfoLine('API port', trees['/info/server/api_port']),
+                  InfoLine(
+                    'Running since',
+                    localTime(trees['/info/server/started']),
+                  ),
+                  if (pending.isEmpty)
+                    const InfoLine('Waiting for a restart', 'Nothing')
+                  else
+                    for (final entry in pending)
+                      InfoLine('Waiting for a restart', entry['path']),
+                ],
+              ),
+            ],
+            right: [
+              Pane(
+                'Since the last restart',
+                children: [
+                  for (final (output, name) in const [
+                    ('sacn', 'sACN'),
+                    ('artnet', 'Art-Net'),
+                    ('dmx512', 'USB DMX'),
+                    ('osc', 'OSC'),
+                    ('midi', 'MIDI'),
+                    ('rdm', 'RDM'),
+                  ])
+                    InfoLine(name, packets(trees['$counters/outputs/$output'])),
+                  InfoLine(
+                    'Feedback',
+                    '${trees['$counters/feedback/received'] ?? 0} received, '
+                        '${trees['$counters/feedback/dropped'] ?? 0} dropped',
+                  ),
+                  InfoLine(
+                    'Lost, memory full',
+                    trees['$counters/frame_pool/exhausted'] ?? 0,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          Pane(
+            'How the parts work together',
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: SignalFlow(trees),
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
+}
 
-  static Widget _row(String label, Object? value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 2),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(width: 140, child: Text(label)),
-        Expanded(child: Text('${value ?? ''}')),
-      ],
-    ),
-  );
+/// Keeps a tab, with what is typed there, while another one shows.
+class _KeepAlive extends StatefulWidget {
+  const _KeepAlive({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+
+class _KeepAliveState extends State<_KeepAlive>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
 }

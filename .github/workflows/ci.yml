@@ -32,6 +32,8 @@ jobs:
       - run: flutter analyze flutter
       - run: flutter test
         working-directory: flutter/wsc_server_config
+      - run: flutter test
+        working-directory: flutter/web_app
       - run: flutter/build_web.sh
       - uses: actions/upload-artifact@v6
         with:

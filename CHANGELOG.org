@@ -4,6 +4,9 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The web page changes the settings: tabs for DMX, OSC, MIDI and WSC with a pane for each output and device, and buttons to rename, restart and set up the server.
+- The web page can also be built as a Linux app, which takes the address of the server: =wsc-server-config 10.0.0.1:4516= (=flutter/README.md=).
+- The web page shows a diagram of how consoles, inputs, outputs, devices and other servers work together, as it runs now. A tap on a part explains its links and lists its settings.
 - Universe map: =/outputs/sacn/send_as= and =/outputs/artnet/send_as= send a universe under another number, for devices whose number cannot be changed: ={"1": 101}=. An error in the rates of one universe now names the right setting.
 - New setting =/outputs/artnet/rdm=: whether RDM uses the Art-Net gateways.
 - The schemas of the JSON API give each value a short name (=title=), a description and a unit (=x-unit=), in English or German: =?lang=de= or the language of the browser.

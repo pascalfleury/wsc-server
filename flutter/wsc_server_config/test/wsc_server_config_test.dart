@@ -2,56 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wsc_server_config/src/server_connection.dart';
 import 'package:wsc_server_config/wsc_server_config.dart';
 
-/// A server that is simulated: answers with its trees and sends events.
-class FakeServer {
-  var events = StreamController<List<int>>();
-  var streams = 0;
-  final hosts = <String>[]; // that were asked for a stream
-  var status = 200;
-  Completer<void>? hold; // the trees wait for it
-
-  http.Client client() => MockClient.streaming((request, _) async {
-    if (request.url.path == '/api/v1/events') {
-      ++streams;
-      hosts.add(request.url.host);
-      events = StreamController<List<int>>();
-      return http.StreamedResponse(events.stream, status);
-    }
-    await hold?.future;
-    final tree = switch (request.url.path) {
-      '/api/v1/info' => {
-        'server': {'name': 'Bühne <b>', 'version': '1.2'},
-        'config': {'pending_restart': <Object>[]},
-      },
-      _ => <String, Object?>{},
-    };
-    return http.StreamedResponse(
-      Stream.value(utf8.encode(jsonEncode(tree))),
-      200,
-    );
-  });
-
-  void send(String path, Object? patch) => events.add(
-    utf8.encode(
-      'data: ${jsonEncode({'tree': 'info', 'path': path, 'patch': patch})}\n\n',
-    ),
-  );
-}
-
-/// Lets answers and events arrive and the page show them.
-Future<void> settle(WidgetTester tester) async {
-  for (var i = 0; i < 5; ++i) {
-    // The end of a stream takes a turn outside the simulated time.
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    await tester.pump(const Duration(milliseconds: 1));
-  }
-}
+import 'fake_server.dart';
 
 void main() {
   late FakeServer server;
@@ -72,7 +27,7 @@ void main() {
   testWidgets('shows the server and its changes', (tester) async {
     await show(tester);
     await settle(tester);
-    expect(find.text('Bühne <b>'), findsOneWidget);
+    expect(find.text('Stage left'), findsOneWidget);
     expect(find.text('Nothing'), findsOneWidget);
     server.send('/config', {
       'pending_restart': [
