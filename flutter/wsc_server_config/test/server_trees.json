@@ -771,7 +771,7 @@
         "x-restart": true
        },
        "strict": {
-        "description": "Follow Art-Net 4 to the letter instead of doing as QLC+ does.",
+        "description": "Off: levels that a console sends to no certain address are broadcast. Every device on the network gets them, also older ones. On: as the Art-Net 4 standard asks, they go only to the nodes that announce that universe. That is less traffic, but a node that does not announce its universes gets nothing.",
         "title": "Strict Art-Net 4",
         "type": "boolean",
         "x-restart": true

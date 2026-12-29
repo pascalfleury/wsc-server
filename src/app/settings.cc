@@ -679,8 +679,13 @@ std::vector<Node> Nodes() {
                      Flag("Broadcast an ArtSync after each round of ArtDmx."),
                      Into(&Settings::artnet_sync)},
                     {"strict", defaults.artnet_strict,
-                     Flag("Follow Art-Net 4 to the letter instead of doing as "
-                          "QLC+ does."),
+                     Flag("Off: levels that a console sends to no certain "
+                          "address are broadcast. Every device on the "
+                          "network gets them, also older ones. On: as the "
+                          "Art-Net 4 standard asks, they go only to the "
+                          "nodes that announce that universe. That is less "
+                          "traffic, but a node that does not announce its "
+                          "universes gets nothing."),
                      Into(&Settings::artnet_strict)},
                     {"rdm", defaults.artnet_rdm,
                      Flag("Use RDM through the Art-Net gateways when "

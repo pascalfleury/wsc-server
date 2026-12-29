@@ -70,7 +70,7 @@ ABSL_FLAG(bool, artnet_strict, false,
           "Follow Art-Net 4 to the letter: send multicast universes only "
           "by unicast to the nodes that subscribe to them, skip targeted "
           "ArtPolls, and delay ArtPollReplies randomly. Otherwise broadcast "
-          "them, as QLC+ does.");
+          "them, which older nodes need.");
 ABSL_FLAG(std::vector<std::string>, wsc_peers, {},
           "The JSON APIs, <host>:<port>, of other servers to use as peers, "
           "besides those that mDNS finds.");
