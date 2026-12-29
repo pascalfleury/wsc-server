@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'server_bar.dart';
 import 'server_connection.dart';
 import 'server_trees.dart';
 import 'value_field.dart';
@@ -314,10 +315,9 @@ class UniverseSettings extends Setting {
 }
 
 class _SendingDialog extends StatelessWidget {
-  const _SendingDialog(this.sending, this.onRestart);
+  const _SendingDialog(this.sending);
 
   final SendingSettings sending;
-  final VoidCallback onRestart;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -339,7 +339,7 @@ class _SendingDialog extends StatelessWidget {
             SettingsForm.rows(
               sending.connection,
               sending.rows,
-              onRestart: onRestart,
+              onRestart: () => showRestart(context, sending.connection),
               onApplied: () => Navigator.pop(context),
             ),
           ],
@@ -380,41 +380,16 @@ Future<void> tryChange(
   }
 }
 
-/// Settings that are changed in place. "Apply" saves all changes together:
-/// all of them or none.
-class SettingsForm extends StatefulWidget {
-  const SettingsForm(
-    this.connection,
-    this.settings, {
-    super.key,
-    required this.onRestart,
-  }) : rows = null,
-       onApplied = null;
-
-  /// With the settings of each of [rows] beside each other.
-  SettingsForm.rows(
-    this.connection,
-    List<List<Setting>> this.rows, {
-    super.key,
-    required this.onRestart,
-    required this.onApplied,
-  }) : settings = [for (final row in rows) ...row];
+/// What the user changed and has not saved yet. [apply] saves all of it
+/// together, or nothing.
+class SettingsEdits extends ChangeNotifier {
+  SettingsEdits(this.connection);
 
   final ServerConnection connection;
-  final List<Setting> settings;
-  final List<List<Setting>>? rows;
 
-  /// Called when all changes are saved.
-  final VoidCallback? onApplied;
+  /// Those that a form has shown, by id.
+  final _settings = <String, Setting>{};
 
-  /// Of the button that shows while one of the settings waits for a restart.
-  final VoidCallback onRestart;
-
-  @override
-  State<SettingsForm> createState() => _SettingsFormState();
-}
-
-class _SettingsFormState extends State<SettingsForm> {
   /// By the id of a setting: what the user made of it, and what it was.
   final _edits = <String, Object?>{};
   final _before = <String, Object?>{};
@@ -425,13 +400,35 @@ class _SettingsFormState extends State<SettingsForm> {
 
   ApiError? _error;
   var _busy = false;
+  var _disposed = false;
+
+  /// Whether there is something to save, and nothing on its way.
+  bool get canApply => !_busy && _edits.isNotEmpty;
+  bool get canReset => !_busy && (_edits.isNotEmpty || _error != null);
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   void _restartField(Setting setting) {
     _shown[setting.id] = setting.value;
     _starts[setting.id] = (_starts[setting.id] ?? 0) + 1;
   }
 
-  void _change(Setting setting, Object? value) => setState(() {
+  /// Before a field shows [setting].
+  void _show(Setting setting) {
+    final id = setting.id;
+    _settings[id] = setting;
+    // A field nobody edits follows the server.
+    if (!_edits.containsKey(id) && !sameJson(_shown[id], setting.value) ||
+        !_shown.containsKey(id)) {
+      _restartField(setting);
+    }
+  }
+
+  void _change(Setting setting, Object? value) {
     final before = _before.putIfAbsent(setting.id, () => setting.value);
     if (sameJson(before, value)) {
       _edits.remove(setting.id);
@@ -439,21 +436,51 @@ class _SettingsFormState extends State<SettingsForm> {
     } else {
       _edits[setting.id] = value;
     }
-  });
+    notifyListeners();
+  }
 
-  void _reset() => setState(() {
+  void reset() {
     _edits.clear();
     _before.clear();
     _error = null;
-    widget.settings.forEach(_restartField);
-  });
+    _settings.values.forEach(_restartField);
+    notifyListeners();
+  }
 
-  Future<void> _apply() async {
+  /// Drops the changes below [path], which is gone.
+  void forget(String path) {
+    if (_disposed) return;
+    bool isBelow(String id, _) => _settings[id]!.path.startsWith('$path/');
+    _edits.removeWhere(isBelow);
+    _before.removeWhere(isBelow);
+    notifyListeners();
+  }
+
+  /// Why nothing was saved; [atFields]: also what the fields say, with their
+  /// names.
+  String? problems({bool atFields = true}) {
+    final error = _error;
+    if (error == null) return null;
+    return [
+      error.message,
+      for (final MapEntry(key: at, value: message) in error.details.entries)
+        if (_settings.values.where((s) => s.placeOf(at) != null).firstOrNull
+            case final setting?) ...[
+          if (atFields)
+            '${'${setting.row ?? ''} ${setting.title}'.trim()}: $message',
+        ] else
+          message,
+    ].join('\n');
+  }
+
+  /// Whether all is saved.
+  Future<bool> apply() async {
     final edited = [
-      for (final setting in widget.settings)
-        if (_edits.containsKey(setting.id)) setting,
+      for (final MapEntry(key: id, value: setting) in _settings.entries)
+        if (_edits.containsKey(id)) setting,
     ];
-    setState(() => _busy = true);
+    _busy = true;
+    notifyListeners();
     ApiError? failed;
     final sent = {..._edits};
     try {
@@ -477,21 +504,25 @@ class _SettingsFormState extends State<SettingsForm> {
           },
         );
       }
-      await widget.connection.patch(
+      await connection.patch(
         '',
         [
           for (final setting in edited)
             setting.patch(_before[setting.id], _edits[setting.id]),
-        ].reduce(joinPatches),
+        ].reduce((a, b) {
+          if (_clash(a, b) case final path?) {
+            throw ApiError('Two of the changes set $path.');
+          }
+          return joinPatches(a, b);
+        }),
       );
     } on ApiError catch (error) {
       failed = error;
     }
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _error = failed;
-      if (failed != null) return;
+    if (_disposed) return false;
+    _busy = false;
+    _error = failed;
+    if (failed == null) {
       for (final MapEntry(key: id, :value) in sent.entries) {
         // Not what was typed while it was saved.
         if (_edits.containsKey(id) && sameJson(_edits[id], value)) {
@@ -500,13 +531,113 @@ class _SettingsFormState extends State<SettingsForm> {
         _before.remove(id);
         if (_edits.containsKey(id)) _before[id] = value;
       }
-    });
-    if (failed == null && _edits.isEmpty) widget.onApplied?.call();
+    }
+    notifyListeners();
+    return failed == null && _edits.isEmpty;
+  }
+
+  /// Where two patches want different values; one would be lost.
+  static String? _clash(Object? a, Object? b) {
+    if (a is! Map<String, Object?> || b is! Map<String, Object?>) {
+      return sameJson(a, b) ? null : '';
+    }
+    for (final MapEntry(:key, :value) in b.entries) {
+      if (!a.containsKey(key)) continue;
+      if (_clash(a[key], value) case final path?) return '/$key$path';
+    }
+    return null;
+  }
+}
+
+/// "Reset", while there is something to reset, and "Apply".
+class ApplyButtons extends StatelessWidget {
+  const ApplyButtons(this.edits, {super.key, this.onApplied});
+
+  final SettingsEdits edits;
+
+  /// Called when all changes are saved.
+  final VoidCallback? onApplied;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: edits,
+    builder: (context, _) => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        if (edits.canReset)
+          TextButton(onPressed: edits.reset, child: const Text('Reset')),
+        FilledButton(
+          onPressed: edits.canApply
+              ? () async {
+                  if (await edits.apply()) onApplied?.call();
+                }
+              : null,
+          child: const Text('Apply'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Settings that are changed in place, in [edits] or, in a dialog, with
+/// buttons of its own.
+class SettingsForm extends StatefulWidget {
+  const SettingsForm(
+    this.connection,
+    this.settings, {
+    super.key,
+    this.edits,
+    this.onRestart,
+  }) : rows = null,
+       onApplied = null;
+
+  /// With the settings of each of [rows] beside each other.
+  SettingsForm.rows(
+    this.connection,
+    List<List<Setting>> this.rows, {
+    super.key,
+    required this.onRestart,
+    required this.onApplied,
+  }) : settings = [for (final row in rows) ...row],
+       edits = null;
+
+  final ServerConnection connection;
+  final List<Setting> settings;
+  final List<List<Setting>>? rows;
+
+  /// Shared with other forms; somebody else has the buttons then.
+  final SettingsEdits? edits;
+
+  /// Called when all changes are saved.
+  final VoidCallback? onApplied;
+
+  /// Of the button that shows while one of the settings waits for a restart.
+  final VoidCallback? onRestart;
+
+  @override
+  State<SettingsForm> createState() => _SettingsFormState();
+}
+
+class _SettingsFormState extends State<SettingsForm> {
+  late final _own = widget.edits == null
+      ? SettingsEdits(widget.connection)
+      : null;
+
+  SettingsEdits get _edits => widget.edits ?? _own!;
+
+  @override
+  void dispose() {
+    _own?.dispose();
+    super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final error = _error;
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: _edits, builder: _form);
+
+  Widget _form(BuildContext context, _) {
+    final problems = _edits.problems(atFields: false);
     final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -540,46 +671,31 @@ class _SettingsFormState extends State<SettingsForm> {
                   ],
                 ),
             ],
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                [
-                  error.message,
-                  // The others are at their fields.
-                  for (final MapEntry(key: at, value: message)
-                      in error.details.entries)
-                    if (!widget.settings.any(
-                      (setting) => setting.placeOf(at) != null,
-                    ))
-                      message,
-                ].join('\n'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+          if (widget.edits == null) ...[
+            if (problems != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  problems,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (widget.settings.any((setting) => setting.waiting != null))
+                  TextButton.icon(
+                    onPressed: widget.onRestart,
+                    icon: const Icon(Icons.restart_alt),
+                    label: const Text('Restart…'),
+                  ),
+                ApplyButtons(_edits, onApplied: widget.onApplied),
+              ],
             ),
-          const SizedBox(height: 8),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (widget.settings.any((setting) => setting.waiting != null))
-                TextButton.icon(
-                  onPressed: widget.onRestart,
-                  icon: const Icon(Icons.restart_alt),
-                  label: const Text('Restart…'),
-                ),
-              if (_edits.isNotEmpty)
-                TextButton(
-                  onPressed: _busy ? null : _reset,
-                  child: const Text('Reset'),
-                ),
-              FilledButton(
-                onPressed: _busy || _edits.isEmpty ? null : _apply,
-                child: const Text('Apply'),
-              ),
-            ],
-          ),
+          ],
         ],
       ),
     );
@@ -627,7 +743,7 @@ class _SettingsFormState extends State<SettingsForm> {
                   context: context,
                   // A tap beside it would lose what is typed.
                   barrierDismissible: false,
-                  builder: (_) => _SendingDialog(sending, widget.onRestart),
+                  builder: (_) => _SendingDialog(sending),
                 ),
               ),
             ],
@@ -640,14 +756,10 @@ class _SettingsFormState extends State<SettingsForm> {
   Widget _field(Setting setting) {
     if (setting is SendingSettings) return _sending(setting);
     final id = setting.id;
-    final edited = _edits.containsKey(id);
-    // A field nobody edits follows the server.
-    if (!edited && !sameJson(_shown[id], setting.value) ||
-        !_shown.containsKey(id)) {
-      _restartField(setting);
-    }
+    _edits._show(setting);
+    final edited = _edits._edits.containsKey(id);
     final schema = setting.schema;
-    final value = edited ? _edits[id] : setting.value;
+    final value = edited ? _edits._edits[id] : setting.value;
     final waiting = setting.waiting;
     final note = [
       ?setting.note,
@@ -655,7 +767,7 @@ class _SettingsFormState extends State<SettingsForm> {
     ].join('\n');
     final errors = {
       for (final MapEntry(key: at, value: message)
-          in (_error?.details ?? const <String, String>{}).entries)
+          in (_edits._error?.details ?? const <String, String>{}).entries)
         ?setting.placeOf(at): message,
     };
     final theme = Theme.of(context);
@@ -682,7 +794,7 @@ class _SettingsFormState extends State<SettingsForm> {
             ),
           );
     ValueField field({required bool compact}) => ValueField(
-      key: ValueKey('$id ${_starts[id]}'),
+      key: ValueKey('$id ${_edits._starts[id]}'),
       schema: schema,
       value: value,
       path: setting.path,
@@ -693,7 +805,7 @@ class _SettingsFormState extends State<SettingsForm> {
       note: note.isEmpty ? null : note,
       hint: setting.hint,
       optional: setting.value == null,
-      onChanged: (value) => _change(setting, value),
+      onChanged: (value) => _edits._change(setting, value),
     );
 
     if (!ValueField.isSimple(schema)) {
@@ -746,7 +858,7 @@ class _SettingsFormState extends State<SettingsForm> {
                     Checkbox(
                       semanticLabel: setting.title,
                       value: (value ?? schema['default']) == true,
-                      onChanged: (on) => _change(setting, on),
+                      onChanged: (on) => _edits._change(setting, on),
                     ),
                     Flexible(child: name),
                     about,
@@ -810,9 +922,9 @@ class _SettingsFormState extends State<SettingsForm> {
     return RadioGroup<String>(
       groupValue: next,
       onChanged: (url) {
-        _change(setting, url);
+        _edits._change(setting, url);
         // The field below shows it too.
-        _starts[setting.id] = (_starts[setting.id] ?? 0) + 1;
+        _edits._starts[setting.id] = (_edits._starts[setting.id] ?? 0) + 1;
       },
       child: Table(
         columnWidths: const {

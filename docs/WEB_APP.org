@@ -50,13 +50,13 @@ How sACN, Art-Net and USB DMX send is one line in the pane of each, with a butto
 
 What single universes of an output have of their own is one list by universe (=UniverseSettings=): the number under which it is sent, its rates, and its channel ranges. The server has a table by universe for each of these (=send_as=, =universes=, =ranges=); the list puts them together, saves them in one patch, and shows an error of any of them at its field.
 
-The name of a changed setting is bold. What is typed stays when another tab shows, the window gets narrow, or the server is away for a while, until "Apply" or "Reset". A setting that nobody edits follows the server. The settings of the server are one form of this kind in a dialog, since they belong to no tab.
+The name of a changed setting is bold. What is typed stays when another tab shows, the window gets narrow, or the server is away for a while, until "Apply" or "Reset", which stand beside the tabs and count for all of them (=SettingsEdits=). A setting that nobody edits follows the server. The settings of the server are a form in a dialog with buttons of its own, since they belong to no tab.
 
 ** Saving
-1. "Apply" at the bottom of a pane saves all its changes as one =PATCH /api/v1/cfg= with only what changed, and =If-Match=: all of them or none.
+1. "Apply" saves the changes of all tabs as one =PATCH /api/v1/cfg= with only what changed, and =If-Match=: all of them or none.
 2. =validation_failed=: each entry of =details= has a =path=; the form shows the message at that field and keeps what was typed.
-3. When somebody else changed one of these settings in the meantime, the form shows their value and saves only when "Apply" is pressed again.
-4. A setting whose change waits for a restart says so, with the value that runs, and the form has a button "Restart…".
+3. When somebody else changed one of these settings in the meantime, the page shows their value and saves only when "Apply" is pressed again.
+4. A setting whose change waits for a restart says so, with the value that runs; the restart button in the title bar is red then, and a dialog has a button "Restart…".
 5. When =/server/api_port= changed, the app shows the new address after the restart, since it cannot go there itself.
 
 ** More than one page open

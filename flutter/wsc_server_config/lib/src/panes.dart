@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'server_bar.dart';
 import 'server_connection.dart';
 import 'server_trees.dart';
 import 'settings.dart';
@@ -126,11 +125,12 @@ List<Map<String, Object?>> objects(Object? list) =>
 
 /// What the tabs show: each builds its panes from the server as it is now.
 class ServerPanes {
-  ServerPanes(this.connection)
+  ServerPanes(this.connection, this.edits)
     : trees = connection.last!,
       _flow = FlowState(connection.last!);
 
   final ServerConnection connection;
+  final SettingsEdits edits;
   final ServerTrees trees;
   final FlowState _flow;
 
@@ -171,13 +171,8 @@ class ServerPanes {
     ];
   }
 
-  Widget _form(List<Setting> settings) => Builder(
-    builder: (context) => SettingsForm(
-      connection,
-      settings,
-      onRestart: () => showRestart(context, connection),
-    ),
-  );
+  Widget _form(List<Setting> settings) =>
+      SettingsForm(connection, settings, edits: edits);
 
   /// [settings] with those of how the output at [path] sends as one line, and
   /// those of single universes as one list.
@@ -404,7 +399,7 @@ class ServerPanes {
                   Setting(connection, '$usb/${escapeKey(key)}/$name'),
               ]),
               if (valueAt(saved, '/${escapeKey(key)}') != null)
-                _Remove(connection, '$usb/${escapeKey(key)}'),
+                _Remove(connection, edits, '$usb/${escapeKey(key)}'),
             ],
           ),
       ],
@@ -476,6 +471,7 @@ class ServerPanes {
               if (valueAt(saved, '/${escapeKey(key)}') != null)
                 _Remove(
                   connection,
+                  edits,
                   '$targets/${escapeKey(key)}',
                   label: 'Remove target',
                 ),
@@ -713,11 +709,13 @@ class _AddTargetState extends State<_AddTarget> {
 class _Remove extends StatelessWidget {
   const _Remove(
     this.connection,
+    this.edits,
     this.path, {
     this.label = 'Remove its settings',
   });
 
   final ServerConnection connection;
+  final SettingsEdits edits;
   final String path;
   final String label;
 
@@ -729,7 +727,10 @@ class _Remove extends StatelessWidget {
       child: TextButton.icon(
         icon: const Icon(Icons.delete_outline),
         label: Text(label),
-        onPressed: () => tryChange(context, () => connection.patch(path, null)),
+        onPressed: () => tryChange(context, () async {
+          await connection.patch(path, null);
+          edits.forget(path);
+        }),
       ),
     ),
   );

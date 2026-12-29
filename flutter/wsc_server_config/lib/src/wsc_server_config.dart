@@ -5,6 +5,7 @@ import 'panes.dart';
 import 'server_bar.dart';
 import 'server_connection.dart';
 import 'server_trees.dart';
+import 'settings.dart';
 import 'signal_flow.dart';
 
 /// Shows and configures the server at [server].
@@ -32,6 +33,9 @@ class WscServerConfig extends StatefulWidget {
 class _WscServerConfigState extends State<WscServerConfig> {
   late ServerConnection _connection = _connect();
 
+  /// Of all tabs: one "Apply" saves them.
+  late SettingsEdits _edits = SettingsEdits(_connection);
+
   ServerConnection _connect() =>
       ServerConnection(widget.server, newClient: widget.newClient);
 
@@ -39,12 +43,15 @@ class _WscServerConfigState extends State<WscServerConfig> {
   void didUpdateWidget(WscServerConfig old) {
     super.didUpdateWidget(old);
     if (old.server == widget.server) return;
+    _edits.dispose();
     _connection.dispose();
     _connection = _connect();
+    _edits = SettingsEdits(_connection);
   }
 
   @override
   void dispose() {
+    _edits.dispose();
     _connection.dispose();
     super.dispose();
   }
@@ -72,7 +79,7 @@ class _WscServerConfigState extends State<WscServerConfig> {
       'Trying again…';
 
   Widget _tabs(ServerTrees trees, {required bool answers}) {
-    final panes = ServerPanes(_connection);
+    final panes = ServerPanes(_connection, _edits);
     final failed = trees['/info/server/last_restart/error'];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -95,16 +102,42 @@ class _WscServerConfigState extends State<WscServerConfig> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
-        const TabBar(
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          tabs: [
-            Tab(text: 'Status'),
-            Tab(text: 'WSC'),
-            Tab(text: 'DMX'),
-            Tab(text: 'OSC'),
-            Tab(text: 'MIDI'),
+        Row(
+          children: [
+            const Expanded(
+              child: TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                dividerHeight: 0,
+                tabs: [
+                  Tab(text: 'Status'),
+                  Tab(text: 'WSC'),
+                  Tab(text: 'DMX'),
+                  Tab(text: 'OSC'),
+                  Tab(text: 'MIDI'),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: ApplyButtons(_edits),
+            ),
           ],
+        ),
+        const Divider(height: 1),
+        // What was refused may be on another tab.
+        ListenableBuilder(
+          listenable: _edits,
+          builder: (context, _) => switch (_edits.problems()) {
+            null => const SizedBox(),
+            final problems => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                problems,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          },
         ),
         Expanded(
           child: TabBarView(

@@ -51,15 +51,13 @@ void main() {
   Finder input(String path) =>
       find.descendant(of: field(path), matching: find.byType(TextField));
 
-  Future<void> press(WidgetTester tester, String path, String button) async {
-    await tester.tap(
-      find.descendant(of: form(path), matching: find.text(button)),
-    );
+  /// Of the dialog, if one is open, else that of all tabs.
+  Future<void> press(WidgetTester tester, String button) async {
+    await tester.tap(find.text(button).last);
     await settle(tester);
   }
 
-  Future<void> apply(WidgetTester tester, String path) =>
-      press(tester, path, 'Apply');
+  Future<void> apply(WidgetTester tester) => press(tester, 'Apply');
 
   Finder box(String path, String title) => find.descendant(
     of: form(path),
@@ -161,13 +159,7 @@ void main() {
     );
     await tester.tap(artnet);
     await settle(tester);
-    await tester.tap(
-      find.descendant(
-        of: find.ancestor(of: artnet, matching: find.byType(SettingsForm)),
-        matching: find.text('Apply'),
-      ),
-    );
-    await settle(tester);
+    await apply(tester);
     expect(server.changes.single.$3, {
       'outputs': {
         'artnet': {'enabled': true},
@@ -177,40 +169,65 @@ void main() {
     expect(field('/limits/artnet_nodes'), findsOneWidget);
   });
 
-  testWidgets('Apply saves all changes of a pane together', (tester) async {
+  testWidgets('one Apply saves the changes of all tabs together', (
+    tester,
+  ) async {
     server.change({
       'outputs': {
         'rdm': {'enabled': true},
       },
     });
     await show(tester);
-    await open(tester, 'DMX');
-    const rdm = '/outputs/artnet/rdm';
-    final button = find.descendant(
-      of: form(rdm),
-      matching: find.widgetWithText(FilledButton, 'Apply'),
-    );
+    final button = find.widgetWithText(FilledButton, 'Apply');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
-    await tester.tap(box(rdm, 'Enable RDM'));
-    await tester.enterText(input('/outputs/artnet/poll_interval'), '3000');
-    // Of another pane: stays there.
+    expect(find.text('Reset'), findsNothing);
+    expect(
+      tester.getCenter(button).dy,
+      closeTo(tester.getCenter(find.text('Status')).dy, 1),
+    );
+    await open(tester, 'DMX');
+    expect(button, findsOneWidget);
+    await tester.tap(box('/outputs/artnet/rdm', 'Enable RDM'));
     await tester.enterText(input('/limits/rdm_devices'), '20');
+    await open(tester, 'WSC');
+    await tester.enterText(input('/limits/connections'), '0');
     await settle(tester);
     expect(server.changes, isEmpty);
-    await apply(tester, rdm);
-    expect(server.changes.single.$1, 'PATCH');
-    expect(server.changes.single.$2, '/api/v1/cfg');
-    expect(server.changes.single.$3, {
-      'outputs': {
-        'artnet': {'rdm': false, 'poll_interval': 3000},
+    server.refusal = (
+      400,
+      {
+        'error': {
+          'code': 'validation_failed',
+          'message': '1 value was rejected',
+          'details': [
+            {'path': '/limits/connections', 'message': '0 is below 1'},
+          ],
+        },
       },
-    });
-    expect(server.revisions, ['"7"']);
-    expect(tester.widget<FilledButton>(button).onPressed, isNull);
-    await apply(tester, '/limits/rdm_devices');
+    );
+    // Also where its field does not show.
+    await open(tester, 'OSC');
+    await apply(tester);
+    expect(
+      find.text('1 value was rejected\nConnections Max: 0 is below 1'),
+      findsOneWidget,
+    );
+    await open(tester, 'WSC');
+    await tester.enterText(input('/limits/connections'), '9');
+    await settle(tester);
+    await apply(tester);
+    expect(find.textContaining('rejected'), findsNothing);
+    expect(server.changes.last.$1, 'PATCH');
+    expect(server.changes.last.$2, '/api/v1/cfg');
     expect(server.changes.last.$3, {
-      'limits': {'rdm_devices': 20},
+      'outputs': {
+        'artnet': {'rdm': false},
+      },
+      'limits': {'rdm_devices': 20, 'connections': 9},
     });
+    expect(server.revisions.last, '"7"');
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+    expect(find.text('Reset'), findsNothing);
   });
 
   testWidgets('how an output sends is one line, edited in a dialog', (
@@ -252,7 +269,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('release').last);
     await settle(tester);
-    await apply(tester, '$output/max_rate');
+    await apply(tester);
     expect(server.changes.single.$3, {
       'outputs': {
         'artnet': {
@@ -283,7 +300,7 @@ void main() {
       find.text('Waits for a restart; now: Loss action hold'),
       findsOneWidget,
     );
-    expect(find.text('Restart…'), findsOneWidget);
+    expect(find.byIcon(Icons.sync_problem), findsOneWidget);
   });
 
   testWidgets('a refused value stays, with the reason', (tester) async {
@@ -310,7 +327,7 @@ void main() {
         },
       },
     );
-    await apply(tester, rate);
+    await apply(tester);
     expect(
       find.descendant(of: field(rate), matching: find.text('99 is above 44')),
       findsOneWidget,
@@ -318,7 +335,7 @@ void main() {
     expect(find.text('99'), findsOneWidget);
     await tester.enterText(input(rate), '30');
     await settle(tester);
-    await apply(tester, rate);
+    await apply(tester);
     expect(find.text('99 is above 44'), findsNothing);
     expect(valueAt(server.changes.last.$3, rate), 30);
   });
@@ -345,10 +362,10 @@ void main() {
       ),
       findsOneWidget,
     );
-    await apply(tester, interval);
+    await apply(tester);
     expect(find.text('It is now: 2000 ms'), findsOneWidget);
     expect(server.changes, isEmpty);
-    await apply(tester, interval);
+    await apply(tester);
     expect(valueAt(server.changes.single.$3, interval), 3000);
   });
 
@@ -372,7 +389,8 @@ void main() {
     String typed() =>
         tester.widget<TextField>(input(interval)).controller!.text;
     expect(typed(), '3000');
-    await press(tester, interval, 'Reset');
+    await press(tester, 'Reset');
+    expect(find.text('Reset'), findsNothing);
     expect(typed(), '2500');
     expect(server.changes, isEmpty);
   });
@@ -455,7 +473,7 @@ void main() {
     await tester.enterText(input(next), 'ws://desk.local:4515');
     await settle(tester);
     expect(chosen(), 'ws://desk.local:4515');
-    await apply(tester, next);
+    await apply(tester);
     expect(valueAt(server.changes.single.$3, next), 'ws://desk.local:4515');
     await tester.tap(radios.first);
     await settle(tester);
@@ -491,7 +509,7 @@ void main() {
     expect(find.byType(Pane), findsOneWidget);
     await tester.enterText(input('/outputs/osc/min_rate'), '2');
     await settle(tester);
-    await apply(tester, '/outputs/osc/min_rate');
+    await apply(tester);
     expect(valueAt(server.changes.single.$3, '/outputs/osc'), {'min_rate': 2});
   });
 
@@ -545,9 +563,13 @@ void main() {
     expect(find.text('This target is there already.'), findsOneWidget);
     expect(server.changes, hasLength(before));
 
+    await tester.tap(find.byType(Checkbox));
+    await settle(tester);
+    expect(find.text('Reset'), findsOneWidget);
     await tester.tap(find.text('Remove target'));
     await settle(tester);
     expect(find.byKey(const ValueKey('10.0.0.7:8000')), findsNothing);
+    expect(find.text('Reset'), findsNothing);
   });
 
   testWidgets('a map gets an entry, moves it up and loses one', (tester) async {
@@ -575,14 +597,14 @@ void main() {
     await tester.enterText(entry('Safe value'), '0.5');
     await tester.tap(find.byTooltip('Move up'));
     await settle(tester);
-    await apply(tester, map);
+    await apply(tester);
     expect(valueAt(server.changes.last.$3, map), [
       {'address': 'x.y', 'path': '/x', 'safe_value': 0.5},
       {'message': 'cue', 'address': 'a.b', 'path': '/a'},
     ]);
     await tester.tap(find.byTooltip('Remove').first);
     await settle(tester);
-    await apply(tester, map);
+    await apply(tester);
     expect(valueAt(server.changes.last.$3, map), hasLength(1));
   });
 
@@ -607,7 +629,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byTooltip('Remove').first);
     await settle(tester);
-    await apply(tester, universes);
+    await apply(tester);
     expect(valueAt(server.changes.last.$3, universes), {'3': null});
   });
 
@@ -668,7 +690,7 @@ void main() {
       },
     );
     await settle(tester);
-    await apply(tester, '$output/universes');
+    await apply(tester);
     expect(
       find.descendant(
         of: field('$output/universes/10/send_as'),
@@ -678,7 +700,7 @@ void main() {
     );
     await tester.enterText(input('$output/universes/10/send_as'), '8');
     await settle(tester);
-    await apply(tester, '$output/universes');
+    await apply(tester);
     expect(server.changes.last.$3, {
       'outputs': {
         'sacn': {
@@ -700,7 +722,7 @@ void main() {
       find.descendant(of: list, matching: find.byTooltip('Remove')).first,
     );
     await settle(tester);
-    await apply(tester, '$output/universes');
+    await apply(tester);
     expect(server.changes.last.$3, {
       'outputs': {
         'sacn': {
@@ -717,7 +739,7 @@ void main() {
     await settle(tester);
     await tester.enterText(numbers.last, '12');
     await settle(tester);
-    await apply(tester, '$output/universes');
+    await apply(tester);
     expect(find.text('Nothing is set.'), findsOneWidget);
     expect(server.changes, hasLength(before));
   });
@@ -748,7 +770,7 @@ void main() {
     await tester.enterText(input('$device/universes'), '7, 8');
     await tester.tap(box('$device/rdm', 'Enable RDM'));
     await settle(tester);
-    await apply(tester, '$device/rdm');
+    await apply(tester);
     expect(server.changes.single.$3, {
       'usb_dmx': {
         'devices': {
@@ -786,10 +808,7 @@ void main() {
         number,
       );
       await settle(tester);
-      await tester.tap(
-        find.descendant(of: synth, matching: find.text('Apply')),
-      );
-      await settle(tester);
+      await apply(tester);
     }
 
     await enter('1');
@@ -800,6 +819,19 @@ void main() {
       '0': null,
       '5': 'synth',
     });
+    // One of two devices would lose the number.
+    final desk = find.byKey(const ValueKey('Desk'));
+    await tester.enterText(
+      find.descendant(of: desk, matching: find.byType(TextField)).first,
+      '8',
+    );
+    final before = server.changes.length;
+    await enter('8');
+    expect(
+      find.text('Two of the changes set /outputs/midi/ports/8.'),
+      findsOneWidget,
+    );
+    expect(server.changes, hasLength(before));
   });
 
   testWidgets('restarts only after a question', (tester) async {
@@ -830,7 +862,7 @@ void main() {
     expect(find.text('Restart…'), findsNothing);
     await tester.enterText(input('/server/port'), '5000');
     await settle(tester);
-    await apply(tester, '/server/port');
+    await apply(tester);
     expect(valueAt(server.changes.single.$3, '/server/port'), 5000);
     server.send('/config', {
       'pending_restart': [
