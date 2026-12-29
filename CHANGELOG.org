@@ -4,6 +4,7 @@ Changes per version, newest first. Add each change under "Unreleased";
 =scripts/update_version.sh= files them under the next version.
 
 * Unreleased
+- The web page opens with the tab WSC, which is the first now.
 - The tab WSC of the web page has a table of the other servers to choose the next one from, the limits of a panel on one line, and the routes at its end.
 - =/info/wsc= lists the other servers that were found or are configured as peers, also those that do not answer, with their address and whether they are connected.
 - The web page shows the version and the address of the API in its title bar, and a red restart button while changed settings wait for a restart.

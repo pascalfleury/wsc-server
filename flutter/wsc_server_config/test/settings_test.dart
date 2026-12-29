@@ -780,16 +780,17 @@ void main() {
     tester,
   ) async {
     addInfo('/server/last_restart', {'error': 'port 80 is in use', 'at': ''});
+    final name = find.widgetWithText(TextField, 'Name of the server');
     await show(tester);
     expect(find.textContaining('port 80 is in use'), findsOneWidget);
     await tester.tap(find.byTooltip('Change the name'));
     await settle(tester);
-    await tester.enterText(find.byType(TextField), 'Balcony');
+    await tester.enterText(name, 'Balcony');
     await tester.tap(find.byTooltip('Save the name'));
     await settle(tester);
     expect(server.changes.single.$3, {
       'server': {'name': 'Balcony'},
     });
-    expect(find.byType(TextField), findsNothing);
+    expect(name, findsNothing);
   });
 }

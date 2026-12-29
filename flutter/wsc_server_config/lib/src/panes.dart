@@ -212,6 +212,19 @@ class ServerPanes {
           ],
         ),
         Pane(
+          'Feedback',
+          children: [
+            _form(
+              _inOrder(_flow.settings(Part.feedback).keys, const [
+                ('/limits/feedback_events', 'Limits', 'Events'),
+                ('/limits/feedback_params', 'Limits', 'Parameters'),
+                ('/limits/feedback_queue', 'Limits', 'Max queue'),
+                ('/feedback/routes', null, null),
+              ]),
+            ),
+          ],
+        ),
+        Pane(
           'sACN input',
           children: [
             for (final source in objects(trees['/info/sacn/devices']))
@@ -225,19 +238,6 @@ class ServerPanes {
                 ('/limits/sacn_sources', 'Limits', 'Sources'),
                 ('/limits/sacn_discovered', 'Limits', 'Discovered'),
                 ('/inputs/sacn/routes', null, null),
-              ]),
-            ),
-          ],
-        ),
-        Pane(
-          'Feedback',
-          children: [
-            _form(
-              _inOrder(_flow.settings(Part.feedback).keys, const [
-                ('/limits/feedback_events', 'Limits', 'Events'),
-                ('/limits/feedback_params', 'Limits', 'Parameters'),
-                ('/limits/feedback_queue', 'Limits', 'Max queue'),
-                ('/feedback/routes', null, null),
               ]),
             ),
           ],
