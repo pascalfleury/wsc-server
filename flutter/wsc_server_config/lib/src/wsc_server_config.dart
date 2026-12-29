@@ -182,6 +182,7 @@ class _WscServerConfigState extends State<WscServerConfig> {
           ),
           Pane(
             'How the parts work together',
+            legend: FlowLegend(trees),
             children: [
               Padding(
                 padding: const EdgeInsets.all(16),

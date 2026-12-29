@@ -8,39 +8,39 @@ import 'server_trees.dart';
 /// A part of the server, or what it talks to: a box of the diagram, with the
 /// settings that belong to it.
 enum Part {
-  sacnInput('sACN input', 0, 0.5, ['/inputs/sacn', '/limits/sacn_']),
-  consoles('Consoles', 0, 3, [
+  consoles('Consoles', 0, 0, [
     '/limits/connections',
     '/limits/idle_timeout',
     '/server/keepalive_id',
   ]),
+  sacnInput('sACN input', 0, 3, ['/inputs/sacn', '/limits/sacn_']),
   // Also what no other part names, so that a new setting is not lost.
-  server('This server', 0, 6, ['/']),
-  sacn('sACN', 1, 0, [
+  server('This server', 0, 7, ['/']),
+  relay('Passed on', 1, 0, ['/outputs/wsc', '/limits/next_hop']),
+  feedback('Feedback', 1, 1, ['/feedback', '/limits/feedback_']),
+  osc('OSC', 1, 2, ['/outputs/osc', '/inputs/osc', '/limits/osc_path_length']),
+  midi('MIDI', 1, 3, ['/outputs/midi', '/inputs/midi']),
+  sacn('sACN', 1, 4, [
     '/outputs/sacn',
     '/limits/streams',
     '/limits/universe_sources',
     '/limits/stream_counters',
   ]),
-  artnet('Art-Net', 1, 1, ['/outputs/artnet']),
-  dmx512('USB DMX', 1, 2, ['/outputs/dmx512']),
-  osc('OSC', 1, 3, ['/outputs/osc', '/inputs/osc', '/limits/osc_path_length']),
-  midi('MIDI', 1, 4, ['/outputs/midi', '/inputs/midi']),
-  rdm('RDM', 1, 5, ['/outputs/rdm', '/limits/rdm']),
-  relay('Passed on', 1, 6, ['/outputs/wsc', '/limits/next_hop']),
-  feedback('Feedback', 1, 7, ['/feedback', '/limits/feedback_']),
-  sacnReceivers('sACN receivers', 2, 0, []),
-  artnetNodes('Art-Net nodes', 2, 1, ['/limits/artnet_nodes']),
-  usbDevices('USB DMX devices', 2, 2, ['/usb_dmx']),
-  oscDevices('OSC devices', 2, 3, ['/discovery/osc_']),
-  midiDevices('MIDI devices', 2, 4, []),
-  peers('Other servers', 2, 6, []);
+  artnet('Art-Net', 1, 5, ['/outputs/artnet']),
+  dmx512('USB DMX', 1, 6, ['/outputs/dmx512']),
+  rdm('RDM', 1, 7, ['/outputs/rdm', '/limits/rdm']),
+  peers('Other servers', 2, 0, []),
+  oscDevices('OSC devices', 2, 2, ['/discovery/osc_']),
+  midiDevices('MIDI devices', 2, 3, []),
+  sacnReceivers('sACN receivers', 2, 4, []),
+  artnetNodes('Art-Net nodes', 2, 5, ['/limits/artnet_nodes']),
+  usbDevices('USB DMX devices', 2, 6, ['/usb_dmx']);
 
   const Part(this.title, this.column, this.row, this.settings);
 
   final String title;
   final int column;
-  final double row;
+  final int row;
 
   /// What the paths of its settings start with.
   final List<String> settings;
@@ -379,30 +379,6 @@ class _SignalFlowState extends State<SignalFlow> {
             );
           },
         ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 24,
-          children: [
-            for (final (kind, name) in const [
-              (LinkKind.signal, 'to the devices'),
-              (LinkKind.feedback, 'back to the consoles'),
-              (LinkKind.rdm, 'RDM, both ways'),
-            ])
-              if (kind != LinkKind.rdm || !state.isHidden(Part.rdm))
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CustomPaint(
-                      size: const Size(40, 12),
-                      painter: _LegendPainter(kind, colors),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(name),
-                  ],
-                ),
-            const Text('Pale: not set up'),
-          ],
-        ),
         const SizedBox(height: 16),
         if (selected == null)
           const Text('Tap a box to see how it works with the others.')
@@ -467,6 +443,41 @@ class _SignalFlowState extends State<SignalFlow> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// What the lines of [SignalFlow] mean.
+class FlowLegend extends StatelessWidget {
+  const FlowLegend(this.trees, {super.key});
+
+  final ServerTrees trees;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: 24,
+      children: [
+        for (final (kind, name) in const [
+          (LinkKind.signal, 'to the devices'),
+          (LinkKind.feedback, 'back to the consoles'),
+          (LinkKind.rdm, 'RDM, both ways'),
+        ])
+          if (kind != LinkKind.rdm || !FlowState(trees).isHidden(Part.rdm))
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CustomPaint(
+                  size: const Size(40, 12),
+                  painter: _LegendPainter(kind, colors),
+                ),
+                const SizedBox(width: 8),
+                Text(name),
+              ],
+            ),
+        const Text('Pale: not set up'),
+      ],
     );
   }
 }

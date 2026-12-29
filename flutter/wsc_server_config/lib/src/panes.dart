@@ -45,13 +45,21 @@ class Panes extends StatelessWidget {
 
 /// A frame with a title around some lines.
 class Pane extends StatelessWidget {
-  Pane(this.title, {String? id, this.status, required this.children})
-    : super(key: ValueKey(id ?? title));
+  Pane(
+    this.title, {
+    String? id,
+    this.status,
+    this.legend,
+    required this.children,
+  }) : super(key: ValueKey(id ?? title));
 
   final String title;
 
   /// A few words on how it is now.
   final String? status;
+
+  /// At the right of the title, or below it where there is no room.
+  final Widget? legend;
   final List<Widget> children;
 
   @override
@@ -67,11 +75,20 @@ class Pane extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
               child: Wrap(
-                spacing: 12,
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 24,
+                runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(title, style: text.titleMedium),
-                  if (status != null) Text(status!, style: text.bodySmall),
+                  Wrap(
+                    spacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(title, style: text.titleMedium),
+                      if (status != null) Text(status!, style: text.bodySmall),
+                    ],
+                  ),
+                  ?legend,
                 ],
               ),
             ),
